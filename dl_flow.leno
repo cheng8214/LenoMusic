@@ -50,7 +50,11 @@ export struct DlFlow {
     DlSettings cfg                    // 只读 `cfg.workers`（引用语义 ⇒ 改设置立刻生效 ✓）
     pri func():string outdirOf        // 输出目录活口（set_outdir_provider ✓）
     pri func():string cacheDirOf     // 试听缓存目录活口（"" = 跟随 outdir/试听缓存 ✓）
-    pri func(Array[Array[string]], string, any, any, Array[string], int, int): Array[string] dlWorker
+    //   ★ 2026-11-19：形参类型从 `Array[Array[string]]` 改成 `Array[srow.SongRow]` ——
+    //     与真正的 worker（musicdl_gui.dl_worker_shard / dl_engine.dl_entry_shard）一致。
+    //     原来写成行形态，注释看着像"传行"，于是 start_stream 顺手传了 `[one]`（行）⇒ 子线程崩。
+    pri func(Array[srow.SongRow], string, any, any, Array[string], int, int): Array[string] dlWorker
+    func set_dl_worker(func(Array[srow.SongRow], string, any, any, Array[string], int, int): Array[string] f) { dlWorker = f }
 
     // ===== 下载窗口（本体在 dl_window.leno ✓；对外只经 dl_ref() ✓）=====
     DlWindow? dl = null
@@ -68,7 +72,6 @@ export struct DlFlow {
     Array[Array[string]] playRows = []   // 当前播放队列的**原始行**（起下载要用整行 ✓ 见 play_table）
 
     // ==================== 接线 ====================
-    func set_dl_worker(func(Array[Array[string]], string, any, any, Array[string], int, int): Array[string] f) { dlWorker = f }
     func set_outdir_provider(func():string f) { outdirOf = f }
     func set_cachedir_provider(func():string f) { cacheDirOf = f }
     // ⚠ 调**函数类型字段**的返回值是 `any`（实测 ✓）⇒ 收窄成 string 再用
@@ -226,6 +229,13 @@ export struct DlFlow {
         if i < 0 or i >= playRows.len() { return }
         Array[string] one = playRows[i]
         string tag = eng.songlabel(one)
+        // ★★ 2026-11-19 修（真 bug，不是 VM 缺陷）：worker 的形参是 `Array[srow.SongRow]`，
+        //   而 `playRows` 存的是**wire 形态**（`Array[string]` 行）。原来这里直接把 `[one]`
+        //   交给 `threads.start` ⇒ 子线程收到的元素是**数组**而不是 SongRow ⇒ 第一句
+        //   `job.name` 就抛「字段访问需要结构体对象」⇒ 子线程静默死掉、播放条停在 0:00、
+        //   试听缓存 0 字节（桌面/安卓一致复现，与跨线程克隆无关）。
+        //   转换点仍然只有一个（`songrow.from_row`），与 play_table 的普通下载同口径 ✓
+        Array[srow.SongRow] oneJob = [srow.from_row(one)]
         if pbar is PlayerBar => b {
             if b.queue_local(i) != "" { return }           // 本地已有 ⇒ 不必下（播放器自己会播 ✓）
         }
@@ -243,7 +253,10 @@ export struct DlFlow {
             if w.open and w.started and not w.finished and not w.paused {
                 int k = 0
                 while k < w.jobs.len() {
-                    if eng.songlabel(w.jobs[k]) == tag {
+                    // ⚠ `eng.songlabel` 收的是**行**（Array[string]），而 `w.jobs[k]` 是 SongRow
+                    //   ⇒ 原来这一句自己就会抛「参数类型不对」，只要"下载窗口开着"就能踩到 ✗
+                    //   （与上面的 `[one]` 是同一类错误：把 struct 当行用）
+                    if w.jobs[k].name + " - " + w.jobs[k].artist == tag {
                         bool busyRow = true                    // 该行还没到终态 ⇒ 这一轮真会写这个文件 ✓
                         if k < w.status.len() { busyRow = not w.istaskdone(w.status[k]) }
                         if busyRow {
@@ -265,7 +278,7 @@ export struct DlFlow {
         f.add("lyric")                                     // 边听边把歌词也带上（与试听同一口径 ✓）
         // dlWorker 是宿主传进来的函数值（入口脚本的函数 ✓）；本文件自己的函数现在也能作入口 ✓
         // ★ 2026-10-22：试听文件写 `<outdir>/试听缓存/`，别再混进手动下载目录 ✗
-        streamThread = threads.start(dlWorker, [one], stream_dir(), streamCh, streamCmd, f, 0, 1)
+        streamThread = threads.start(dlWorker, oneJob, stream_dir(), streamCh, streamCmd, f, 0, 1)
         stateLbl.set_text("边下边播：" + tag + "（正在下载，边下边听）")
         SDL3.markFrameRedraw()
     }
@@ -334,6 +347,32 @@ export struct DlFlow {
             if si >= 0 { start_stream(si) }
         }
         poll_streams()
+        // ⚠ 次序：看门狗必须在**排空通道之后** —— 正常收尾时 "done" 消息也会把
+        //   streamRunning 置 false；先跑看门狗会把"刚下完还没处理完消息"误判成异常退出 ✗
+        stream_watchdog()
+    }
+
+    // ★ 2026-11-19：下载线程**静默死掉**的看门狗。
+    //   现场：边下边播的 worker 因为调用方传的是行（`Array[string]`）而不是 SongRow，
+    //   进线程第一句 `job.name` 就抛异常 ⇒ 子线程退出，但主线程**从不 join 它**
+    //   ⇒ `error_msg` 只躺在 Thread 对象里没人看 ⇒ 界面一直停在"正在下载（边下边听）"、
+    //   播放条 0:00、缓存 0 字节 —— 也就是用户说的"点了没反应"。
+    //   `state()`/`error()` 是 Thread 自带的（TH11），这里每拍问一次，代价可忽略 ✓
+    pri func stream_watchdog() {
+        if not streamRunning { return }
+        if streamThread is Thread => t {
+            string st = t.state()
+            if st == "running" { return }
+            if st == "error" {
+                string msg = t.error()
+                if msg == "" { msg = "下载线程异常退出（没有错误信息）" }
+                stateLbl.set_text("边下边播失败：" + msg)
+                if pbar is PlayerBar => b2 { b2.fail_stream(msg) }
+                SDL3.markFrameRedraw()
+            }
+            streamRunning = false
+            streamThread = null
+        }
     }
 
     // 下载窗口的"开始"由本模块在定时器里真正起线程：窗口只置 `wantStart`，
