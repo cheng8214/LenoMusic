@@ -44,7 +44,10 @@ export const int F_URL = 9
 //
 // 转换只发生在**一个边界**上：`musicdl_gui` 挑完歌、进下载窗口之前做一次
 // `rows.map(srow.from_row)`。之后 `dl_flow` / `dl_window` / `dl_engine` 全程用 SongRow。
-struct SongRow {
+//   ★ 2026-11-30：**必须 export** —— 模块默认文件私有；musicdl_gui 的
+//     `Array[srow.SongRow]` 参数与 `to_jobs` 的返回类型都要跨模块引用它（实测不 export
+//     直接报"没有 export" + 连带把返回类型误判成 Array[any]）。
+export struct SongRow {
     string id = ""
     string name = ""
     string artist = ""

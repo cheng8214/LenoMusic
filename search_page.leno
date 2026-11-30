@@ -50,7 +50,9 @@ use SDL3.(Table, Button, CheckBox, ComboBox, Edit, Label, HBox, VBox, ProgressBa
 // 插一列要三处一起改，漏一处就串列。现在字段有名字，列顺序只在 `search_keys()` 里写一次。
 // ⚠ 本结构只描述**表格显示什么**，不是网络行协议（`songs` 仍是 Array[string]，
 //   协议在 songrow.leno / dl_engine.leno —— 改它要动 4 个站点的解析器，是另一件事）。
-struct SearchRow {
+//   ★ 2026-11-30：**必须 export** —— 类的 `to_row` 是导出方法（方法没有 private 修饰符），
+//     返回类型引用文件私有的 SearchRow 会被判"私有类型泄漏"（实测 --check 报错）。
+export struct SearchRow {
     string pad = ""          // 第 0 列 = 勾选框（表格自绘 ✓ 这里留空）
     string name = ""
     string artist = ""
