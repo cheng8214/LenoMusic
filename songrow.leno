@@ -135,16 +135,18 @@ export func seturl(Array[string] row, string v)      { put(row, F_URL, v) }
 //   而"补体积"的地方在**引擎层**（dl_engine.fill_sizes ✓ 榜单页逐首补），不该为了一个格式化函数
 //   去 import 某个 core ✗ ⇒ 落在**行契约**这个唯一事实来源里最合适 ✓
 //   ⚠ 以后统一到这一处时，那三份要一起改（现在四份同口径，改动要一起改 ⚠）
-export func fmtsize(int bytes): string {
-    if bytes <= 0 { return "" }
-    if bytes >= 1073741824 { return fixed2(bytes, 1073741824, " GB") }
-    if bytes >= 1048576 { return fixed2(bytes, 1048576, " MB") }
-    return _str(bytes / 1024) + " KB"
+//   ★ 2026-12-01：形参改名 `nbytes` —— 原先叫 `bytes` 会**遮蔽内置模块 `bytes`**
+//     （--check 警告：本作用域里 `bytes.某方法` 会被当成对形参的实例方法调用）。
+export func fmtsize(int nbytes): string {
+    if nbytes <= 0 { return "" }
+    if nbytes >= 1073741824 { return fixed2(nbytes, 1073741824, " GB") }
+    if nbytes >= 1048576 { return fixed2(nbytes, 1048576, " MB") }
+    return _str(nbytes / 1024) + " KB"
 }
 
 // 保留两位小数（整数运算，不引浮点 ✓）
-func fixed2(int bytes, int unit, string suffix): string {
-    int hundredths = bytes * 100 / unit          // 截断到 0.01
+func fixed2(int nbytes, int unit, string suffix): string {
+    int hundredths = nbytes * 100 / unit          // 截断到 0.01
     return _str(hundredths / 100) + "." + pad2(hundredths % 100) + suffix
 }
 

@@ -828,19 +828,20 @@ export struct SearchPage {
     // 勾选/格式变化 ⇒ "已选 N / M 首"那行（下载按钮的可用态见下面的口径 ✓）
     func update_count() {
         Array[int] checked = table.get_checked_rows()
-        int bytes = 0
+        // ★ 2026-12-01：`bytes` → `totalbytes`（原名遮蔽内置模块 `bytes`，--check 警告）
+        int totalbytes = 0
         int match = 0                       // 勾选里"符合当前格式"的条数（★ 才是真正会下的 ✓）
         for checked to i {
             int r = table.source_row(i)          // ★ 显示行 → 数据行（排序后也正确 ✓）
             if r >= 0 and r < songs.len() {
-                bytes = bytes + srow.rowbytes(songs[r])   // ★ 2026-11-10：走存取函数（自带越界防御）
+                totalbytes = totalbytes + srow.rowbytes(songs[r])   // ★ 2026-11-10：走存取函数（自带越界防御）
                 if fmt_ok(songs[r]) { match = match + 1 }
             }
         }
         string extra = ""
         string want = fmt_want()
         if want != "" { extra = "｜只要 " + want + "：符合 " + _str(match) + " 首" }
-        countLbl.set_text("已选 " + _str(checked.len()) + " / " + _str(songs.len()) + " 首 · 合计约 " + strings.fmt_size(bytes) + extra)
+        countLbl.set_text("已选 " + _str(checked.len()) + " / " + _str(songs.len()) + " 首 · 合计约 " + strings.fmt_size(totalbytes) + extra)
         // ★ 2026-10-10 改（用户口径）：**不再按"勾了几首"灰着** —— 没勾 / 全被格式滤掉也让它可点，
         //   点了就开（空的）下载窗口 ⇒ 与标题栏那个「下载」图标**同一口径** ✓
         //   为什么：它同样是个"进下载窗口"的入口，用户想先看看任务表 / 「历史」页签时，

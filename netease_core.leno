@@ -71,16 +71,17 @@ export func prepare(HttpClient client) {
 func pad2(int v): string { return strings.pad_start(_str(v), 2, "0") }
 
 // 字节数 → "10.32 MB"（与 kuwo_core 的显示口径一致）
-export func fmtsize(int bytes): string {
-    if bytes <= 0 { return "" }
-    if bytes >= 1073741824 { return fixed2(bytes, 1073741824, " GB") }
-    if bytes >= 1048576 { return fixed2(bytes, 1048576, " MB") }
-    return _str(bytes / 1024) + " KB"
+//   ★ 2026-12-01：形参改名 `nbytes`（原名遮蔽内置模块 `bytes`，--check 警告）
+export func fmtsize(int nbytes): string {
+    if nbytes <= 0 { return "" }
+    if nbytes >= 1073741824 { return fixed2(nbytes, 1073741824, " GB") }
+    if nbytes >= 1048576 { return fixed2(nbytes, 1048576, " MB") }
+    return _str(nbytes / 1024) + " KB"
 }
 
 // 保留两位小数（整数运算，不引浮点）
-func fixed2(int bytes, int unit, string suffix): string {
-    int hundredths = (bytes * 100 / unit)          // 截断到 0.01
+func fixed2(int nbytes, int unit, string suffix): string {
+    int hundredths = (nbytes * 100 / unit)          // 截断到 0.01
     return _str(hundredths / 100) + "." + pad2(hundredths % 100) + suffix
 }
 

@@ -658,7 +658,8 @@ export struct DlWindow {
     // 记一条历史（每首任务到**终态**时调一次：完成 / 失败 / 已取消 ✓ —— 中间态不记）
     //   ⚠ 每次追加都**重读并重刷表**：一条记录只有几十字节 ⇒ 这点 IO 可忽略，
     //     换来"历史页永远是最新的"（省掉一套脏标记 ✓）
-    func notehistory(int idx, string statusText, string path, int bytes) {
+    //   ★ 2026-12-01：形参 `bytes` → `nbytes`（原名遮蔽内置模块 `bytes`，--check 警告）
+    func notehistory(int idx, string statusText, string path, int nbytes) {
         if idx < 0 or idx >= jobs.len() { return }
         string label = lbl(jobs[idx])
         string ext = ""
@@ -668,7 +669,7 @@ export struct DlWindow {
             ext = jobs[idx].ext
         }
         string size = "-"
-        if bytes > 0 { size = strings.fmt_size(bytes) }
+        if nbytes > 0 { size = strings.fmt_size(nbytes) }
         Array[Array[string]] one = [hist.mkrow(label, ext, size, statusText, path, times.now())]
         hist.append(one)
         reloadHistory()

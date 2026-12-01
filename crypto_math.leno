@@ -18,9 +18,10 @@ import "Crypto" as crypto
 
 // 十六进制串 → 大整数（借 Crypto.hex_to_bytes ⇒ 别手写字符解析）
 export func hex2int(string hex): int {
-    Array[int] bytes = crypto.hex_to_bytes(hex)
+    // ★ 2026-12-01：变量名 `bytes` → `bs`（原名遮蔽内置模块 `bytes`，--check 警告）
+    Array[int] bs = crypto.hex_to_bytes(hex)
     int acc = 0
-    for bytes to b { acc = acc * 256 + b }
+    for bs to b { acc = acc * 256 + b }
     return acc
 }
 
