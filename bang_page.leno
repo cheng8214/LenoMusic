@@ -588,6 +588,7 @@ export struct BangPage {
         table.on_context_will_open(func(int row) { if ctxMenu != null { ctxMenu(row) } })
         table.on_context_select(func(int row, string id) { if ctxSelect != null { ctxSelect(row, id) } })
         table.get_context_menu().set_image_size(18)      // 与搜索表同一口径 ✓（见那边的注释 ✓）
+        table.get_context_menu().set_icon_follow_text(false)   // ★ 2026-12-01：彩色图标按原色画（见 search_page 注释）
         page1.add(table, {grow: 1, shrink: 1, align: 3})
 
         // ---- 状态行 ----

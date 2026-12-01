@@ -273,6 +273,7 @@ export struct DlWindow {
         table.on_context_will_open(func(int row) { buildMenu(row) })
         table.on_context_select(func(int row, string id) { onMenu(row, id) })
         table.get_context_menu().set_image_size(18)      // 菜单项图标尺寸（与主界面同一口径 ✓）
+        table.get_context_menu().set_icon_follow_text(false)   // ★ 2026-12-01：彩色图标按原色画（见 search_page 注释）
         page0.add(table, {grow: 1, shrink: 1, align: 3})
 
         bar = SDL3.createProgressBar({h: 16, show_text: true, font_size: 12})
@@ -633,6 +634,7 @@ export struct DlWindow {
         histTable.on_context_will_open(func(int r) { buildHistMenu(r) })
         histTable.on_context_select(func(int r, string id) { onHistMenu(r, id) })
         histTable.get_context_menu().set_image_size(18)
+        histTable.get_context_menu().set_icon_follow_text(false)   // ★ 2026-12-01：彩色图标按原色画（见 search_page 注释）
         page.add(histTable, {grow: 1, shrink: 1, align: 3})
 
         //   ⚠ 不要再给 `truncate:1 + max_w`（2026-10-09 实测）：那组合让 Label 的盒子只剩几十像素宽

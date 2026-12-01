@@ -1031,6 +1031,9 @@ export struct SearchPage {
         //   ⇒ 两张表各设一次（榜单表见它自己的创建处 ✓）。18px：菜单行高 26 ⇒ 默认 16 偏小，
         //   18 与行高比例更舒服；左内边距保持默认 10 + 间距 6 ✓（图标列宽会自动加上去 ✓）
         table.get_context_menu().set_image_size(18)
+        // ★ 2026-12-01：菜单图标是**彩色** PNG ⇒ 关掉"跟随文字色"（框架默认乘 txtColor，
+        //   浅色主题下会把蓝/红/黄图标全乘成黑块 ✗ 见 sdl_menu 的 iconFollowText 注释）
+        table.get_context_menu().set_icon_follow_text(false)
         return table
     }
 
