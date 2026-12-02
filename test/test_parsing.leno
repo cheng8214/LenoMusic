@@ -10,7 +10,7 @@ import "../songrow.leno" as srow
 // ★ 2026-11-10：解析改成标准 Result 口径
 import "Result" as res
 use res.Result
-use parsing.WordSpan
+use parsing.(WordSpan, WordScale)
 
 var fails = 0
 
@@ -96,15 +96,25 @@ main() {
     check("parse_millis 小数 -> 失败", parsing.parse_millis("15.0").isErr())
 
     // ---- parse_word_span：Result[WordSpan{start, dur}] ----
-    Result[WordSpan] w1 = parsing.parse_word_span("1000,500")
-    check("word_span 毫秒起点 + 时长",
-        w1.isOk() and _int(w1.val.start * 1000.0) == 1000 and _int(w1.val.dur * 1000.0) == 500)
-    Result[WordSpan] w2 = parsing.parse_word_span("00:10.00,500")
+    //   ★ 2026-12-02 口径变更（移植自 Aria 56c9d6c）：`<x,y>` 是**编码值**，不是毫秒
+    //     默认标度 a=b=1 ⇒ 起点 |x+y|/2 ms、时长 |x−y|/2 ms
+    WordScale sc1 = new WordScale()
+    Result[WordSpan] w1 = parsing.parse_word_span("1000,500", sc1)
+    check("word_span 默认标度：起点 |1000+500|/2 = 750ms",
+        w1.isOk() and _int(w1.val.start * 1000.0) == 750 and _int(w1.val.dur * 1000.0) == 250)
+    Result[WordSpan] w2 = parsing.parse_word_span("00:10.00,500", sc1)
     check("word_span mm:ss 起点", w2.isOk() and _int(w2.val.start * 100.0) == 1000)
-    check("word_span 起点认不出 -> isErr", parsing.parse_word_span("abc,500").isErr())
-    Result[WordSpan] w4 = parsing.parse_word_span("1000,0.5")
-    check("word_span 时长带小数 -> 记 0（既有口径）", w4.isOk() and _int(w4.val.dur * 1000.0) == 0)
-    check("word_span 空串 -> isErr", parsing.parse_word_span("").isErr())
+    check("word_span 起点认不出 -> isErr", parsing.parse_word_span("abc,500", sc1).isErr())
+    //   `[kuwo:110]` 按八进制 = 72 ⇒ a=7 b=2（真实数据形状 ✓）
+    WordScale sc2 = parsing.parse_kuwo_scale("[kuwo:110]\n[00:04.990]<1996,-1996>词")
+    check("kuwo 标度 [kuwo:110] -> a=7 b=2", sc2.a == 7 and sc2.b == 2)
+    Result[WordSpan] w3 = parsing.parse_word_span("1996,-1996", sc2)
+    check("kuwo 标度：起点 0ms / 时长 998ms",
+        w3.isOk() and _int(w3.val.start * 1000.0) == 0 and _int(w3.val.dur * 1000.0) == 998)
+    //   `[kuwo:0]` ⇒ 回退 1/1（坏数据也不能除零 ✓）
+    WordScale sc0 = parsing.parse_kuwo_scale("[kuwo:0]\n[00:01.00]x")
+    check("kuwo 标度 [kuwo:0] -> 回退 1/1", sc0.a == 1 and sc0.b == 1)
+    check("word_span 空串 -> isErr", parsing.parse_word_span("", sc1).isErr())
 
     // ---- songrow：字段契约 ----
     Array[string] full = ["id1", "歌名", "歌手", "专辑", "229", "flac", "52.8MB", "55372096", "kugou", "http://x"]

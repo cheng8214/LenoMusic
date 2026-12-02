@@ -115,43 +115,103 @@ export func parse_millis(string s): Result[float] {
     return res.ok(_float(n.val) / 1000.0)
 }
 
-// 逐字标签 `<起点,时长>` 的内层（"1234,567" / "00:12.34,0.5"）⇒ Result[WordSpan{start, dur}]
-//   · 起点认 "mm:ss.xx" 与纯毫秒两种形状 ✓
-//   · **时长一律按毫秒理解**（"0,500" ⇒ 0.5s ✓）—— 起点写成 mm:ss.xx 时，
-//     时长大概率也是"小数秒"而不是毫秒，这里沿用既有口径：按毫秒读，
-//     带小数点 ⇒ 认不出 ⇒ 时长 0（渲染侧退回"唱到下一个字的起点" ✓ 金标钉住）
-//   · 起点认不出 ⇒ isErr()（调用方据此整段退回线性 ✓）
+// 逐字标签 `<起点,时长>` 的内层 ⇒ Result[WordSpan{start, dur}]
+//   ★ 2026-12-02 口径变更（移植自 Aria 的 `56c9d6c`，**原实现是错的**）：
+//     酷我 lrcx 的 `<x,y>` **不是毫秒**，而是按整份歌词里的 `[kuwo:N]` 定标度的编码值：
+//       v = N 按**八进制**解析（例 `[kuwo:110]` ⇒ 72）
+//       a = v / 10、b = v % 10（任一为 0 ⇒ 都回退 1）
+//       词起点(ms) = |x + y| / (a * 2)、词时长(ms) = |x − y| / (b * 2)
+//     原来一律按毫秒读 ⇒ 数值放大 10 倍 ⇒ `lrc_fix_words` 的判据必然判脏、**整句丢弃**
+//     ⇒ 渲染退回"按字数线性"，用户看到的就是"逐字有时对、有时像慢慢推" ✗
+//   · 起点认 "mm:ss.xx"（老数据/别的来源 ⇒ 起点当秒、时长记 0 ✓）
+//   · 起点认不出 ⇒ isErr()（调用方据此整段退回线性 ✓）——**别**给 0：`abc,500`
+//     变成"起点 0"就是静默错值 ✗
 //   · 两个值一起给 ⇒ 用 struct 包（Result 只带一个 val）
 export struct WordSpan {
     float start = 0.0
     float dur = 0.0
 }
 
-export func parse_word_span(string tag): Result[WordSpan] {
+// 逐字标签的**标度**（来自 `[kuwo:N]` 行，整份歌词一份）
+export struct WordScale {
+    int a = 1
+    int b = 1
+}
+
+// 从整份歌词里读 `[kuwo:N]`（没有这个标签 ⇒ 默认 1/1，即 |x±y|/2 毫秒）
+export func parse_kuwo_scale(string raw): WordScale {
+    WordScale w = new WordScale()
+    if raw == null or raw == "" or not raw.has("[kuwo:") { return w }
+    Array[string] ls = raw.lines()
+    for ls to ln {
+        string s = _str(ln).trim()
+        if not s.starts_with("[kuwo:") { continue }
+        int e = strings.find(s, "]")
+        if e > 6 {
+            // ⚠ Leno 的 `slice(a, b)` 是**闭区间**（含 b）⇒ 取 "]" 之前要 e-1 ✓
+            string num = s.slice(6, e - 1).trim()
+            Array[int] cps = strings.to_codepoints(num)
+            int v = 0
+            bool ok = cps.len() > 0
+            for cps to cp {
+                if cp < 48 or cp > 55 { ok = false; break }     // 只认 0-7（八进制）
+                v = v * 8 + (cp - 48)
+            }
+            if ok and v > 0 {
+                int a = v / 10
+                int b = v % 10
+                if a == 0 or b == 0 { a = 1; b = 1 }
+                w.a = a
+                w.b = b
+            }
+        }
+        break
+    }
+    return w
+}
+
+export func parse_word_span(string tag, WordScale sc): Result[WordSpan] {
     if tag == null or tag == "" {
         return res.err[WordSpan](res.ErrCode.PARSE, "空的逐字标签")
     }
     Array[string] parts = tag.split(",")
-    if parts.len() == 0 {
+    if parts.len() < 2 {
         return res.err[WordSpan](res.ErrCode.PARSE, "逐字标签里没有逗号：" + tag)
     }
-    string a = parts[0].trim()
-    Result[float] t = parse_secs(a)
-    if t.isErr() { t = parse_millis(a) }
-    if t.isErr() {
-        return res.err[WordSpan](res.ErrCode.PARSE, "逐字起点认不出：" + a)
+    string xa = parts[0].trim()
+    // 兼容 mm:ss 形式的起点（老数据/别的来源）：直接当秒、时长记 0 ✓
+    Result[float] t = parse_secs(xa)
+    if t.isOk() {
+        WordSpan wt = new WordSpan()
+        wt.start = t.val
+        wt.dur = 0.0
+        return res.ok(wt)
     }
-    float d = 0.0
-    if parts.len() >= 2 {
-        // ⚠ 认不出（含小数点 / 空串 / 负号）⇒ 时长 0，而不是把已读的数字当结果 ✓
-        //   这里用语言自带的 `_int_or` 就够（时长是"毫秒级小整数"，不会碰到它的 64 位上限 ✓
-        //   —— 与上面 parse_uint 刻意不用它的理由不同：**这里不需要任意精度** ✓）
-        int m = _int_or(parts[1].trim(), -1)
-        if m >= 0 { d = _float(m) / 1000.0 }
+    // 酷我 lrcx：`<x,y>` 是编码值 —— 起点 = |x+y|/(a*2) ms、时长 = |x−y|/(b*2) ms
+    //   ⚠ 起点必须是"整数（可带负号）"：认不出就当**整个标签无效**（调用方退回线性 ✓）
+    Array[int] xc = strings.to_codepoints(xa)
+    int q = 0
+    bool xok = xc.len() > 0
+    if xok and xc[0] == 45 { q = 1 }            // 前导 '-'
+    if q >= xc.len() { xok = false }
+    while xok and q < xc.len() {
+        if xc[q] < 48 or xc[q] > 57 { xok = false }
+        q = q + 1
     }
+    if not xok {
+        return res.err[WordSpan](res.ErrCode.PARSE, "逐字起点认不出：" + xa)
+    }
+    int x = _int_or(xa, 0)
+    int y = _int_or(parts[1].trim(), 0)
+    int sa = if sc.a > 0 then sc.a else 1
+    int sb = if sc.b > 0 then sc.b else 1
+    float sumv = _float(x + y)
+    if sumv < 0.0 { sumv = -sumv }
+    float diffv = _float(x - y)
+    if diffv < 0.0 { diffv = -diffv }
     WordSpan w = new WordSpan()
-    w.start = t.val
-    w.dur = d
+    w.start = sumv / _float(sa * 2) / 1000.0        // ms ⇒ 秒
+    w.dur = diffv / _float(sb * 2) / 1000.0
     return res.ok(w)
 }
 
