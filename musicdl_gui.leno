@@ -729,7 +729,9 @@ struct MusicDlApp {
         }
         if id == "dlrow" {
             if hasRow {
-                if flow is DlFlow => f { f.start_download([ctx_row(row)]) }
+                // ⚠ 必须 `to_jobs(...)`：ctx_row 是**字符串行**，而 start_download 收 Array[SongRow]
+                //   ⇒ 少了这层转换就在 dl_window.build 的 `j.bytes` 处运行时崩（2.6 用户实测 ✓）
+                if flow is DlFlow => f { f.start_download(to_jobs([ctx_row(row)])) }
             }
             return
         }
@@ -738,7 +740,8 @@ struct MusicDlApp {
             if menuCtx == 0 {
                 onDownloadChecked()
             } else {
-                if flow is DlFlow => f { f.start_download(ctx_picked()) }
+                // 榜单页没有「下载勾选」按钮 ⇒ 走这条；同样是字符串行 ⇒ 必须 to_jobs ✓
+                if flow is DlFlow => f { f.start_download(to_jobs(ctx_picked())) }
             }
             return
         }
@@ -1444,7 +1447,7 @@ struct MusicDlApp {
                         if pick.len() == 0 and eng.has_size(s) { pick.add(s) }
                     }
                     if pick.len() > 0 {
-                        if flow is DlFlow => fl1 { fl1.start_download(pick) }   // 只下 1 首（可控、快 ✓）
+                        if flow is DlFlow => fl1 { fl1.start_download(to_jobs(pick)) }   // 只下 1 首（可控、快 ✓）
                         gDlStep = 2
                         gDlWait = 0
                     } else if gDlWait > 500 {
