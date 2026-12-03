@@ -1,13 +1,13 @@
-// dl_about_win.leno — 「关于」弹窗（SDL3）
+// dl_about_win.leno — 「关于」浮层（SDL3）
 //
-// 入口：标题栏右侧那个 ⓘ（`images/about.png` ✓ 见 musicdl_gui 的 `actions`）→ `show_about_window()` ✓
-// 分层与画法**照 dl_settings_win.leno**（同一套：自绘标题栏 + `runModal` 模态 ⇒ 不另起炉灶 ✓）：
-//   · `runModal` = pushModal + run()，主循环已在跑时**不阻塞** ⇒ 关闭动作写在回调里（别读返回值 ✗）
-//   · 标题栏 ✕ 只置 `closeRequested` ⇒ **必须自己接 `on_close`**（不接就是"点 ✕ 没反应" ✗）
+// 入口：标题栏右侧那个 ⓘ（`images/about.png` ✓ 见 musicdl_gui 的 `actions`）→ `show_about_overlay(win)` ✓
+// ★ 2026-12-02：从「独立模态窗口」改成**窗口内浮层**（OverlayDialog，与设置同款）。
+//   为什么：少一个 OS 窗口（任务栏/Alt-Tab），且 DSHOT 能截到它（独立窗口截不到 ✓）。
+//   浮层只创建一次，body 只建一次（文案是常量，不需要重建 ✓）；✕ / ESC / 点遮罩都可关。
 // 内容三块：这是什么 / 致谢 / 免责声明 —— 后两块的口径与 README 第八、九节**同一套**（改一处看另一处 ✓）
 import "SDL3" as SDL3
 import dirs
-use SDL3.(Event, Renderer, Scancode)
+use SDL3.(Window, OverlayDialog, VBox)
 
 // 版本号：与 CLI 的 `musicdl.leno` 里那个 `VERSION` **同一口径**（发版时两处一起改 ✓）
 const APP_VERSION = "0.2.4"
@@ -26,8 +26,8 @@ const Array[string] CREDITS = [
 const Array[string] DISCLAIMER = [
     "· 本工具只做一件事：按你的要求，从各音乐平台的网页端 / 移动端接口取直链，保存到你自己的磁盘。",
     "· 不提供任何内容分发，软件本身不含任何音频；下载内容的版权归各平台与权利人所有。",
-    "· 请仅用于个人学习、试听与已购内容的备份，并在 24 小时内删除，同时遵守各平台的服务条款。",
-    "· 请勿用于商业用途；因使用本工具产生的一切后果，由使用者自行承担。",
+    "· 请仅用于个人学习、试听与已购内容的备份，并在 24 小时内删除。",
+    "· 请遵守各平台的服务条款、勿用于商业用途；因使用本工具产生的后果由使用者自行承担。",
     "· 若权利人认为本工具不妥，请联系作者删除。"
 ]
 
@@ -52,80 +52,66 @@ func appicon(): string {
     return dirs.join(dirs.join(dirs.res_dir(), "images"), "index.png")
 }
 
-struct AboutDialog {
-    bool closing = false       // 模态该收了（事件回调据此返回 false ✓）
+// 单例浮层（文案是常量 ⇒ body 只建一次）
+OverlayDialog? gDlg = null
+bool gOpen = false
 
-    func build() {
-        string title = "关于 Leno 音乐下载器"
-        int dw = 560
-        int dh = 400             // **内容高**（标题栏另加 DIALOG_TB_H ✓）
-        int tbH = SDL3.DIALOG_TB_H
-        var dlg = SDL3.createDialogWindow({title: title, w: dw, h: tbH + dh})
-        var tb = SDL3.dialogTitleBar(dlg, title)
-        var root = SDL3.createVBox({x: 0, y: 0, w: dw, h: dh, pad_x: 22, pad_y: 16, spacing: 8})
-        dlg.setRootAt(root, 0, tb.get_h())
-
-        float innerW = _float(dw - 44)       // 正文折行宽度 = 宽 − 两侧 padX(22 × 2) ✓
-
-        // ---- ① 头部：图标 + 名称 + 版本（图标与两行文字**同一行**、交叉轴居中 ✓）----
-        var head = SDL3.createHBox({h: 46, pad_x: 0, pad_y: 0, spacing: 12})
-        head.add(SDL3.createImageView({w: 44, h: 44, image_path: appicon()}),
-                 {grow: 0, shrink: 0, basis: 44, align: 1})
-        var htext = SDL3.createVBox({pad_x: 0, pad_y: 0, spacing: 2})
-        htext.add(SDL3.createLabel({text: "Leno 音乐下载器", font_size: 18}), {grow: 0, shrink: 0, align: 0})
-        htext.add(SDL3.createLabel({text: "v" + APP_VERSION + " · Apache-2.0 许可 · 搜索 / 试听 / 下载 / 播放（GUI 与 CLI 共用同一套引擎）",
-                                    font_size: 11, text_color: COLOR_DIM, wrap: true, wrap_w: innerW - 56.0}),
-                  {grow: 0, shrink: 0, align: 0})
-        head.add(htext, {grow: 1, shrink: 1, align: 1})
-        root.add(head, {grow: 0, shrink: 0, align: 3})
-
-        // ---- ② 致谢 ----
-        root.add(SDL3.createSeparator({w: 100, color: COLOR_LINE}), {grow: 0, shrink: 0, align: 3})
-        root.add(SDL3.createLabel({text: "致谢（这份工具的每一块都不是凭空来的）", font_size: 13}),
-                 {grow: 0, shrink: 0, align: 0})
-        root.add(SDL3.createLabel({text: joinlines(CREDITS), font_size: 12, text_color: COLOR_DIM,
-                                   wrap: true, wrap_w: innerW}),
-                 {grow: 0, shrink: 0, align: 0})
-
-        // ---- ③ 免责声明 ----
-        root.add(SDL3.createSeparator({w: 100, color: COLOR_LINE}), {grow: 0, shrink: 0, align: 3})
-        root.add(SDL3.createLabel({text: "免责声明", font_size: 13}), {grow: 0, shrink: 0, align: 0})
-        root.add(SDL3.createLabel({text: joinlines(DISCLAIMER), font_size: 12, text_color: COLOR_DIM,
-                                   wrap: true, wrap_w: innerW}),
-                 {grow: 0, shrink: 0, align: 0})
-
-        // ---- ④ 按钮行：只有一个「关闭」（弹窗就是"看完就关"，不给第二个选择 ✓）----
-        var closeBtn = SDL3.createButton({w: 100, h: 32, text: "关闭", type: "primary", font_size: 13})
-        root.add(SDL3.dialogButtonRow([closeBtn], 10), {grow: 1, shrink: 1, align: 3})
-        closeBtn.on_click(func() { finish() })
-        // 标题栏 ✕ 必须自己接（TitleBar 只置 closeRequested ✓）
-        tb.on_close(func() { finish() })
-
-        SDL3.runModal(dlg,
-            func(Event ev): bool {
-                if ev.isQuit() { return false }
-                if ev.isWindowClose() { finish(); return false }
-                // 看完就关：ESC 与回车都收 ✓（弹窗里没有别的可操作项 ⇒ 不必防误触）
-                if ev.isKeyDown() {
-                    int sc = ev.scancode()
-                    if sc == Scancode.ESCAPE or sc == Scancode.RETURN { finish(); return false }
-                }
-                if closing { return false }
-                return true
-            },
-            func(Renderer r) { SDL3.dialogFramePaint(r, dw, tbH + dh) }
-        )
-        SDL3.markFrameRedraw()
-    }
-
-    func finish() {
-        closing = true
-        SDL3.markFrameRedraw()
-    }
+func ensure_overlay(Window parent): OverlayDialog {
+    if gDlg is OverlayDialog => d { return d }
+    OverlayDialog d = SDL3.createOverlayDialog({w: 560, h: 440, title: "关于 Leno 音乐下载器", title_size: 14, scrim: 60})
+    d.on_close(func() { gOpen = false })
+    parent.addOverlayDialog(d)
+    gDlg = d
+    return d
 }
 
-// 打开「关于」窗口（模态、纯展示 ⇒ 没有返回值 ✓）
-export func show_about_window() {
-    AboutDialog d = new AboutDialog()
-    d.build()
+// 打开「关于」浮层（纯展示 ⇒ 没有返回值 ✓）
+export func show_about_overlay(Window parent) {
+    if gOpen { return }
+    gOpen = true
+    OverlayDialog ov = ensure_overlay(parent)
+    ov.set_body(build_body(ov))
+    ov.show()
+    SDL3.markFrameRedraw()
+}
+
+func build_body(OverlayDialog ov): VBox {
+    int dw = 560
+    int dh = 400             // **内容高**（卡片 440 = 标题行 40 + 内容 400 ✓）
+    var root = SDL3.createVBox({x: 0, y: 0, w: dw - 4, h: dh, pad_x: 22, pad_y: 16, spacing: 8})
+
+    float innerW = _float(dw - 44)       // 正文折行宽度（与旧独立窗口同口径；小 1px 就会把句号挤到下一行 ✗）
+
+    // ---- ① 头部：图标 + 名称 + 版本（图标与两行文字**同一行**、交叉轴居中 ✓）----
+    var head = SDL3.createHBox({h: 46, pad_x: 0, pad_y: 0, spacing: 12})
+    head.add(SDL3.createImageView({w: 44, h: 44, image_path: appicon()}),
+             {grow: 0, shrink: 0, basis: 44, align: 1})
+    var htext = SDL3.createVBox({pad_x: 0, pad_y: 0, spacing: 2})
+    htext.add(SDL3.createLabel({text: "Leno 音乐下载器", font_size: 18}), {grow: 0, shrink: 0, align: 0})
+    htext.add(SDL3.createLabel({text: "v" + APP_VERSION + " · Apache-2.0 许可 · 搜索 / 试听 / 下载 / 播放（GUI 与 CLI 共用同一套引擎）",
+                                font_size: 11, text_color: COLOR_DIM, wrap: true, wrap_w: innerW - 56.0}),
+              {grow: 0, shrink: 0, align: 0})
+    head.add(htext, {grow: 1, shrink: 1, align: 1})
+    root.add(head, {grow: 0, shrink: 0, align: 3})
+
+    // ---- ② 致谢 ----
+    root.add(SDL3.createSeparator({w: 100, color: COLOR_LINE}), {grow: 0, shrink: 0, align: 3})
+    root.add(SDL3.createLabel({text: "致谢（这份工具的每一块都不是凭空来的）", font_size: 13}),
+             {grow: 0, shrink: 0, align: 0})
+    root.add(SDL3.createLabel({text: joinlines(CREDITS), font_size: 12, text_color: COLOR_DIM,
+                               wrap: true, wrap_w: innerW}),
+             {grow: 0, shrink: 0, align: 0})
+
+    // ---- ③ 免责声明 ----
+    root.add(SDL3.createSeparator({w: 100, color: COLOR_LINE}), {grow: 0, shrink: 0, align: 3})
+    root.add(SDL3.createLabel({text: "免责声明", font_size: 13}), {grow: 0, shrink: 0, align: 0})
+    root.add(SDL3.createLabel({text: joinlines(DISCLAIMER), font_size: 12, text_color: COLOR_DIM,
+                               wrap: true, wrap_w: innerW}),
+             {grow: 0, shrink: 0, align: 0})
+
+    // ---- ④ 按钮行：只有一个「关闭」（弹窗就是"看完就关"，不给第二个选择 ✓）----
+    var closeBtn = SDL3.createButton({w: 100, h: 32, text: "关闭", type: "primary", font_size: 13})
+    root.add(SDL3.dialogButtonRow([closeBtn], 10), {grow: 1, shrink: 1, align: 3})
+    closeBtn.on_click(func() { ov.close() })
+    return root
 }

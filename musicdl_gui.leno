@@ -338,7 +338,7 @@ struct MusicDlApp {
                         SDL3.markFrameRedraw()
                     } else {
                         int cnt = delfs.len()
-                        SDL3.msgBox("删除全部本地文件", [
+                        SDL3.msgBoxIn(win, "删除全部本地文件", [
                             "会删掉列表里 " + _str(cnt) + " 个已下载的文件**及其同名 .lrc 歌词**（不可撤销）。",
                             "删完会**清空播放列表**；下载目录里不在这个列表的文件、历史记录都不受影响。"
                         ], "删除", "取消", true, func() { delete_all_local() })
@@ -352,7 +352,7 @@ struct MusicDlApp {
                         }
                     } eif act == "delfile" {
                         // ⚠ 回调式（框架明说**不要**写成 `if msgBox(...)` ✗ —— 主循环已经在跑 ✓）
-                        SDL3.msgBox("删除本地文件", [
+                        SDL3.msgBoxIn(win, "删除本地文件", [
                             "要删掉这一首的本地文件吗？",
                             dirs.basename(pth),
                             pth,
@@ -824,7 +824,7 @@ struct MusicDlApp {
                     stateLbl.set_text("本地还没有这首，没东西可删（" + eng.songlabel(ctx_row(row)) + "）")
                 } else {
                     // ⚠ 回调式（框架明说**不要**写成 `if msgBox(...)` ✗ —— 主循环已经在跑 ✓）
-                    SDL3.msgBox("删除本地文件", [
+                    SDL3.msgBoxIn(win, "删除本地文件", [
                         "要删掉这一首的本地文件吗？",
                         eng.songlabel(ctx_row(row)),
                         p,
@@ -907,7 +907,7 @@ struct MusicDlApp {
     //   · 纯展示 ⇒ 没有返回值、也不改任何状态（关掉就完事 ✓）
     //   · 文案与致谢名单都在 dl_about_win.leno 顶部那两个常量里（要加人就加一行 ✓）
     func onAbout() {
-        dlabout.show_about_window()
+        dlabout.show_about_overlay(win)
         stateLbl.set_text("关于：版本 / 致谢 / 免责声明")
         SDL3.markFrameRedraw()
     }
@@ -1636,6 +1636,16 @@ struct MusicDlApp {
             gSettingsTick = gSettingsTick - 1
             if gSettingsTick == 0 { onSettings() }
         }
+        // 浮层确认框自检（见 gMsgBoxTick 注释 ✓）
+        if gMsgBoxTick > 0 {
+            gMsgBoxTick = gMsgBoxTick - 1
+            if gMsgBoxTick == 0 {
+                SDL3.msgBoxIn(win, "浮层确认框", [
+                    "这是画在主窗口里的确认框（msgBoxIn）",
+                    "点「确定」执行回调，点「取消」/ 遮罩 / ESC 取消"
+                ], "确定", "取消", false, null)
+            }
+        }
         // 悬停自检（见 gHoverTick 注释 ✓）：把指针注入到播放键上 ✓
         if gHoverTick > 0 {
             gHoverTick = gHoverTick - 1
@@ -2039,6 +2049,9 @@ int gAboutTick = 0
 //   ★ 2026-12-02 改成窗口内浮层后，DSHOT **能**截到它了（以前是独立窗口 ⇒ 截不到 ✓）
 int gSettingsTick = 0
 
+// 浮层确认框自检（`DMSGBOX=1` ⇒ 第 3 拍弹一个 msgBoxIn，配 DSHOT 看观感 ✓）
+int gMsgBoxTick = 0
+
 // 播放自检：`DSEARCH=<关键词> DPLAY=1` ⇒ 走一遍"① 先播一首本地（已下载）→ ② 再点一首没下载的（边下边播）"，
 //   每约 1 秒打印一次"位置 / 时长 / 在流 / 已下%"，8 秒后断言"位置在走 + 时长是这首的" ✓
 //   为什么要它：2026-10-10 用户报"先播了本地、再点网络播放 ⇒ **进度条不动**"。根因是
@@ -2095,6 +2108,8 @@ main() {
     if ab != null { gAboutTick = 3 }        // 第 3 拍开「关于」（见 gAboutTick 注释 ✓）
     var st2 = _env("DSETTINGS")
     if st2 != null { gSettingsTick = 3 }    // 第 3 拍开「设置」浮层（见 gSettingsTick ✓）
+    var mb = _env("DMSGBOX")
+    if mb != null { gMsgBoxTick = 3 }       // 第 3 拍弹浮层确认框（见 gMsgBoxTick ✓）
     var dp = _env("DPLAY")
     if dp != null {
         int dpn = _int(_str(dp))

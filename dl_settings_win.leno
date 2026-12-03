@@ -201,7 +201,7 @@ func build_body(Window parent, string defaultCache, OverlayDialog ov, func(DlSet
         string d = cacheEdit.get_text().trim()
         if d == "" { d = defaultCache }
         int sz = cache_size(d)
-        SDL3.msgBox("清空试听缓存", [
+        SDL3.msgBoxIn(parent, "清空试听缓存", [
             "会删除缓存目录里的文件（含歌词），**不动手动下载目录**。",
             d,
             "当前占用：" + strings.fmt_size(sz)
@@ -227,7 +227,7 @@ func build_body(Window parent, string defaultCache, OverlayDialog ov, func(DlSet
     renameBtn.on_click(func() {
         string order = if nameBox.get_selected() == 1 then "artist_name" else "name_artist"
         string want = if order == "artist_name" then "歌手 - 歌名" else "歌名 - 歌手"
-        SDL3.msgBox("批量改名", [
+        SDL3.msgBoxIn(parent, "批量改名", [
             "把**下载历史里**记录、且文件还在的音频改成：" + want + "。",
             "同名 .lrc / .lrcx 一起改；目标已存在 / 找不到文件的会跳过。",
             "只改文件名，不重新下载、不动内容。"

@@ -727,7 +727,7 @@ export struct DlWindow {
         Button cleanBtn = SDL3.createButton({w: 116, h: 32, text: "整理歌词", type: "dark", font_size: 13})
         cleanBtn.set_tip("把旧 .lrc 里的 <mm,dd> 逐字标签去掉；逐字数据另存 .lrcx，本应用照样跟唱")
         cleanBtn.on_click(func() {
-            SDL3.msgBox("整理歌词", [
+            SDL3.msgBoxIn(dlg, "整理歌词", [
                 "会把下载目录里**带逐字标签**的 .lrc 整理成：",
                 "· 同名 .lrc（去掉 <mm,dd>，任何播放器都能看）",
                 "· 同名 .lrcx（保留逐字时间，本应用跟唱用）",
@@ -831,7 +831,7 @@ export struct DlWindow {
             return
         }
         if id == "fdel" {
-            SDL3.msgBox("删除文件", [
+            SDL3.msgBoxIn(dlg, "删除文件", [
                 "会删除这个音频文件（以及同名 .lrc 歌词）：",
                 nm,
                 "删掉后可以重新下载；此操作不可撤销。"
@@ -890,7 +890,7 @@ export struct DlWindow {
             SDL3.markFrameRedraw()
             return
         }
-        SDL3.msgBox("清空下载历史", [
+        SDL3.msgBoxIn(dlg, "清空下载历史", [
             "会删掉全部 " + _str(histItems.len()) + " 条记录。",
             "已经下载好的文件**不受影响**（历史只是个记录本）"
         ], "清空", "取消", true, func() {
@@ -1068,7 +1068,7 @@ export struct DlWindow {
             lines.add("列表里 " + _str(jobs.len()) + " 条任务会从表里移除。")
             lines.add("已经下载好的文件**不受影响**（「历史」页签里仍能查到这些记录）。")
         }
-        SDL3.msgBox("清空任务列表", lines, "清空", "取消", true, func() { doClearTasks() })
+        SDL3.msgBoxIn(dlg, "清空任务列表", lines, "清空", "取消", true, func() { doClearTasks() })
     }
 
     // 状态是不是**终态**（完成 / 失败 / 已取消）—— 关键词与 refresh 里那套保持同一口径 ✓
