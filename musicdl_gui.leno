@@ -883,11 +883,12 @@ struct MusicDlApp {
     // ==================== 设置 ====================
 
     // 打开「⚙ 设置」（在搜索行最右侧）：真改了就把新值立刻接上，并回一句到状态栏 ✓
-    //   · 线程数只影响**下一次**开始下载（正在下的那批照旧 ✓）—— 设置窗口里也写着这句
+    //   · 线程数只影响**下一次**开始下载（正在下的那批照旧 ✓）—— 设置浮层里也写着这句
     //   · 纯逻辑（读/写/钳位）在 dl_settings.leno，画界面在 dl_settings_win.leno ✓
+    //   ★ 2026-12-02：设置改成**窗口内浮层**（与 Aria 同款）⇒ 保存结果走回调（不再有同步返回值）
     func onSettings() {
-        if dlswin.show_settings_window(cache_dir_now()) {
-            cfg = dlset.load()
+        dlswin.show_settings_overlay(win, cache_dir_now(), func(DlSettings s) {
+            cfg = s
             eng.set_name_order(cfg.nameorder)      // 设置里改了顺序 ⇒ 立刻对新下载生效 ✓
             eng.set_lyric_mode(cfg.lyricmode)      // 歌词模式同理（下一首歌词生效 ✓）
             // ★ 2026-10-08 修：设置里改了「默认同时保存歌词」⇒ **当场回灌**主窗口那个勾选框 ✓
@@ -899,7 +900,7 @@ struct MusicDlApp {
             stateLbl.set_text("设置已保存：并行 " + _str(cfg.workers) + " 线程" + extra
                               + "；试听缓存：" + cache_dir_now())
             SDL3.markFrameRedraw()
-        }
+        })
     }
 
     // 打开「ⓘ 关于」（标题栏最右那个）：版本 / 致谢 / 免责声明 ✓
@@ -1630,6 +1631,11 @@ struct MusicDlApp {
             gAboutTick = gAboutTick - 1
             if gAboutTick == 0 { onAbout() }
         }
+        // 设置浮层自检（见 gSettingsTick 注释 ✓）
+        if gSettingsTick > 0 {
+            gSettingsTick = gSettingsTick - 1
+            if gSettingsTick == 0 { onSettings() }
+        }
         // 悬停自检（见 gHoverTick 注释 ✓）：把指针注入到播放键上 ✓
         if gHoverTick > 0 {
             gHoverTick = gHoverTick - 1
@@ -2029,6 +2035,10 @@ bool gDlOpenFiles = false       // `DDLOPEN=files` ⇒ 切到「已下载」页�
 //     ⇒ 用桌面截屏（`Win32.captureScreen` / 系统截图）看，见 README 的自检那一节 ✓
 int gAboutTick = 0
 
+// 设置浮层自检（`DSETTINGS=1` ⇒ 第 3 拍自动打开它 ✓）
+//   ★ 2026-12-02 改成窗口内浮层后，DSHOT **能**截到它了（以前是独立窗口 ⇒ 截不到 ✓）
+int gSettingsTick = 0
+
 // 播放自检：`DSEARCH=<关键词> DPLAY=1` ⇒ 走一遍"① 先播一首本地（已下载）→ ② 再点一首没下载的（边下边播）"，
 //   每约 1 秒打印一次"位置 / 时长 / 在流 / 已下%"，8 秒后断言"位置在走 + 时长是这首的" ✓
 //   为什么要它：2026-10-10 用户报"先播了本地、再点网络播放 ⇒ **进度条不动**"。根因是
@@ -2083,6 +2093,8 @@ main() {
     }
     var ab = _env("DABOUT")
     if ab != null { gAboutTick = 3 }        // 第 3 拍开「关于」（见 gAboutTick 注释 ✓）
+    var st2 = _env("DSETTINGS")
+    if st2 != null { gSettingsTick = 3 }    // 第 3 拍开「设置」浮层（见 gSettingsTick ✓）
     var dp = _env("DPLAY")
     if dp != null {
         int dpn = _int(_str(dp))
