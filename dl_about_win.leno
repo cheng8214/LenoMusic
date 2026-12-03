@@ -7,10 +7,26 @@
 // 内容三块：这是什么 / 致谢 / 免责声明 —— 后两块的口径与 README 第八、九节**同一套**（改一处看另一处 ✓）
 import "SDL3" as SDL3
 import dirs
-use SDL3.(Window, OverlayDialog, VBox)
+import "Sys" as Sys          // ★ 2026-12-02：发行页链接点一下用系统浏览器打开
+use SDL3.(Window, OverlayDialog, VBox, ScrollView, LinkButton)
 
 // 版本号：与 CLI 的 `musicdl.leno` 里那个 `VERSION` **同一口径**（发版时两处一起改 ✓）
 const APP_VERSION = "0.2.4"
+
+// ==================== LenoLang 发行信息（★ 2026-12-02 用户要求）====================
+//   "关于"里顺带介绍本应用所用的语言运行时最新发行版与下载入口 ✓
+//   ⚠ 版本号/下载地址是**公告里的原样**，发新版时改这一段即可（别散落在文案里 ✗）
+const LANG_VERSION = "0.3.1"
+const Array[string] LANG_NOTES = [
+    "· 修掉一批 int48 / int64 大值静默截断（切片与数组超大下标、字典 int 键、strings 切片/重复、FFI 指针下标、>2GB 文件定位、排序比较器、strings.format 大宽度）",
+    "· LenoHTTP：慢链路下大文件下载被截断、并发访问偶发 400 两个超时问题",
+    "· LenoHw 新增硬件信息应用（磁盘 SMART、SIO 驱动、单盘身份 diskDesc）",
+    "· 语义检查升级为错误：use 同名类型冲突、别名遮蔽、非导出 face 跨模块"
+]
+const LANG_URL_SITE = "https://s4.v100.vip:19416/download.html"
+const LANG_URL_ZIP = "https://s4.v100.vip:19416/dlc/LenoLang-v0.3.1-win64.zip"
+const LANG_URL_GITEE = "https://gitee.com/cheng8214/LenoLang/releases/tag/v0.3.1"
+const LANG_URL_GITHUB = "https://github.com/cheng8214/LenoLang/releases/tag/v0.3.1"
 
 // ==================== 文案（写成常量 ⇒ 改字不用翻代码 ✓）====================
 // 致谢：**一行一位，要加人就加一行**（顺序 = 显示顺序 ✓）
@@ -77,10 +93,14 @@ export func show_about_overlay(Window parent) {
 
 func build_body(OverlayDialog ov): VBox {
     int dw = 560
-    int dh = 400             // **内容高**（卡片 440 = 标题行 40 + 内容 400 ✓）
-    var root = SDL3.createVBox({x: 0, y: 0, w: dw - 4, h: dh, pad_x: 22, pad_y: 16, spacing: 8})
+    int dh = 400
+    // ★ 2026-12-02：内容加了「LenoLang 发行信息」后超过卡片高度 ⇒ 正文放 ScrollView（底部关闭按钮固定 ✓）
+    var body = SDL3.createVBox({x: 0, y: 0, w: dw - 4, h: dh, pad_x: 18, pad_y: 10, spacing: 8})
+    ScrollView sv = SDL3.createScrollView({w: dw - 36, h: dh - 60, border: false, bar_w: 8.0,
+                                           bg_color: #00000000})
+    var root = SDL3.createVBox({x: 0, y: 0, w: dw - 52, h: 1, pad_x: 4, pad_y: 0, spacing: 8})
 
-    float innerW = _float(dw - 44)       // 正文折行宽度（与旧独立窗口同口径；小 1px 就会把句号挤到下一行 ✗）
+    float innerW = _float(dw - 56)       // 正文折行宽度（滚动条 8 + 两侧 pad ✓）
 
     // ---- ① 头部：图标 + 名称 + 版本（图标与两行文字**同一行**、交叉轴居中 ✓）----
     var head = SDL3.createHBox({h: 46, pad_x: 0, pad_y: 0, spacing: 12})
@@ -109,9 +129,35 @@ func build_body(OverlayDialog ov): VBox {
                                wrap: true, wrap_w: innerW}),
              {grow: 0, shrink: 0, align: 0})
 
-    // ---- ④ 按钮行：只有一个「关闭」（弹窗就是"看完就关"，不给第二个选择 ✓）----
+    // ---- ④ 开发环境：LenoLang 最新发行版（★ 2026-12-02）----
+    root.add(SDL3.createSeparator({w: 100, color: COLOR_LINE}), {grow: 0, shrink: 0, align: 3})
+    root.add(SDL3.createLabel({text: "开发环境 · LenoLang v" + LANG_VERSION + " 已发布", font_size: 13}),
+             {grow: 0, shrink: 0, align: 0})
+    root.add(SDL3.createLabel({text: joinlines(LANG_NOTES), font_size: 12, text_color: COLOR_DIM,
+                               wrap: true, wrap_w: innerW}),
+             {grow: 0, shrink: 0, align: 0})
+    root.add(link("官网下载页（s4.v100.vip:19416/download.html）", LANG_URL_SITE),
+             {grow: 0, shrink: 0, align: 0})
+    root.add(link("Windows x64 直链（15.29 MB）", LANG_URL_ZIP), {grow: 0, shrink: 0, align: 0})
+    root.add(link("Gitee 发行页", LANG_URL_GITEE), {grow: 0, shrink: 0, align: 0})
+    root.add(link("GitHub 发行页", LANG_URL_GITHUB), {grow: 0, shrink: 0, align: 0})
+    root.add(SDL3.createLabel({text: "（链接点击后用系统默认浏览器打开 ✓）", font_size: 11, text_color: COLOR_DIM}),
+             {grow: 0, shrink: 0, align: 0})
+
+    // ---- ⑤ 按钮行：固定在最下面（正文滚动，按钮不动 ✓）----
     var closeBtn = SDL3.createButton({w: 100, h: 32, text: "关闭", type: "primary", font_size: 13})
-    root.add(SDL3.dialogButtonRow([closeBtn], 10), {grow: 1, shrink: 1, align: 3})
+    var btnRow = SDL3.dialogButtonRow([closeBtn], 10)
     closeBtn.on_click(func() { ov.close() })
-    return root
+    sv.set_content(root)
+    body.add(sv, {grow: 1, shrink: 1, align: 3})
+    body.add(btnRow, {grow: 0, shrink: 0, align: 3})
+    return body
+}
+
+// 一个可点的外链（LinkButton 的 url 只用于显示/记录 ⇒ 必须自己绑 on_click ✓ 见 Aria ui_kit.link）
+func link(string text, string url): LinkButton {
+    LinkButton lk = SDL3.createLinkButton({text: text, url: url, font_size: 12,
+                                           underline: true, tip: "点击在浏览器中打开：" + url})
+    lk.on_click(func() { Sys.openWith(url) })
+    return lk
 }
