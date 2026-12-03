@@ -11,7 +11,7 @@ import "Sys" as Sys          // ★ 2026-12-02：发行页链接点一下用系�
 use SDL3.(Window, OverlayDialog, VBox, ScrollView, LinkButton)
 
 // 版本号：与 CLI 的 `musicdl.leno` 里那个 `VERSION` **同一口径**（发版时两处一起改 ✓）
-const APP_VERSION = "0.2.4"
+const APP_VERSION = "0.2.5"
 
 // ==================== LenoLang 发行信息（★ 2026-12-02 用户要求）====================
 //   "关于"里顺带介绍本应用所用的语言运行时最新发行版与下载入口 ✓
