@@ -887,6 +887,7 @@ struct MusicDlApp {
         if dlswin.show_settings_window(cache_dir_now()) {
             cfg = dlset.load()
             eng.set_name_order(cfg.nameorder)      // 设置里改了顺序 ⇒ 立刻对新下载生效 ✓
+            eng.set_lyric_mode(cfg.lyricmode)      // 歌词模式同理（下一首歌词生效 ✓）
             // ★ 2026-10-08 修：设置里改了「默认同时保存歌词」⇒ **当场回灌**主窗口那个勾选框 ✓
             //   先前只在启动时套一次（见文件末尾 setupUI 之后那句 ✓）⇒ 用户在设置里取消勾选、
             //   回头看主窗口**还勾着** ✗（用户实测就是这条 ✓）
@@ -1283,6 +1284,7 @@ struct MusicDlApp {
         cfg = dlset.load()
         // ★ 2026-12-02：下载文件名顺序要在**任何下载发生之前**交给引擎（线程里读模块级变量 ✓）
         eng.set_name_order(cfg.nameorder)
+        eng.set_lyric_mode(cfg.lyricmode)      // ★ 2026-12-02：歌词模式（原文 / 译文 / 双语）
         // ★ 2026-12-02：界面字号（设置里的百分比）—— 必须在**建任何控件之前**设好，
         //   否则先创建的字体是旧比例（框架层统一乘系数，见 sdl_font.set_ui_font_scale ✓）
         SDL3.setUIFontScale(_float(cfg.fontscale) / 100.0)

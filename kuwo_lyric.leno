@@ -216,13 +216,71 @@ export func lrcpath(string audiopath): string {
 //   · 行尾是 **LF**（不是 CRLF），播放器照认 ⇒ 别"顺手"改成 CRLF；
 //   · 个别歌的正文带 UTF-8 BOM（如 Love Story）⇒ 必须**原样**保留：
 //     Windows 侧播放器/记事本靠 BOM 判 UTF-8，去掉反而容易变乱码
+// ★ 2026-12-02：按「歌词模式」过滤 lrcx 文本（纯函数 ⇒ 可离线测 ✓）
+//   mode: "both"（保持上游原样）/ "orig"（去掉译文行）/ "trans"（只留译文行，并剥掉逐字标签）
+//   · 译文行的判据：时间戳 `]` 之后紧跟 `<0,0>`（上游口径，见文件头 ✓）
+//   · trans 但整份**没有**译文行 ⇒ 原样返回（退回原文，别给空文件 ✗）
+export func filter_lrcx(string text, string mode): string {
+    if text == "" { return text }
+    if mode != "orig" and mode != "trans" { return text }
+    Array[string] keep = []
+    bool hasTrans = false
+    for text.lines() to ln {
+        if ln == "" { continue }
+        bool tr = is_trans_line(ln)
+        if tr { hasTrans = true }
+        if mode == "orig" and not tr {
+            keep.add(ln)
+        } eif mode == "trans" and tr {
+            keep.add(strip_angle(ln))
+        }
+    }
+    if mode == "trans" and not hasTrans { return text }
+    string out = ""
+    for keep to k {
+        out = out + k + "\r\n"
+    }
+    return out
+}
+
+// 译文行：`[..]` 之后紧跟 `<0,0>`
+func is_trans_line(string ln): bool {
+    int b = ln.find("]")
+    if b < 0 { return false }
+    string rest = ln.slice(b + 1, ln.len() - 1).trim()
+    return rest.starts_with("<0,0>")
+}
+
+// 剥掉所有 `<...>` 逐字标签（保留时间戳与文字）
+func strip_angle(string s): string {
+    string out = ""
+    Array[int] cps = strings.to_codepoints(s)
+    int i = 0
+    while i < cps.len() {
+        if cps[i] == 60 {                                   // '<'
+            int j = i + 1
+            while j < cps.len() and cps[j] != 62 { j = j + 1 }   // '>'
+            i = j + 1
+        } else {
+            out = out + strings.from_codepoint(cps[i])
+            i = i + 1
+        }
+    }
+    return out.trim()
+}
+
 export func savelyric(string songid, string targetpath): int {
+    return savelyric_mode(songid, targetpath, "both")
+}
+
+// ★ 2026-12-02：按模式保存（"orig" / "trans" / "both"）
+export func savelyric_mode(string songid, string targetpath, string mode): int {
     // ★ 2026-10-08：**先试逐字版**（有就用 ✓）；解不出/不像歌词 ⇒ 退回标准 LRC ✓（用户定的规矩 ✓）
     //   存下来的这份如果带 `<mm,dd>` 标签，下次播放不用联网也有逐字 ✓（解析侧认 ✓ 见 player.leno）
-    //   ⚠ 代价：这份 .lrc 给别的播放器看会露出标签 ✗ —— 换来的是"本应用里能跟唱" ✓
     string text = fetchlyric_lrcx(songid)
     if text == "" { text = fetchlyric(songid) }
     if text == "" { return 0 }
+    text = filter_lrcx(text, mode)
     try {
         files.write(targetpath, text)
     } catch e {

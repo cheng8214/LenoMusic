@@ -147,6 +147,21 @@ export func name_base(string name, string artist): string {
     return name + " - " + artist
 }
 
+// ★ 2026-12-02：歌词模式（"both" = 双语（默认，老口径）/ "orig" = 只要原文 / "trans" = 只要译文）
+//   与 NAME_ORDER 同一套：下载线程读模块级变量 ⇒ 应用在启动 / 保存设置时 set 一次 ✓
+//   支持范围：网易云（原文/译文是两份）与酷我（译文行 `<0,0>`）；酷狗/QQ/音乐库暂无译文 ⇒ 按原文存
+export var LYRIC_MODE = "both"
+
+export func set_lyric_mode(string v) {
+    if v == "orig" {
+        LYRIC_MODE = "orig"
+    } eif v == "trans" {
+        LYRIC_MODE = "trans"
+    } else {
+        LYRIC_MODE = "both"
+    }
+}
+
 // 历史 label（"歌名 - 歌手"，见 songlabel）→ **指定顺序**的消毒基名（批量改名用 ✓）
 //   ⚠ 拆 label 用**第一个** " - "：歌手名里几乎不会有它，而歌名里的更少见（拆错也只影响那一首）
 export func label_base(string label, string order): string {
@@ -848,13 +863,13 @@ func savelyricsafe(srow.SongRow job, string lrcout, string src): int {
             // 酷狗歌词要**整行**（命中歌词需要歌名与时长）⇒ 只在这一处转回行形态
             n = kugoulyric.savelyric_by(srow.to_row(job), lrcout)
         } else if src == "netease" {
-            n = netlyric.savelyric(job.id, lrcout)
+            n = netlyric.savelyric_mode(job.id, lrcout, LYRIC_MODE)
         } else if src == "qq" {
             n = qqlyric.savelyric(job.id, lrcout)
         } else if src == "yinyueku" {
             n = yyklyric.savelyric(job.id, lrcout)
         } else {
-            n = lyric.savelyric(job.id, lrcout)
+            n = lyric.savelyric_mode(job.id, lrcout, LYRIC_MODE)
         }
     } catch e {
         n = 0

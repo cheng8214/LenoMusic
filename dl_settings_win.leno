@@ -68,7 +68,7 @@ struct SettingsDialog {
     func build() {
         string title = "设置"
         int dw = 560
-        int dh = 424
+        int dh = 458
         int tbH = SDL3.DIALOG_TB_H
         var dlg = SDL3.createDialogWindow({title: title, w: dw, h: tbH + dh})
         TitleBar tb = SDL3.dialogTitleBar(dlg, title)
@@ -116,6 +116,18 @@ struct SettingsDialog {
             tip: "笔记本 / 小屏幕可以选「小」；改完重启应用生效"})
         rowFont.add(fontBox, {grow: 0, shrink: 0, basis: 170, align: 3})
         root.add(rowFont, {grow: 0, shrink: 0, align: 3})
+
+        // ---- 歌词模式（★ 2026-12-02，用户反馈：原文 / 译文 / 双语）----
+        var rowLyric = SDL3.createHBox({h: 34, pad_x: 0, pad_y: 0, spacing: 10})
+        rowLyric.add(SDL3.createLabel({text: "歌词保存方式", font_size: 13}), {grow: 1, shrink: 1, align: 1})
+        int lsel = 0
+        if cur.lyricmode == "orig" { lsel = 1 } eif cur.lyricmode == "trans" { lsel = 2 }
+        ComboBox lyricBox = SDL3.createComboBox({w: 210, h: 30, font_size: 13, item_h: 26,
+            selected: lsel,
+            items: ["双语（原文 + 译文）", "只要原文", "只要译文"],
+            tip: "网易云 / 酷我支持译文；其它源没有译文时按原文保存"})
+        rowLyric.add(lyricBox, {grow: 0, shrink: 0, basis: 210, align: 3})
+        root.add(rowLyric, {grow: 0, shrink: 0, align: 3})
 
         // ---- 试听（边下边播）缓存目录（★ 2026-10-22）----
         root.add(SDL3.createLabel({text: "试听缓存目录（边下边播的文件放这里，和手动下载分开）", font_size: 13}),
@@ -196,6 +208,7 @@ struct SettingsDialog {
             lyr.set_checked(d.lyric)
             nameBox.set_selected(0)
             fontBox.set_selected(1)
+            lyricBox.set_selected(0)
             cacheEdit.set_text(defaultCache)
             note.set_text("已填回默认值（点「保存」才写盘）")
             SDL3.markFrameRedraw()
@@ -232,8 +245,13 @@ struct SettingsDialog {
             int fi = fontBox.get_selected()
             if fi < 0 or fi >= fscales.len() { fi = 1 }
             s.fontscale = cfg.clamp_fontscale(fscales[fi])
+            Array[string] lmodes = ["both", "orig", "trans"]
+            int li = lyricBox.get_selected()
+            if li < 0 or li >= lmodes.len() { li = 0 }
+            s.lyricmode = cfg.clamp_lyricmode(lmodes[li])
             if cfg.save(s) {
                 eng.set_name_order(s.nameorder)      // 新下载立即按新顺序落盘 ✓
+                eng.set_lyric_mode(s.lyricmode)      // 歌词模式同理（下一首生效）✓
                 finish(true)
             } else {
                 // 写盘失败要说清"存在哪儿"，否则用户只能看到"点了没反应" ✗

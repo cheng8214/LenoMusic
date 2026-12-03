@@ -103,10 +103,36 @@ export func mergetranslation(string lrc, string tlyric): string {
     return out
 }
 
+// ★ 2026-12-02：按「歌词模式」合成（纯函数 ⇒ 可离线测 ✓）
+//   mode: "both"（默认，老口径：译文行紧跟在原文行后）/ "orig"（只要原文）/ "trans"（只要译文）
+//   ⚠ trans 但没有译文 ⇒ **退回原文**（不能让用户拿到一份空歌词 ✗）
+export func compose_lrc(string lrc, string tlyric, string mode): string {
+    if lrc == "" { return "" }
+    if mode == "orig" { return to_crlf(lrc) }
+    if tlyric == "" { return to_crlf(lrc) }
+    if mode == "trans" { return to_crlf(tlyric) }
+    return mergetranslation(lrc, tlyric)
+}
+
+// 统一成 CRLF 行尾（`lines()` 对尾部 "\n" 会多给一个空项 ⇒ 跳过，与 mergetranslation 同口径）
+func to_crlf(string s): string {
+    string out = ""
+    for s.lines() to ln {
+        if ln == "" { continue }
+        out = out + ln + "\r\n"
+    }
+    return out
+}
+
 // ==================== 取歌词 ====================
 
-// 取歌词文本（已并译文、已补 BOM；失败/无歌词 ⇒ ""）
+// 取歌词文本（默认「双语」；已补 BOM；失败/无歌词 ⇒ ""）
 export func fetchlyric(string songid): string {
+    return fetchlyric_mode(songid, "both")
+}
+
+// 取歌词文本（按模式；★ 2026-12-02 用户可选原文 / 译文 / 双语 ✓）
+export func fetchlyric_mode(string songid, string mode): string {
     HttpClient client = net.createClient()
     defer client.close()   // 2026-10-31：任何出口都关（中途抛异常也不漏 ffi 回调槽位）
     if not client.isOk() { return "" }
@@ -128,9 +154,10 @@ export func fetchlyric(string songid): string {
                 var t = root["tlyric"] as Dict[string, any]
                 if t != null { tly = jsons.get_str(t, "lyric", "") }
                 if lrc != "" {
-                    // 原文按 \n 切开重排（统一成 CRLF）；并译文；补 BOM
+                    // 原文按 \n 切开重排（统一成 CRLF）；按模式并/选译文；补 BOM
                     lrc = lrc.replace("\r\n", "\n")
-                    out = BOM + mergetranslation(lrc, tly.replace("\r\n", "\n"))
+                    string tly2 = tly.replace("\r\n", "\n")
+                    out = BOM + compose_lrc(lrc, tly2, mode)
                 }
             }
         }
@@ -142,7 +169,12 @@ export func fetchlyric(string songid): string {
 
 // 取歌词并写到 targetpath（返回写入字节数；0 = 没有歌词/取失败/写不进去）
 export func savelyric(string songid, string targetpath): int {
-    string text = fetchlyric(songid)
+    return savelyric_mode(songid, targetpath, "both")
+}
+
+// ★ 2026-12-02：按模式保存（"orig" / "trans" / "both"）
+export func savelyric_mode(string songid, string targetpath, string mode): int {
+    string text = fetchlyric_mode(songid, mode)
     if text == "" { return 0 }
     try {
         files.write(targetpath, text)
