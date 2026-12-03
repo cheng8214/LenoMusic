@@ -1024,7 +1024,11 @@ struct MusicDlApp {
                     gAutoSearch = ""
                     // ⚠ 配了双击/播放自检就**先别退**（`DSEARCH=… DDBL=1`）：行刚进表、本拍马上要退
                     //   ⇒ 注入根本没机会 ✗（由那两道钩子在自己断言完再 requestExit ✓ 见 gDblTarget 注释 ✓）
-                    if gDblStep == 0 and gPlayStep == 0 { SDL3.requestExit() }
+                    if gDblStep == 0 and gPlayStep == 0 {
+                        // ★ 2026-12-03：配了 DSHOT 时**搜完再截**（README 截图用）——
+                        //   原来直接 requestExit ⇒ 截到的永远是"搜索中/空白" ✗
+                        if dlShot != "" { dlShotAt = dlFrames + 20 } else { SDL3.requestExit() }
+                    }
                 }
             })
             // ---- 摆"四行一表"（顺序与拆分前**逐行一致** ✓）----

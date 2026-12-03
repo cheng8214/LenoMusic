@@ -1023,6 +1023,8 @@ export struct SearchPage {
         var row = SDL3.createHBox({h: 30, pad_x: 0, pad_y: 0, spacing: 8})
         row.add(SDL3.createLabel({text: "筛选", font_size: 13}), {grow: 0, shrink: 0, align: 1})
         filterEdit = SDL3.createEdit({w: 320, h: 28, font_size: 12,
+            placeholder: "输入歌名 / 歌手 / 专辑…",
+            bg_color: #FFFFFFFF, border: true, border_color: #C9CDD6FF,
             tip: "按歌名 / 歌手 / 专辑过滤；空格分隔多个词（都要命中）；可写 歌手:周杰伦、专辑:xxx、歌名:xxx"})
         filterReady = true
         filterEdit.on_change(func() { refill_keep_checks() })
