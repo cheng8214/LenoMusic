@@ -190,6 +190,87 @@ export struct DlWindow {
     Channel? ch = null               // 所有 worker **共用**的进度消息通道（消息带全量下标 ⇒ 按 idx 归位 ✓）
     Array[Channel] cmds              // **每个 worker 一条**命令通道（一条被某个 worker 取走，别的就收不到了 ✗）
 
+    // ==================== 换批（★ 2026-12-02）====================
+    // 用户反馈：上一轮的下载窗口没关、再点「下载勾选」⇒ 窗口只置前，**任务表还是上一批**。
+    //   原因：`reuse_if_open` 只认"窗口开着"，不区分"还有线程在跑"和"早就下完了"。
+    //   现在：空闲（没有线程在跑）⇒ 直接换成本批；正在跑才保持"先关掉它"的老口径（不抢 ✗）
+    func is_busy(): bool { return started and not finished }
+    func is_idle(): bool { return open and not is_busy() }
+
+    // 本轮状态复位 + 任务表行（build 与 reset_batch 共用同一套口径 ✓）
+    pri func reset_state_rows(): Array[Array[string]] {
+        started = false
+        paused = false
+        finished = false
+        cancelling = false
+        wantStart = false
+        retryList = []
+        done = 0
+        fail = 0
+        lrc = 0
+        status = []
+        got = []
+        exp = []
+        paths = []
+        Array[Array[string]] rows = []
+        for jobs to j {
+            // ★ 2026-10-18：**没有大小就记 0（未知）**，别再塞 1 ✗
+            //   原来塞 1 会让"大小未知"的行一下显示成 100%（got/1）—— 与"未知"语义完全相反 ✓
+            //   （未知行在 done 那一刻会拿真实字节数补上 ⇒ 见 applymsg ✓）
+            int e = j.bytes
+            if e < 0 { e = 0 }
+            got.add(0)
+            exp.add(e)
+            status.add("等待中")
+            paths.add("")        // 落盘路径：start 消息到了就填 ✓（失败/取消时也能记下"半截文件在哪"）
+            // "只下歌词"模式：格式/大小那两列没有意义 ⇒ 显示 "-"（歌词约几十 KB，不值得标）
+            rows.add([lbl(j), if lyriconly then "-" else j.ext, if lyriconly then "-" else j.sizetext, "0", "等待中"])
+        }
+        return rows
+    }
+
+    // 说明行口径（build 与 reset_batch 共用）
+    pri func info_line(): string {
+        if jobs.len() == 0 {
+            return "还没有任务 —— 回结果表勾选歌曲（或右键某一行「下载这一首」），再点「下载勾选」"
+        }
+        int nw = eng.dl_workers(jobs.len(), maxw)
+        string s = "共 " + _str(jobs.len()) + " 首"
+        if nw > 1 { s = s + "，" + _str(nw) + " 个线程并行下" }
+        if lyriconly {
+            return s + "，点「开始下载歌词」开始（只抓 .lrc，不碰音频）"
+        }
+        int te = 0
+        for jobs to j {
+            int e = j.bytes
+            if e < 0 { e = 0 }
+            te = te + e
+        }
+        s = s + "，点「开始下载」开始（合计约 " + strings.fmt_size(te) + "）"
+        if hasflag(flags, "lyric") { s = s + "，并顺带下载歌词" }
+        return s
+    }
+
+    // 换一批任务：窗口复用、表格重填、状态归零（调用方保证 is_idle 且模式一致 ✓）
+    func reset_batch(Array[srow.SongRow] js, Array[string] fs, string od, int mw) {
+        jobs = js
+        flags = fs
+        outdir = od
+        maxw = mw
+        closing = false
+        table.set_rows(reset_state_rows())
+        bar.set_value(0.0)
+        setRunningUi(false)
+        info.set_text(info_line())
+        if js.len() == 0 {
+            stat.set_text("任务列表已清空 —— 勾选歌曲后再点「下载勾选」")
+        } else {
+            stat.set_text("已换成本批 " + _str(js.len()) + " 首 —— 点「开始下载」开始")
+        }
+        tabs.set_active(0)
+        SDL3.markFrameRedraw()
+    }
+
     // —— 构建窗口并显示（**非模态** ✓）——
     // ⚠ `run()` 第一句是 `registerOnly(...)`；**主循环已在跑时它立即返回、不阻塞** ⇒
     //   收尾动作必须写在按钮/事件回调里（cleaner_master 踩过："点确认什么也不发生" ✗）
@@ -215,38 +296,10 @@ export struct DlWindow {
         //   spacing 10：表 / 进度条 / 说明 / 按钮各行之间也松一点 ✓
         var page0 = SDL3.createVBox({pad_x: 0, pad_y: 12, spacing: 10})
 
-        // 重置本轮状态
+        // 重置本轮状态 + 任务表行（★ 2026-12-02：抽成方法，窗口复用时同一套口径 ✓）
         closing = false
-        started = false
-        paused = false
-        finished = false
-        cancelling = false
-        wantStart = false
-        done = 0
-        fail = 0
-        lrc = 0
-        status = []
-        got = []
-        exp = []
-        paths = []
         orphan = []                  // 上一批"被清空"留下的线程（新窗口实例本来也是空的 ✓ 写在这里防漏 ✓）
-        int totalExp = 0
-        Array[Array[string]] rows = []
-        for jobs to j {
-            // ★ 2026-10-18：**没有大小就记 0（未知）**，别再塞 1 ✗
-            //   原来塞 1 会让"大小未知"的行一下显示成 100%（got/1）—— 与"未知"语义完全相反 ✓
-            //   （未知行在 done 那一刻会拿真实字节数补上 ⇒ 见 applymsg ✓）
-            int e = j.bytes
-            if e < 0 { e = 0 }
-            got.add(0)
-            exp.add(e)
-            status.add("等待中")
-            paths.add("")        // 落盘路径：start 消息到了就填 ✓（失败/取消时也能记下"半截文件在哪"）
-            totalExp = totalExp + e
-            // "只下歌词"模式：格式/大小那两列没有意义 ⇒ 显示 "-"（歌词约几十 KB，不值得标）
-            // 进度列写**数值**（progress 单元格把该列文本当数值 ⇒ 别写"37%"以外的花活也行 ✓）
-            rows.add([lbl(j), if lyriconly then "-" else j.ext, if lyriconly then "-" else j.sizetext, "0", "等待中"])
-        }
+        Array[Array[string]] rows = reset_state_rows()
 
         table = SDL3.createTable({
             headers: ["歌曲", "格式", "大小", "进度", "状态"],
@@ -280,24 +333,12 @@ export struct DlWindow {
         bar.set_value(0.0)
         page0.add(bar, {grow: 0, shrink: 0, align: 3})
 
-        string infotext = ""
+        string infotext = info_line()
         string stattext = "下载中会实时显示每一首的进度；暂停/取消随时可用"
         if jobs.len() == 0 {
             // ★ 空任务（2026-10-09 ✓）：主界面那个下载图标现在**没勾选也开窗** ⇒ 空任务是它的**正常长相**，
             //   得把"怎么往里加任务"说清楚（表格那行空文案 + 这两句 ✓）
-            infotext = "还没有任务 —— 回结果表勾选歌曲（或右键某一行「下载这一首」），再点「下载勾选」"
             stattext = "「历史」页签里是以前下载过的记录（可复制文件名 / 定位文件 / 删记录 / 清空）"
-        } else {
-            // 并行度走引擎那一处口径（任务少就少开 ✓，上限来自**设置** ✓）—— 顺带让用户看得见"是并行在下" ✓
-            int nw = eng.dl_workers(jobs.len(), maxw)
-            infotext = "共 " + _str(jobs.len()) + " 首"
-            if nw > 1 { infotext = infotext + "，" + _str(nw) + " 个线程并行下" }
-            if lyriconly {
-                infotext = infotext + "，点「开始下载歌词」开始（只抓 .lrc，不碰音频）"
-            } else {
-                infotext = infotext + "，点「开始下载」开始（合计约 " + strings.fmt_size(totalExp) + "）"
-                if hasflag(flags, "lyric") { infotext = infotext + "，并顺带下载歌词" }
-            }
         }
         info = SDL3.dialogLabel(infotext, 12)
         page0.add(info, {grow: 0, shrink: 0, align: 0})

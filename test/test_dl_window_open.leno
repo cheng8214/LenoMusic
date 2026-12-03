@@ -46,6 +46,21 @@ main() {
     d.lyriconly = false
     check("关掉后 -> false（可以开新的一批）", not dlw.reuse_if_open(d))
 
+    // ★ 2026-12-02：复用窗口的"换批"判据
+    //   用户反馈：上一轮下载窗口没关、再点「下载勾选」⇒ 任务表还是上一批（窗口只置前）
+    //   ⇒ 只有"还有线程在跑"才不许换；空闲（没开始 / 已下完）都该换成本批 ✓
+    d.open = true
+    d.started = false
+    d.finished = false
+    check("开着且没跑 -> idle（应换成本批 ✓）", d.is_idle() and not d.is_busy())
+    d.started = true
+    d.finished = false
+    check("正在下 -> busy / 不是 idle（不能抢走 ✓）", d.is_busy() and not d.is_idle())
+    d.finished = true
+    check("上一轮已下完 -> idle（应换列表 ✓）", d.is_idle() and not d.is_busy())
+    d.open = false
+    check("窗口已关 -> 不是 idle（该新开）", not d.is_idle())
+
     // ==================== ★ 任务表「清空」（2026-10-09）====================
     //   用户口径："清空可以删除【已完成】和【下载中】的，但清空前要提示当前有下载" ✓
     //   ⇒ 这里钉住 `clearstate()` 的两件事：
