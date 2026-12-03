@@ -879,6 +879,8 @@ export struct DlWindow {
         Array[Array[string]] one = [hist.mkrow(label, ext, size, statusText, path, times.now())]
         hist.append(one)
         reloadHistory()
+        // ★ 2026-12-02：新文件落盘了 ⇒「已下载」页也刷一下（用户停在该页时不用手点刷新 ✓）
+        reloadFiles()
     }
 
     // 清空历史：**先问一句**（不可撤销，但对已下载文件没有任何影响 ✓）
