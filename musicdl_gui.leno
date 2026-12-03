@@ -1281,6 +1281,9 @@ struct MusicDlApp {
         cfg = dlset.load()
         // ★ 2026-12-02：下载文件名顺序要在**任何下载发生之前**交给引擎（线程里读模块级变量 ✓）
         eng.set_name_order(cfg.nameorder)
+        // ★ 2026-12-02：界面字号（设置里的百分比）—— 必须在**建任何控件之前**设好，
+        //   否则先创建的字体是旧比例（框架层统一乘系数，见 sdl_font.set_ui_font_scale ✓）
+        SDL3.setUIFontScale(_float(cfg.fontscale) / 100.0)
         // ★ 窗口尺寸：记住上次的（0 = 没存过 ⇒ 出厂 1060×680 ✓；下限已在 load 里钳到 780×460 ✓）
         int w0 = dlset.WIN_W_DEF
         int h0 = dlset.WIN_H_DEF

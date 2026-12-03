@@ -68,7 +68,7 @@ struct SettingsDialog {
     func build() {
         string title = "设置"
         int dw = 560
-        int dh = 390
+        int dh = 424
         int tbH = SDL3.DIALOG_TB_H
         var dlg = SDL3.createDialogWindow({title: title, w: dw, h: tbH + dh})
         TitleBar tb = SDL3.dialogTitleBar(dlg, title)
@@ -103,6 +103,19 @@ struct SettingsDialog {
         renameBtn.set_tip("把**历史记录里**的已下载文件改成上面选的顺序（同名 .lrc 一起改）")
         rowName.add(renameBtn, {grow: 0, shrink: 0, basis: 110, align: 3})
         root.add(rowName, {grow: 0, shrink: 0, align: 3})
+
+        // ---- 界面字号（★ 2026-12-02，用户反馈：小屏/笔记本字太大）----
+        //   框架层统一乘系数 ⇒ 只影响字形；**重启后**完全生效（已建好的控件不重建字体 ✓）
+        var rowFont = SDL3.createHBox({h: 34, pad_x: 0, pad_y: 0, spacing: 10})
+        rowFont.add(SDL3.createLabel({text: "界面字号（重启后生效）", font_size: 13}), {grow: 1, shrink: 1, align: 1})
+        int fsel = 1
+        if cur.fontscale <= 95 { fsel = 0 } eif cur.fontscale >= 108 { fsel = 2 }
+        ComboBox fontBox = SDL3.createComboBox({w: 170, h: 30, font_size: 13, item_h: 26,
+            selected: fsel,
+            items: ["小（90%）", "标准（100%）", "大（115%）"],
+            tip: "笔记本 / 小屏幕可以选「小」；改完重启应用生效"})
+        rowFont.add(fontBox, {grow: 0, shrink: 0, basis: 170, align: 3})
+        root.add(rowFont, {grow: 0, shrink: 0, align: 3})
 
         // ---- 试听（边下边播）缓存目录（★ 2026-10-22）----
         root.add(SDL3.createLabel({text: "试听缓存目录（边下边播的文件放这里，和手动下载分开）", font_size: 13}),
@@ -182,6 +195,7 @@ struct SettingsDialog {
             spin.set_value(_float(d.workers))
             lyr.set_checked(d.lyric)
             nameBox.set_selected(0)
+            fontBox.set_selected(1)
             cacheEdit.set_text(defaultCache)
             note.set_text("已填回默认值（点「保存」才写盘）")
             SDL3.markFrameRedraw()
@@ -214,6 +228,10 @@ struct SettingsDialog {
             if cd == defaultCache { cd = "" }
             s.cachedir = cd
             s.nameorder = cfg.clamp_nameorder(if nameBox.get_selected() == 1 then "artist_name" else "name_artist")
+            Array[int] fscales = [90, 100, 115]
+            int fi = fontBox.get_selected()
+            if fi < 0 or fi >= fscales.len() { fi = 1 }
+            s.fontscale = cfg.clamp_fontscale(fscales[fi])
             if cfg.save(s) {
                 eng.set_name_order(s.nameorder)      // 新下载立即按新顺序落盘 ✓
                 finish(true)

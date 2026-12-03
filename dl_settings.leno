@@ -35,6 +35,10 @@ export const int WIN_W_MAX = 10000   // 上限只为防脏值（手改配置文�
 export const int WIN_H_MAX = 10000
 export const int WIN_W_DEF = 1060    // 出厂尺寸（原先硬编码在 musicdl_gui 的 createWindow ✓ 挪到这儿）
 export const int WIN_H_DEF = 680
+// 界面字号（★ 2026-12-02，用户反馈：笔记本小屏字太大）：百分比，100 = 标准
+export const int FONT_MIN = 80
+export const int FONT_MAX = 120
+export const int FONT_DEF = 100
 
 export struct DlSettings {
     int workers = 4      // 并行下载线程数（**多首歌同时下**）；默认值见 dl_engine.DL_DEFAULT_WORKERS
@@ -69,6 +73,15 @@ export struct DlSettings {
     // ★ 2026-12-02：下载文件名顺序（用户反馈 ✓）
     //   "name_artist" = 歌名 - 歌手（**默认，老口径**）/ "artist_name" = 歌手 - 歌名
     string nameorder = "name_artist"
+    // ★ 2026-12-02：界面字号百分比（80–120，100 = 标准；框架 setUIFontScale 统一乘）
+    int fontscale = 100
+}
+
+// 界面字号钳位（脏值回落 100 ✓）
+export func clamp_fontscale(int n): int {
+    if n < FONT_MIN { return FONT_MIN }
+    if n > FONT_MAX { return FONT_MAX }
+    return n
 }
 
 // 文件名顺序只认这两个值（脏值一律回落默认 ✓）
@@ -203,6 +216,7 @@ export func load(): DlSettings {
         if m.has("winH") { s.winH = clamp_win_h(jsons.get_int(m, "winH", 0)) }
         if m.has("cachedir") { s.cachedir = jsons.get_str(m, "cachedir", "") }
         if m.has("nameorder") { s.nameorder = clamp_nameorder(jsons.get_str(m, "nameorder", s.nameorder)) }
+        if m.has("fontscale") { s.fontscale = clamp_fontscale(jsons.get_int(m, "fontscale", s.fontscale)) }
     }
     return s
 }
@@ -231,7 +245,8 @@ export func save(DlSettings s): bool {
                                         bangSrc: s.bangSrc, bangId: s.bangId, bangOnly: s.bangOnly,
                                         winW: clamp_win_w(s.winW), winH: clamp_win_h(s.winH),
                                         cachedir: s.cachedir,
-                                        nameorder: clamp_nameorder(s.nameorder)})
+                                        nameorder: clamp_nameorder(s.nameorder),
+                                        fontscale: clamp_fontscale(s.fontscale)})
     } catch e {
         return false
     }

@@ -30,6 +30,9 @@ main() {
 
     check("设置钳位：未知值回落默认", cfg.clamp_nameorder("xxx") == "name_artist")
     check("设置钳位：artist_name 保留", cfg.clamp_nameorder("artist_name") == "artist_name")
+    check("界面字号钳位：过低", cfg.clamp_fontscale(1) == cfg.FONT_MIN)
+    check("界面字号钳位：过高", cfg.clamp_fontscale(999) == cfg.FONT_MAX)
+    check("界面字号默认 100", cfg.clamp_fontscale(100) == 100)
 
     eng.set_name_order("name_artist")     // 别把全局状态留给后面的用例
 
