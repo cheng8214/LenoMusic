@@ -106,6 +106,40 @@ export func rowurl(Array[string] row): string { return parsing.at(row, F_URL, ""
 // 字节数的**字符串**形态（行里存的就是字符串 ⇒ 进度消息要原样带走，别转 int 又转回 ✓）
 export func rowbytes_text(Array[string] row): string { return parsing.at(row, F_BYTES, "0") }
 
+// ==================== 搜索页筛选（★ 2026-12-02，用户反馈）====================
+//   q 为空 ⇒ 全部；空格分词，**每个词都要命中**（AND ✓）
+//   支持字段限定：`歌手:周杰伦` / `专辑:...` / `歌名:...`（也认 artist/album/name）
+//   字段名大小写不敏感；中英文冒号都认 ✓
+export func match_filter(Array[string] row, string q): bool {
+    string query = q.trim()
+    if query == "" { return true }
+    Array[string] words = strings.split(query, " ")
+    for words to w {
+        string one = _str(w).trim()
+        if one == "" { continue }
+        string field = ""
+        string val = one
+        int k = one.find(":")
+        if k < 0 { k = one.find("：") }
+        if k > 0 {
+            field = one.slice(0, k - 1).to_lower()
+            val = one.slice(k + 1, one.len() - 1)
+        }
+        string hay = ""
+        if field == "歌手" or field == "artist" { hay = rowartist(row) }
+        eif field == "专辑" or field == "album" { hay = rowalbum(row) }
+        eif field == "歌名" or field == "name" or field == "title" { hay = rowname(row) }
+        eif field == "" {
+            hay = rowname(row) + " " + rowartist(row) + " " + rowalbum(row)
+        } else {
+            // 认不出的字段名 ⇒ 把冒号后的部分当普通关键词（别让用户以为筛掉了 ✗）
+            hay = rowname(row) + " " + rowartist(row) + " " + rowalbum(row)
+        }
+        if hay.to_lower().find(val.to_lower()) < 0 { return false }
+    }
+    return true
+}
+
 // ==================== 具名写入（与上面的只读存取对称，2026-11-10）====================
 // 为什么需要：**读**早就走存取函数了，但**写**还在 `row[srow.F_EXT] = ...` ——
 //   ① 字段顺序一调就静默串列（写错位置没有任何提示）；

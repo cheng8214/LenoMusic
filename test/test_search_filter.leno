@@ -1,0 +1,46 @@
+// test_search_filter.leno — 搜索页筛选（★ 2026-12-02）的纯逻辑回归
+//
+// 只测 `songrow.match_filter`（纯函数）：空词 / 多词 AND / 字段限定 / 大小写 / 不命中。
+//   ⚠ 页面里的"显示行 → songs 下标"映射（viewIdx）依赖表格排序，属于 GUI 路径；
+//     这里钉住判定口径，映射由 `table.source_row` 的既有用例 + 人工验证覆盖 ✓
+import "../songrow.leno" as srow
+
+var fails = 0
+func check(string name, bool ok) {
+    if ok {
+        print($"[通过] {name}")
+    } else {
+        fails = fails + 1
+        print($"[失败] {name}")
+    }
+}
+
+main() {
+    // 行布局：[id, 歌名, 歌手, 专辑, 时长, 格式, 大小文本, 字节数, 音源, 直链]
+    Array[string] r = ["id1", "晴天", "周杰伦", "叶惠美", "", "mp3", "3 MB", "3000000"]
+    Array[string] r2 = ["id2", "Blue Bird", "Ikimono Gakari", "Single", "", "flac", "30 MB", "30000000"]
+
+    check("空词 = 全部", srow.match_filter(r, ""))
+    check("只有空格 = 全部", srow.match_filter(r, "   "))
+    check("歌名命中", srow.match_filter(r, "晴天"))
+    check("歌手命中", srow.match_filter(r, "周杰伦"))
+    check("专辑命中", srow.match_filter(r, "叶惠美"))
+    check("不命中", not srow.match_filter(r, "林俊杰"))
+    check("多词 AND 全中", srow.match_filter(r, "晴天 周杰伦"))
+    check("多词 AND 有一词不中", not srow.match_filter(r, "晴天 林俊杰"))
+    check("字段限定：歌手命中", srow.match_filter(r, "歌手:周杰伦"))
+    check("字段限定：歌手不中（歌名里有也不算）", not srow.match_filter(r, "歌手:晴天"))
+    check("字段限定：专辑", srow.match_filter(r, "专辑:叶惠美"))
+    check("字段限定：歌名", srow.match_filter(r, "歌名:晴天"))
+    check("全角冒号也认", srow.match_filter(r, "歌手：周杰伦"))
+    check("英文大小写不敏感", srow.match_filter(r2, "blue bird"))
+    check("英文歌手大小写不敏感", srow.match_filter(r2, "ARTIST:ikimono"))
+    check("认不出的字段名 → 当普通关键词", srow.match_filter(r, "乱七八糟:晴天"))
+
+    print("")
+    if fails > 0 {
+        print($"共 {fails} 项失败")
+        _exit(1)
+    }
+    print("全部通过（空词 / 多词 AND / 字段限定 / 大小写 / 不命中 ✓）")
+}

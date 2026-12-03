@@ -1043,6 +1043,8 @@ struct MusicDlApp {
             row2.add(dirBtn, {grow: 0, shrink: 0, basis: 88, align: 3})
             page0.add(row2, {grow: 0, shrink: 0, align: 3})
             page0.add(spg0.make_action_row(), {grow: 0, shrink: 0, align: 3})
+            // ★ 2026-12-02：筛选行（歌名 / 歌手 / 专辑）—— 在操作行与表格之间，紧跟结果表 ✓
+            page0.add(spg0.make_filter_row(), {grow: 0, shrink: 0, align: 3})
             page0.add(spg0.make_table(), {grow: 1, shrink: 1, align: 3})
             // ---- 忙指示（属搜索页 ⇒ 挂 page0 ✓ 本体见上面（**建页之前**就建好了 ✓））----
             page0.add(busyBar, {grow: 0, shrink: 0, align: 3})

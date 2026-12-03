@@ -130,6 +130,12 @@ export struct SearchPage {
     string fmtPref = ""
     bool fmtProg = false              // 正在程序化设 fmtBox（这段时间的 on_change 不算用户动作 ✓）
 
+    // ★ 2026-12-02：**筛选**（用户反馈：按歌手/专辑等筛）
+    //   只影响**显示**（fill_table 挑行），不改 `songs`；勾选/下载仍按 songs 下标走 ⇒ 用 viewIdx 映射 ✓
+    Edit filterEdit
+    bool filterReady = false
+    Array[int] viewIdx = []           // 显示行（未排序时）→ songs 下标；排序由 table.source_row 再套一层 ✓
+
 
     // ===== 搜索线程状态（两阶段并行 ⇒ 线程是**一批**而不是一条 ✓）=====
     Array[Thread] searchThreads = []
@@ -185,12 +191,12 @@ export struct SearchPage {
     func rows(): Array[Array[string]] { return songs }
     // ★ 2026-10-20：`i` 是**表格显示行**（可能已排序）⇒ 换成数据下标再取 ✓
     func row(int i): Array[string] {
-        int r = table.source_row(i)
+        int r = song_at(i)
         if r < 0 or r >= songs.len() { return [] }
         return songs[r]
     }
     // 给宿主用：显示行 → 数据行（起播整表时要把起始行换回数据下标 ✓）
-    func source_row(int display): int { return table.source_row(display) }
+    func source_row(int display): int { return song_at(display) }
     func row_count(): int { return songs.len() }
     func table_ref(): Table { return table }
     func status_label(): Label { return stateLbl }
@@ -210,7 +216,7 @@ export struct SearchPage {
         Array[Array[string]] out = []
         Array[int] checked = table.get_checked_rows()
         for checked to i {
-            int r = table.source_row(i)
+            int r = song_at(i)
             if r >= 0 and r < songs.len() {
                 if fmt_ok(songs[r]) { out.add(songs[r]) }
             }
@@ -224,7 +230,7 @@ export struct SearchPage {
         Array[Array[string]] out = []
         Array[int] sel = table.get_selected_rows()
         for sel to i {
-            int r = table.source_row(i)
+            int r = song_at(i)
             if r >= 0 and r < songs.len() {
                 if fmt_ok(songs[r]) { out.add(songs[r]) }
             }
@@ -236,7 +242,7 @@ export struct SearchPage {
         Array[Array[string]] out = []
         Array[int] sel = table.get_selected_rows()
         for sel to i {
-            int r = table.source_row(i)
+            int r = song_at(i)
             if r >= 0 and r < songs.len() { out.add(songs[r]) }
         }
         return out
@@ -293,7 +299,13 @@ export struct SearchPage {
         // ★ 列顺序只在 `search_keys()` 里（与 `search_headers()` 同序 ✓）
         table.set_struct_keys(search_keys())
         Array[Array[string]] rows = []
-        for songs to s { rows.add(table.struct_row(to_row(srow.from_row(s)))) }
+        viewIdx = []
+        string q = filter_want()
+        for songs.len() to k {
+            if not srow.match_filter(songs[k], q) { continue }
+            viewIdx.add(k)
+            rows.add(table.struct_row(to_row(srow.from_row(songs[k]))))
+        }
         table.set_rows(rows)
         // ★ 2026-10-22（群友建议）：**默认不勾选** —— 多数人只挑两三首下，
         //   默认全勾容易误下整张表；要全下点「全选」即可 ✓
@@ -301,6 +313,19 @@ export struct SearchPage {
         // 图标不用管：表格配了 `image_path`（默认图标 ✓）⇒ 每行都画它、**换数据也不会掉** ✓
         //   （早先得每次 set_rows 后逐行 set_row_image 重贴 ✗ —— `set_rows` 会清/截断 rowImages
         //     见 sdl_table 里 `imgDefault` 的注释 ✓；框架补了默认图标这条就把坑根治了 ✓）
+    }
+
+    // 当前筛选词（控件还没建时一律当"不过滤"✓）
+    func filter_want(): string {
+        if not filterReady { return "" }
+        return filterEdit.get_text().trim()
+    }
+
+    // 显示行（表格当前排序）→ songs 下标（★ 2026-12-02：有筛选后不能再直接拿 source_row 当 songs 下标）
+    pri func song_at(int display): int {
+        int vi = table.source_row(display)
+        if vi < 0 or vi >= viewIdx.len() { return -1 }
+        return viewIdx[vi]
     }
 
     // ==================== 格式过滤（搜索行那个下拉框 ✓ 2026-10-08）====================
@@ -832,7 +857,7 @@ export struct SearchPage {
         int totalbytes = 0
         int match = 0                       // 勾选里"符合当前格式"的条数（★ 才是真正会下的 ✓）
         for checked to i {
-            int r = table.source_row(i)          // ★ 显示行 → 数据行（排序后也正确 ✓）
+            int r = song_at(i)          // ★ 显示行 → 数据行（排序/筛选后也正确 ✓）
             if r >= 0 and r < songs.len() {
                 totalbytes = totalbytes + srow.rowbytes(songs[r])   // ★ 2026-11-10：走存取函数（自带越界防御）
                 if fmt_ok(songs[r]) { match = match + 1 }
@@ -841,7 +866,8 @@ export struct SearchPage {
         string extra = ""
         string want = fmt_want()
         if want != "" { extra = "｜只要 " + want + "：符合 " + _str(match) + " 首" }
-        countLbl.set_text("已选 " + _str(checked.len()) + " / " + _str(songs.len()) + " 首 · 合计约 " + strings.fmt_size(totalbytes) + extra)
+        string fnote = if filter_want() != "" then "（已筛选，原 " + _str(songs.len()) + " 首）" else ""
+        countLbl.set_text("已选 " + _str(checked.len()) + " / " + _str(table.row_count()) + " 首" + fnote + " · 合计约 " + strings.fmt_size(totalbytes) + extra)
         // ★ 2026-10-10 改（用户口径）：**不再按"勾了几首"灰着** —— 没勾 / 全被格式滤掉也让它可点，
         //   点了就开（空的）下载窗口 ⇒ 与标题栏那个「下载」图标**同一口径** ✓
         //   为什么：它同样是个"进下载窗口"的入口，用户想先看看任务表 / 「历史」页签时，
@@ -988,6 +1014,49 @@ export struct SearchPage {
         countLbl = SDL3.createLabel({text: "已选 0 / 0 首", font_size: 13})
         row3.add(countLbl, {grow: 0, shrink: 1, align: 2})
         return row3
+    }
+
+    // ---- ③.5 筛选行（★ 2026-12-02，用户反馈：按歌手/专辑筛）----
+    //   只看**显示**：输入即过滤；空格分隔多词是 AND；支持 `歌手:xxx` / `专辑:xxx` / `歌名:xxx`
+    //   ⚠ 改变筛选**保留已勾选**（按 songs 下标记住再勾回去）——否则打一个字勾选就全清，很难用 ✗
+    func make_filter_row(): HBox {
+        var row = SDL3.createHBox({h: 30, pad_x: 0, pad_y: 0, spacing: 8})
+        row.add(SDL3.createLabel({text: "筛选", font_size: 13}), {grow: 0, shrink: 0, align: 1})
+        filterEdit = SDL3.createEdit({w: 320, h: 28, font_size: 12,
+            tip: "按歌名 / 歌手 / 专辑过滤；空格分隔多个词（都要命中）；可写 歌手:周杰伦、专辑:xxx、歌名:xxx"})
+        filterReady = true
+        filterEdit.on_change(func() { refill_keep_checks() })
+        row.add(filterEdit, {grow: 1, shrink: 1, align: 3})
+        Button clr = SDL3.createButton({w: 72, h: 28, text: "清除筛选", type: "dark", font_size: 12})
+        clr.on_click(func() {
+            filterEdit.set_text("")
+            refill_keep_checks()
+        })
+        row.add(clr, {grow: 0, shrink: 0, basis: 72, align: 3})
+        return row
+    }
+
+    // 筛选变化后重填表，并把原来勾选的歌（按 songs 下标）勾回去
+    pri func refill_keep_checks() {
+        Array[int] keep = []
+        Array[int] chk = table.get_checked_rows()
+        for chk to i {
+            int si = song_at(i)
+            if si >= 0 { keep.add(si) }
+        }
+        fill_table()
+        if keep.len() > 0 {
+            for table.row_count() to d {
+                int vi = table.source_row(d)
+                if vi < 0 or vi >= viewIdx.len() { continue }
+                int si = viewIdx[vi]
+                for keep to k2 {
+                    if k2 == si { table.set_row_checked(d, true); break }
+                }
+            }
+        }
+        update_count()
+        SDL3.markFrameRedraw()
     }
 
     // ---- ④ 结果表格 ----
