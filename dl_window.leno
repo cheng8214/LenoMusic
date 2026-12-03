@@ -723,6 +723,22 @@ export struct DlWindow {
         openDirBtn.set_tip("打开下载目录")
         openDirBtn.on_click(func() { if not openfolder(outdir) { stat.set_text("打开目录失败：" + outdir) } })
         row.add(openDirBtn, {grow: 0, shrink: 0, basis: 116, align: 3})
+        // ★ 2026-12-02：整理旧歌词（旧版本把 `<512,-512>` 逐字标签写进了 .lrc）
+        Button cleanBtn = SDL3.createButton({w: 116, h: 32, text: "整理歌词", type: "dark", font_size: 13})
+        cleanBtn.set_tip("把旧 .lrc 里的 <mm,dd> 逐字标签去掉；逐字数据另存 .lrcx，本应用照样跟唱")
+        cleanBtn.on_click(func() {
+            SDL3.msgBox("整理歌词", [
+                "会把下载目录里**带逐字标签**的 .lrc 整理成：",
+                "· 同名 .lrc（去掉 <mm,dd>，任何播放器都能看）",
+                "· 同名 .lrcx（保留逐字时间，本应用跟唱用）",
+                "已经干净的歌词不会动。"
+            ], "开始整理", "取消", true, func() {
+                int n = eng.migrate_tagged_lrc(outdir)
+                stat.set_text("已整理 " + _str(n) + " 个歌词（.lrc 去标签，逐字数据移到 .lrcx）")
+                SDL3.markFrameRedraw()
+            })
+        })
+        row.add(cleanBtn, {grow: 0, shrink: 0, basis: 116, align: 3})
         row.add(SDL3.createLabel({text: ""}), {grow: 1, shrink: 0, align: 1})
         page.add(row, {grow: 0, shrink: 0, align: 3})
 
@@ -824,6 +840,9 @@ export struct DlWindow {
                     files.delete(p)
                     string lp = dirs.join(dirs.dirname(p), dirs.stem(nm) + ".lrc")
                     if files.exists(lp) { files.delete(lp) }
+                    // ★ 2026-12-02：逐字旁车一起删（见 kuwo_lyric.savelyric_mode）
+                    string lx = dirs.join(dirs.dirname(p), dirs.stem(nm) + ".lrcx")
+                    if files.exists(lx) { files.delete(lx) }
                 } catch e {
                     stat.set_text("删除失败（文件被占用？）：" + nm)
                     SDL3.markFrameRedraw()

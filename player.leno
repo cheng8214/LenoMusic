@@ -1110,6 +1110,16 @@ export struct Player {
 
     // ==================== 歌词（懒加载 ✓ 与音频同名 + .lrc ✓ 见 dl_engine 的落盘命名）====================
 
+    // ★ 2026-12-02：同名歌词可能有**两颗**：
+    //   · `<基名>.lrc`  干净版（剥了逐字标签，所有播放器都能看 ✓）
+    //   · `<基名>.lrcx` 逐字版（带 `<mm,dd>`，供本播放器跟唱 ✓）
+    //   ⇒ 有旁车就优先旁车（逐字体验），否则退回干净版
+    pri func lyric_file(string base): string {
+        string side = base + ".lrcx"
+        if files.exists(side) { return side }
+        return base + ".lrc"
+    }
+
     // 当前这首该配哪个 .lrc（没在播 ⇒ "" ✓）
     func lrc_path(): string {
         // ★ 队列模式（2026-10-09，移植自二创）：
@@ -1118,14 +1128,14 @@ export struct Player {
         //      ⇒ 先"没有歌词"、一出现就补读 ✓（靠 ensure_lrc 的 mtime/size 判定发现 ✓）
         if has_queue() {
             string lp = local_at(index)
-            if lp != "" { return strip_ext(lp) + ".lrc" }
+            if lp != "" { return lyric_file(strip_ext(lp)) }
             string tg = tag_at(index)
             if outDir == "" or tg == "" { return "" }
-            return dirs.join(outDir, tg + ".lrc")
+            return lyric_file(dirs.join(outDir, tg))
         }
         string c = current()
         if c == "" { return "" }
-        return strip_ext(c) + ".lrc"
+        return lyric_file(strip_ext(c))
     }
 
     // 换歌了就重读一次；读不到 ⇒ 空歌词（界面会说"没有歌词" ✓ 不报错 ✓）

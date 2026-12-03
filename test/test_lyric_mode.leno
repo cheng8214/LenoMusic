@@ -6,6 +6,9 @@
 // 跑：<发行包>\leno.exe test\test_lyric_mode.leno
 import "../netease_lyric.leno" as netl
 import "../kuwo_lyric.leno" as kuwo
+import "../dl_engine.leno" as eng
+import dirs
+import files
 
 var fails = 0
 func check(string name, bool ok) {
@@ -47,6 +50,29 @@ main() {
     check("酷我 译文：保留时间戳", has(kt, "[00:01.00]"))
     check("酷我 双语：原样保留", kuwo.filter_lrcx(lx, "both") == lx)
     check("酷我 要译文但没译文行 ⇒ 原样退回", kuwo.filter_lrcx("[00:01.00]只有原文\r\n", "trans") == "[00:01.00]只有原文\r\n")
+    // ★ 2026-12-02：落盘 .lrc 用 strip_tags_text（别的播放器不该看到 <512,-512>）
+    string cleanTxt = kuwo.strip_tags_text(lx)
+    check("落盘文本：不再含逐字标签", cleanTxt.find("<") < 0)
+    check("落盘文本：原文还在", kuwo.strip_tags_text(lx).find("原") >= 0)
+    check("落盘文本：时间戳还在", cleanTxt.find("[00:01.00]") >= 0)
+
+    // ---- 旧文件迁移：带标签的 .lrc → 干净 .lrc + .lrcx 旁车 ----
+    string d = dirs.join(_tmpdir(), "leno_lrc_mode_test")
+    dirs.mkdir_p(d)
+    string p = dirs.join(d, "a.lrc")
+    files.write(p, lx)
+    int n = eng.migrate_tagged_lrc(d)
+    check("迁移：处理 1 条", n == 1)
+    check("迁移后 .lrc 无标签", files.read(p).find("<") < 0)
+    check("迁移后 .lrc 有原文", files.read(p).find("原") >= 0)
+    check("迁移后 .lrcx 旁车存在", files.exists(dirs.join(d, "a.lrcx")))
+    try {
+        files.delete(p)
+        files.delete(dirs.join(d, "a.lrcx"))
+        dirs.delete(d)
+    } catch e {
+        print("[测试] 临时目录清理失败：" + d + "\n")
+    }
 
     print("")
     if fails > 0 {

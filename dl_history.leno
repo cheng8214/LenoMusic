@@ -202,11 +202,14 @@ export func rename_files(func(string):string basefn): Array[int] {
             try { dirs.rename(p, np) } catch e { moved = false }
         }
         if not moved { skip = skip + 1; continue }
-        // 同名歌词跟着走（失败不影响音频已改名的事实 ✓）
-        string oldlrc = dirs.join(dir, dirs.stem(dirs.basename(p)) + ".lrc")
-        string newlrc = dirs.join(dir, nb + ".lrc")
-        if files.exists(oldlrc) and newlrc != oldlrc and not files.exists(newlrc) {
-            try { dirs.rename(oldlrc, newlrc) } catch e { print("[history] 歌词改名失败：" + oldlrc + "\n") }
+        // 同名歌词跟着走（干净 .lrc + 逐字旁车 .lrcx；失败不影响音频已改名的事实 ✓）
+        Array[string] lexts = [".lrc", ".lrcx"]
+        for lexts to le {
+            string ol = dirs.join(dir, dirs.stem(dirs.basename(p)) + le)
+            string nl = dirs.join(dir, nb + le)
+            if files.exists(ol) and nl != ol and not files.exists(nl) {
+                try { dirs.rename(ol, nl) } catch e { print("[history] 歌词改名失败：" + ol + "\n") }
+            }
         }
         r[H_PATH] = np
         ok = ok + 1

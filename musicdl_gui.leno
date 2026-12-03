@@ -488,10 +488,12 @@ struct MusicDlApp {
             } catch e {
                 dn = dn + 0            // 删不掉（被其它程序占用等）⇒ 跳过，最后报个数 ✓
             }
-            // ★ 同名歌词一起删（"歌名 - 歌手.lrc" 与音频同基名 ✓）
+            // ★ 同名歌词一起删（"歌名 - 歌手.lrc" / 逐字旁车 .lrcx 与音频同基名 ✓）
             string lp3 = pl.strip_ext(ap) + ".lrc"
+            string lx3 = pl.strip_ext(ap) + ".lrcx"
             try {
                 if files.exists(lp3) { files.delete(lp3); ln = ln + 1 }
+                if files.exists(lx3) { files.delete(lx3) }
             } catch e {
                 ln = ln + 0            // 歌词删不掉就算了（不影响音频已删的事实 ✓）
             }

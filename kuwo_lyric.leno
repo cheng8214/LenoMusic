@@ -269,22 +269,47 @@ func strip_angle(string s): string {
     return out.trim()
 }
 
+// 整份文本剥掉逐字标签（逐行处理，保留时间戳；空行跳过）
+//   ★ 2026-12-02：落盘的 `.lrc` 用这个 —— 上游 lrcx 的 `<512,-512>` 标签会把歌词切碎，
+//     别的播放器里看着就是"莫名其妙的标签"（用户反馈原话 ✓）；逐字数据另存 `.lrcx` 旁车 ✓
+export func strip_tags_text(string text): string {
+    string out = ""
+    for text.lines() to ln {
+        if ln == "" { continue }
+        out = out + strip_angle(ln) + "\r\n"
+    }
+    return out
+}
+
 export func savelyric(string songid, string targetpath): int {
     return savelyric_mode(songid, targetpath, "both")
 }
 
-// ★ 2026-12-02：按模式保存（"orig" / "trans" / "both"）
+// ★ 2026-12-02：按模式保存（"orig" / "trans" / "both"）+ 干净 .lrc / 逐字 .lrcx 双写
 export func savelyric_mode(string songid, string targetpath, string mode): int {
     // ★ 2026-10-08：**先试逐字版**（有就用 ✓）；解不出/不像歌词 ⇒ 退回标准 LRC ✓（用户定的规矩 ✓）
-    //   存下来的这份如果带 `<mm,dd>` 标签，下次播放不用联网也有逐字 ✓（解析侧认 ✓ 见 player.leno）
-    string text = fetchlyric_lrcx(songid)
+    string raw = fetchlyric_lrcx(songid)
+    bool wordy = raw != ""
+    string text = raw
     if text == "" { text = fetchlyric(songid) }
     if text == "" { return 0 }
-    text = filter_lrcx(text, mode)
+    string filtered = filter_lrcx(text, mode)
+    // ★ 2026-12-02：`.lrc` 一律**剥掉逐字标签**（给所有播放器看）；逐字时间另存 `.lrcx`
+    //   —— 本应用播放器优先读 `.lrcx`（见 player.lrc_path），别的播放器只认 `.lrc` ✓
+    string clean = strip_tags_text(filtered)
+    if clean == "" { return 0 }                 // 全被剥空（异常数据）⇒ 当作没歌词 ✓
     try {
-        files.write(targetpath, text)
+        files.write(targetpath, clean)
     } catch e {
         return 0
     }
-    return text.byte_len()
+    if wordy and filtered.find("<") >= 0 and filtered != clean {
+        string side = targetpath.take(0, targetpath.len() - 5) + ".lrcx"
+        try {
+            files.write(side, filtered)
+        } catch e {
+            print("[lyric] 逐字旁车写入失败：" + side + "\n")
+        }
+    }
+    return clean.byte_len()
 }

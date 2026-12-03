@@ -899,6 +899,45 @@ func hasflag(Array[string] flags, string name): bool {
 //   ⇒ 按"<歌名> - <歌手>.*"扫目录前缀匹配 ✓（顺手排掉 .lrc ✓ 那是歌词不是音频 ✓）
 // ⚠ 签名保持**行**：调用方是界面（`musicdl_gui` 的"在资源管理器里定位"），
 //   它拿的是搜索结果行，不属于下载任务路径 ⇒ 不跟着 SongRow 改。
+// 歌词文件（干净版 `.lrc` / 逐字旁车 `.lrcx`）—— 扫"本地已有音频"时两者都要排除 ✓
+func is_lyric_name(string s): bool {
+    return s.ends_with(".lrc") or s.ends_with(".lrcx")
+}
+
+// ★ 2026-12-02：整理**旧下载**里带逐字标签的 `.lrc`
+//   旧版本把 kuwo lrcx 原样存成 `.lrc` ⇒ 别的播放器里全是 `<512,-512>`（用户反馈的那种）。
+//   这里把它们拆成：`.lrc`（去标签，人人能看）+ `.lrcx`（原样，本应用跟唱用）✓
+//   返回迁移条数；已经干净的 / 没标签的跳过。
+export func migrate_tagged_lrc(string outdir): int {
+    if outdir == "" or not dirs.exists(outdir) { return 0 }
+    int n = 0
+    var ls = dirs.listdir(outdir)
+    for ls to nm {
+        string s = _str(nm)
+        if not s.ends_with(".lrc") { continue }
+        string p = dirs.join(outdir, s)
+        string text = ""
+        try {
+            text = files.read(p)
+        } catch e {
+            continue
+        }
+        if text.find("<") < 0 { continue }
+        string clean = lyric.strip_tags_text(text)
+        if clean == "" { continue }
+        string side = dirs.join(outdir, s.take(0, s.len() - 4) + ".lrcx")
+        try {
+            // 旁车已有就别覆盖（可能已经是新格式 / 更准的那份 ✓）
+            if not files.exists(side) { files.write(side, text) }
+            files.write(p, clean)
+            n = n + 1
+        } catch e {
+            n = n + 0
+        }
+    }
+    return n
+}
+
 export func find_local(Array[string] job, string outdir): string {
     if not srow.has_field(job, srow.F_ARTIST) { return "" }
     if not dirs.exists(outdir) { return "" }
@@ -910,7 +949,7 @@ export func find_local(Array[string] job, string outdir): string {
         if s.slice(0, 0) == "@" { continue }     // ★ `@` = 还没下完的半截文件 ⇒ **不算"已有"** ✓（见落盘处）
         if s.len() > base.len() + 1 {
             if s.take(0, base.len()) == base {
-                if s.slice(s.len() - 4, s.len()) != ".lrc" {
+                if not is_lyric_name(s) {
                     string full = dirs.join(outdir, s)
                     if files.exists(full) { return full }
                 }
@@ -934,7 +973,7 @@ export func resolve_locals(Array[Array[string]] rows, string outdir): Array[stri
         for ls to nm {
             string s = _str(nm)
             if s.slice(0, 0) == "@" { continue }   // ★ `@` = 还没下完 ⇒ 不算"本地已有"（否则双击会播半截 ✗）
-            if s.len() > 4 and s.slice(s.len() - 4, s.len()) != ".lrc" { names.add(s) }
+            if s.len() > 4 and not is_lyric_name(s) { names.add(s) }
         }
     }
     int i = 0
