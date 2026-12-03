@@ -113,6 +113,8 @@ export func rowbytes_text(Array[string] row): string { return parsing.at(row, F_
 export func match_filter(Array[string] row, string q): bool {
     string query = q.trim()
     if query == "" { return true }
+    // 全角空格也当分隔（中文输入法里很常见 ✓）
+    query = query.replace("　", " ")
     Array[string] words = strings.split(query, " ")
     for words to w {
         string one = _str(w).trim()

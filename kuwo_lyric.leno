@@ -236,6 +236,7 @@ export func filter_lrcx(string text, string mode): string {
         }
     }
     if mode == "trans" and not hasTrans { return text }
+    if mode == "trans" and keep.len() == 0 { return text }   // 译文行全是空标签 ⇒ 退回原文（别给空文件 ✗）
     string out = ""
     for keep to k {
         out = out + k + "\r\n"
@@ -303,7 +304,7 @@ export func savelyric_mode(string songid, string targetpath, string mode): int {
     } catch e {
         return 0
     }
-    if wordy and filtered.find("<") >= 0 and filtered != clean {
+    if wordy and mode != "trans" and filtered.find("<") >= 0 and filtered != clean {
         string side = targetpath.take(0, targetpath.len() - 5) + ".lrcx"
         try {
             files.write(side, filtered)

@@ -27,6 +27,7 @@ main() {
     check("专辑命中", srow.match_filter(r, "叶惠美"))
     check("不命中", not srow.match_filter(r, "林俊杰"))
     check("多词 AND 全中", srow.match_filter(r, "晴天 周杰伦"))
+    check("全角空格也能分词", srow.match_filter(r, "晴天　周杰伦"))
     check("多词 AND 有一词不中", not srow.match_filter(r, "晴天 林俊杰"))
     check("字段限定：歌手命中", srow.match_filter(r, "歌手:周杰伦"))
     check("字段限定：歌手不中（歌名里有也不算）", not srow.match_filter(r, "歌手:晴天"))

@@ -838,15 +838,21 @@ export struct DlWindow {
             ], "删除", "取消", true, func() {
                 try {
                     files.delete(p)
-                    string lp = dirs.join(dirs.dirname(p), dirs.stem(nm) + ".lrc")
-                    if files.exists(lp) { files.delete(lp) }
-                    // ★ 2026-12-02：逐字旁车一起删（见 kuwo_lyric.savelyric_mode）
-                    string lx = dirs.join(dirs.dirname(p), dirs.stem(nm) + ".lrcx")
-                    if files.exists(lx) { files.delete(lx) }
                 } catch e {
                     stat.set_text("删除失败（文件被占用？）：" + nm)
                     SDL3.markFrameRedraw()
                     return
+                }
+                // 歌词单独删：失败不该谎报"音频没删掉"（音频这时已经删了 ✓）
+                string ldir = dirs.dirname(p)
+                string lstem = dirs.stem(nm)
+                try {
+                    string lp = dirs.join(ldir, lstem + ".lrc")
+                    if files.exists(lp) { files.delete(lp) }
+                    string lx = dirs.join(ldir, lstem + ".lrcx")
+                    if files.exists(lx) { files.delete(lx) }
+                } catch e {
+                    print("[dl_window] 歌词删除失败：" + lstem + "\n")
                 }
                 stat.set_text("已删除：" + nm)
                 reloadFiles()
