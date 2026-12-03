@@ -66,6 +66,15 @@ export struct DlSettings {
     // ★ 2026-10-22：试听（边下边播）缓存目录（"" = 跟随输出目录下的 `试听缓存` ✓）
     //   为什么单独记：试听文件可能很多，用户想放到别的盘 / 定期单独清理 ✓
     string cachedir = ""
+    // ★ 2026-12-02：下载文件名顺序（用户反馈 ✓）
+    //   "name_artist" = 歌名 - 歌手（**默认，老口径**）/ "artist_name" = 歌手 - 歌名
+    string nameorder = "name_artist"
+}
+
+// 文件名顺序只认这两个值（脏值一律回落默认 ✓）
+export func clamp_nameorder(string v): string {
+    if v == "artist_name" { return "artist_name" }
+    return "name_artist"
 }
 
 // 音量 / 循环档的钳位（脏值一律回落合法区间 ✓ 与 workers / limit 一个口径 ✓）
@@ -193,6 +202,7 @@ export func load(): DlSettings {
         if m.has("winW") { s.winW = clamp_win_w(jsons.get_int(m, "winW", 0)) }
         if m.has("winH") { s.winH = clamp_win_h(jsons.get_int(m, "winH", 0)) }
         if m.has("cachedir") { s.cachedir = jsons.get_str(m, "cachedir", "") }
+        if m.has("nameorder") { s.nameorder = clamp_nameorder(jsons.get_str(m, "nameorder", s.nameorder)) }
     }
     return s
 }
@@ -220,7 +230,8 @@ export func save(DlSettings s): bool {
                                         outdir: s.outdir, fmt: s.fmt,
                                         bangSrc: s.bangSrc, bangId: s.bangId, bangOnly: s.bangOnly,
                                         winW: clamp_win_w(s.winW), winH: clamp_win_h(s.winH),
-                                        cachedir: s.cachedir})
+                                        cachedir: s.cachedir,
+                                        nameorder: clamp_nameorder(s.nameorder)})
     } catch e {
         return false
     }

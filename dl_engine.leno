@@ -131,6 +131,33 @@ export func fmtduration(int secs): string {
     return kuwo.formatduration(secs)
 }
 
+// ★ 2026-12-02：落盘文件名顺序（设置项 nameorder ✓）
+//   "name_artist"（默认，历史口径：歌名 - 歌手）/ "artist_name"（歌手 - 歌名）
+//   为什么用模块级变量：下载名是在**下载线程**里拼的（线程拿不到设置对象）⇒ 应用在启动 /
+//   保存设置时 `set_name_order` 一次，线程读同一个值 ✓（下载途中改只影响下一首，可接受）
+export var NAME_ORDER = "name_artist"
+
+export func set_name_order(string v) {
+    if v == "artist_name" { NAME_ORDER = "artist_name" } else { NAME_ORDER = "name_artist" }
+}
+
+// 基名（**未消毒**）：按当前顺序拼；歌手为空也保留 " - "（原口径 ✓）
+export func name_base(string name, string artist): string {
+    if NAME_ORDER == "artist_name" { return artist + " - " + name }
+    return name + " - " + artist
+}
+
+// 历史 label（"歌名 - 歌手"，见 songlabel）→ **指定顺序**的消毒基名（批量改名用 ✓）
+//   ⚠ 拆 label 用**第一个** " - "：歌手名里几乎不会有它，而歌名里的更少见（拆错也只影响那一首）
+export func label_base(string label, string order): string {
+    int k = label.find(" - ")
+    if k < 0 { return kuwo.sanitizefilename(label) }
+    string n = label.slice(0, k - 1)
+    string a = label.slice(k + 3, label.len() - 1)
+    if order == "artist_name" { return kuwo.sanitizefilename(a + " - " + n) }
+    return kuwo.sanitizefilename(n + " - " + a)
+}
+
 // 歌曲行 → 一行摘要（下载对话框里显示用）
 //   ⚠ 保持原口径：段数不够一律空串；否则**即使歌手为空也照样留" - "**（不擅自改显示 ✗）
 export func songlabel(Array[string] row): string {
@@ -145,7 +172,7 @@ export func songlabel(Array[string] row): string {
 //   ✗，因为落盘扩展名由服务端给的格式定（realext），跟列表里的"格式"列不一定一致 ⇒ 拼名字会漏 ✓
 export func base_of(Array[string] row): string {
     if not srow.has_field(row, srow.F_ARTIST) { return "" }   // 同上：段数不够 ⇒ 整条空串
-    return kuwo.sanitizefilename(srow.rowname(row) + " - " + srow.rowartist(row))
+    return kuwo.sanitizefilename(name_base(srow.rowname(row), srow.rowartist(row)))
 }
 
 // 歌曲行 → 期望字节数（列表标注；可能为 0/偏低，仅用于进度分母的初值）
@@ -718,9 +745,9 @@ export func dl_entry_shard(Array[srow.SongRow] jobs, string outdir, any ch, any 
             break
         }
         srow.SongRow job = jobs[i]
-        // 音频与歌词共用同一个基名：<歌名> - <歌手>（歌词固定 .lrc，与音频扩展名无关 ✓）
+        // 音频与歌词共用同一个基名：按设置里的顺序拼（默认 <歌名> - <歌手> ✓）
         //   ⚠ 保持原口径：歌手为空也照样留" - "（与player 拆文件名的口径一致，见 player 头注✓）
-        string base = kuwo.sanitizefilename(job.name + " - " + job.artist)
+        string base = kuwo.sanitizefilename(name_base(job.name, job.artist))
         string lrcout = outdir + _sep() + base + ".lrc"
 
         if lyriconly {
@@ -860,7 +887,7 @@ func hasflag(Array[string] flags, string name): bool {
 export func find_local(Array[string] job, string outdir): string {
     if not srow.has_field(job, srow.F_ARTIST) { return "" }
     if not dirs.exists(outdir) { return "" }
-    string base = kuwo.sanitizefilename(srow.rowname(job) + " - " + srow.rowartist(job))
+    string base = kuwo.sanitizefilename(name_base(srow.rowname(job), srow.rowartist(job)))
     if base == "" { return "" }
     var names = dirs.listdir(outdir)
     for names to nm {

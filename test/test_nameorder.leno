@@ -1,0 +1,42 @@
+// test_nameorder.leno — 下载文件名顺序（★ 2026-12-02）的纯逻辑回归
+//
+// 覆盖：两种顺序的拼接 / 历史 label → 指定顺序基名 / 设置值钳位。
+//   ⚠ 批量改名（dl_history.rename_files）会动磁盘，不放这里 —— 它的拆名依据
+//     和这里的 `label_base` 是同一份（真跑一遍的验证记录见提交说明 ✓）
+import "../dl_engine.leno" as eng
+import "../dl_settings.leno" as cfg
+
+var fails = 0
+func check(string name, bool ok) {
+    if ok {
+        print($"[通过] {name}")
+    } else {
+        fails = fails + 1
+        print($"[失败] {name}")
+    }
+}
+
+main() {
+    eng.set_name_order("name_artist")
+    check("默认：歌名 - 歌手", eng.name_base("晴天", "周杰伦") == "晴天 - 周杰伦")
+    check("默认：空歌手也保留分隔", eng.name_base("纯音乐", "") == "纯音乐 - ")
+    eng.set_name_order("artist_name")
+    check("歌手 - 歌名", eng.name_base("晴天", "周杰伦") == "周杰伦 - 晴天")
+    check("空歌手 → 歌手位是空串", eng.name_base("纯音乐", "") == " - 纯音乐")
+
+    check("label 拆解：原序", eng.label_base("晴天 - 周杰伦", "name_artist") == "晴天 - 周杰伦")
+    check("label 拆解：换序", eng.label_base("晴天 - 周杰伦", "artist_name") == "周杰伦 - 晴天")
+    check("label 只有歌名 → 原样", eng.label_base("纯音乐", "artist_name") == "纯音乐")
+
+    check("设置钳位：未知值回落默认", cfg.clamp_nameorder("xxx") == "name_artist")
+    check("设置钳位：artist_name 保留", cfg.clamp_nameorder("artist_name") == "artist_name")
+
+    eng.set_name_order("name_artist")     // 别把全局状态留给后面的用例
+
+    print("")
+    if fails > 0 {
+        print($"共 {fails} 项失败")
+        _exit(1)
+    }
+    print("全部通过（两种文件名顺序 + label 拆解 + 设置钳位 ✓）")
+}

@@ -89,6 +89,14 @@ export func load(): Array[Array[string]] {
 // 整表写回（内部用 ✓）；失败 ⇒ false（调用方自己决定要不要提示）
 func saveall(Array[Array[string]] items): bool {
     try {
+        // ★ 2026-12-02：目录不存在就建 —— 与 dl_settings.save 同款。
+        //   原先直接 write_file：**首次运行还没保存过设置**时目录不存在，
+        //   `jsons.write_file` 会静默失败（实测：append 返回 true、文件却不在 ✗）
+        dirs.mkdir_p(app_dir())
+    } catch e {
+        return false
+    }
+    try {
         jsons.write_file(store_path(), {version: 1, items: items})
     } catch e {
         return false
@@ -169,3 +177,40 @@ export func hsize(Array[string] row): string { return at(row, H_SIZE, "") }
 export func hstatus(Array[string] row): string { return at(row, H_STATUS, "") }
 export func hpath(Array[string] row): string { return at(row, H_PATH, "") }
 export func htime_text(Array[string] row): string { return fmt_time(at(row, H_TIME, "")) }
+
+// ★ 2026-12-02：按新的文件名顺序**批量改名**（历史里指向的音频 + 同名 .lrc）
+//   basefn(label) → 新基名（不含扩展名，调用方负责消毒 ✓ 见 dl_engine.label_base）
+//   返回 [成功数, 跳过数]（跳过 = 路径空 / 文件不在 / 目标已存在 / 改名失败）
+//   ⚠ 只动**历史里记录过的文件**：文件名与"歌名/歌手"的对应关系只有历史知道
+//     （直接扫目录再拆 " - " 会把"歌名里本来带 - "的拆错 ✗）
+export func rename_files(func(string):string basefn): Array[int] {
+    Array[Array[string]] items = load()
+    int ok = 0
+    int skip = 0
+    for items to r {
+        string p = hpath(r)
+        if p == "" { skip = skip + 1; continue }
+        if not files.exists(p) { skip = skip + 1; continue }
+        string nb = basefn(hlabel(r))
+        if nb == "" { skip = skip + 1; continue }
+        string dir = dirs.dirname(p)
+        string ext = dirs.extname(p)
+        string np = dirs.join(dir, nb + ext)
+        if np != p and files.exists(np) { skip = skip + 1; continue }
+        bool moved = true
+        if np != p {
+            try { dirs.rename(p, np) } catch e { moved = false }
+        }
+        if not moved { skip = skip + 1; continue }
+        // 同名歌词跟着走（失败不影响音频已改名的事实 ✓）
+        string oldlrc = dirs.join(dir, dirs.stem(dirs.basename(p)) + ".lrc")
+        string newlrc = dirs.join(dir, nb + ".lrc")
+        if files.exists(oldlrc) and newlrc != oldlrc and not files.exists(newlrc) {
+            try { dirs.rename(oldlrc, newlrc) } catch e { print("[history] 歌词改名失败：" + oldlrc + "\n") }
+        }
+        r[H_PATH] = np
+        ok = ok + 1
+    }
+    saveall(items)
+    return [ok, skip]
+}

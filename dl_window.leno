@@ -164,6 +164,12 @@ export struct DlWindow {
     Table histTable
     Label histLbl
     Array[Array[string]] histItems = []
+    // ★ 2026-12-02：「已下载」页签（用户反馈：不开资源管理器也能管理已下载的歌）
+    //   直接扫输出目录里的成品音频；右键复制 / 定位 / 删除（同名 .lrc 一起删）
+    Table filesTable
+    Label filesLbl
+    Array[Array[string]] fileRows = []       // [文件名, 大小文本, 修改时间]（与 filePaths 同序 ✓）
+    Array[string] filePaths = []             // 右键按 `source_row` 取真实路径 ✓
     // 每条任务的**落盘路径**（`start` 消息里带着 ✓ 缓存下来 ⇒ 失败/取消也能记下"半截文件在哪"）
     Array[string] paths = []
     // ★ 按钮提成**字段**（2026-10-08 ✓）：先前是 build 里的局部变量 ⇒ 除了"开始"那一下，
@@ -364,11 +370,14 @@ export struct DlWindow {
         }
         page0.add(SDL3.dialogButtonRow([startBtn, pauseBtn, cancelBtn, clearBtn, openBtn, closeBtn], 10), {grow: 0, shrink: 0, align: 3})
 
-        // ---- 页签：0 = 下载（上面那整套）/ 1 = 历史（见 buildHistoryPage ✓）----
-        tabs = SDL3.createTabControl({x: 0, y: 0, w: dw - 32, h: dh - 30, tabs: ["下载", "历史"], active: 0,
+        // ---- 页签：0 = 下载（上面那整套）/ 1 = 历史 / 2 = 已下载（★ 2026-12-02）----
+        tabs = SDL3.createTabControl({x: 0, y: 0, w: dw - 32, h: dh - 30, tabs: ["下载", "历史", "已下载"], active: 0,
                                       show_header: true, border: false, bg_color: #F5F6F8FF})
         tabs.setPageLayout(0, page0)
         tabs.setPageLayout(1, buildHistoryPage())
+        tabs.setPageLayout(2, buildFilesPage())
+        // 切到"已下载"时重扫一遍（用户在别处删/加过文件也能看到最新 ✓）
+        tabs.on_change(func(int idx) { if idx == 2 { reloadFiles() } })
         droot.add(tabs, {grow: 1, shrink: 1, align: 3})
 
         startBtn.on_click(func() {
@@ -696,6 +705,135 @@ export struct DlWindow {
         }
         histTable.set_rows(rows)
         histLbl.set_text("共 " + _str(histItems.len()) + " 条记录（新的在前；右键某行可复制 / 定位 / 删这一条）")
+    }
+
+    // ==================== ★ 「已下载」页签（2026-12-02）====================
+    //   用户反馈："新增下载管理界面，实现不打开资源管理器就能统一管理已下载的歌曲"。
+    //   最小可用：扫输出目录里的成品音频（跳过 `@` 半截文件），右键复制 / 定位 / 删除。
+    //   ⚠ 不做"重命名"：单文件拆 " - " 不可靠（歌名里可能带 -）—— 批量改名走历史（见设置页 ✓）
+
+    func buildFilesPage(): VBox {
+        var page = SDL3.createVBox({pad_x: 0, pad_y: 12, spacing: 10})
+        var row = SDL3.createHBox({h: 32, pad_x: 0, pad_y: 0, spacing: 10})
+        Button refreshBtn = SDL3.createButton({w: 96, h: 32, text: "刷新", type: "dark", font_size: 13})
+        refreshBtn.set_tip("重新扫一遍下载目录（在别处增删过文件时用）")
+        refreshBtn.on_click(func() { reloadFiles(); SDL3.markFrameRedraw() })
+        row.add(refreshBtn, {grow: 0, shrink: 0, basis: 96, align: 3})
+        Button openDirBtn = SDL3.createButton({w: 116, h: 32, text: "打开目录", type: "dark", font_size: 13})
+        openDirBtn.set_tip("打开下载目录")
+        openDirBtn.on_click(func() { if not openfolder(outdir) { stat.set_text("打开目录失败：" + outdir) } })
+        row.add(openDirBtn, {grow: 0, shrink: 0, basis: 116, align: 3})
+        row.add(SDL3.createLabel({text: ""}), {grow: 1, shrink: 0, align: 1})
+        page.add(row, {grow: 0, shrink: 0, align: 3})
+
+        // 列宽合计 820（页内容区 828 ⇒ 留 8px，不出横向滚动条 ✓）
+        filesTable = SDL3.createTable({
+            headers: ["文件名", "大小", "修改时间"],
+            col_widths: [520.0, 110.0, 190.0],
+            aligns: [0, 2, 1],
+            header_aligns: [0, 2, 1],
+            zebra: true, item_h: 26, header_h: 28, font_size: 13,
+            sortable: false, col_reorder: false, resizable: false,
+            empty_text: "下载目录里还没有音频文件"
+        })
+        filesTable.on_context_will_open(func(int r) { buildFilesMenu(r) })
+        filesTable.on_context_select(func(int r, string id) { onFilesMenu(r, id) })
+        page.add(filesTable, {grow: 1, shrink: 1, align: 3})
+
+        filesLbl = SDL3.createLabel({text: "正在扫描下载目录…", font_size: 12})
+        page.add(filesLbl, {grow: 0, shrink: 0, align: 1})
+        reloadFiles()
+        return page
+    }
+
+    // 是不是成品音频（与 player.leno 的 is_audio 同一套后缀；大小写都认 ✓）
+    func is_audio_name(string name): bool {
+        string low = name.to_lower()
+        Array[string] exts = [".mp3", ".flac", ".wav", ".ogg", ".m4a", ".ape", ".wma", ".aac", ".opus"]
+        for exts to e { if low.ends_with(e) { return true } }
+        return false
+    }
+
+    // 重扫下载目录 → 表格（按文件名升序）
+    func reloadFiles() {
+        fileRows = []
+        filePaths = []
+        Array[string] names = []
+        if dirs.exists(outdir) {
+            for dirs.listdir(outdir) to nm {
+                string n = _str(nm)
+                if n.len() == 0 { continue }
+                if n.slice(0, 0) == "@" { continue }        // 未下完的半截文件不算 ✓
+                if not is_audio_name(n) { continue }
+                names.add(n)
+            }
+        }
+        names.sort()
+        for names to nm2 {
+            string n = _str(nm2)
+            string p = dirs.join(outdir, n)
+            int sz = 0
+            int mt = 0
+            try {
+                var st = dirs.stat(p)
+                if st.exists { sz = st.size; mt = st.mtime }
+            } catch e {
+                sz = 0
+            }
+            string t = ""
+            if mt > 0 { t = times.format(mt, "%Y-%m-%d %H:%M") }
+            filePaths.add(p)
+            fileRows.add([n, strings.fmt_size(sz), t])
+        }
+        filesTable.set_rows(fileRows)
+        filesLbl.set_text("共 " + _str(fileRows.len()) + " 个音频（右键可复制文件名 / 定位 / 删除）")
+    }
+
+    func buildFilesMenu(int r) {
+        filesTable.clearContextItems()
+        int i = filesTable.source_row(r)
+        if i < 0 or i >= filePaths.len() { return }
+        filesTable.addContextItem({label: "复制文件名", id: "fcopy"})
+        filesTable.addContextItem({label: "在资源管理器里定位", id: "freveal"})
+        filesTable.addContextSeparator()
+        filesTable.addContextItem({label: "删除这个文件…", id: "fdel"})
+    }
+
+    func onFilesMenu(int r, string id) {
+        int i = filesTable.source_row(r)
+        if i < 0 or i >= filePaths.len() { return }
+        string p = filePaths[i]
+        string nm = dirs.basename(p)
+        if id == "fcopy" {
+            SDL3.setClipboardText(nm)
+            stat.set_text("已复制文件名：" + nm)
+            SDL3.markFrameRedraw()
+            return
+        }
+        if id == "freveal" {
+            if not reveal(p) { stat.set_text("找不到这个文件：" + p) }
+            return
+        }
+        if id == "fdel" {
+            SDL3.msgBox("删除文件", [
+                "会删除这个音频文件（以及同名 .lrc 歌词）：",
+                nm,
+                "删掉后可以重新下载；此操作不可撤销。"
+            ], "删除", "取消", true, func() {
+                try {
+                    files.delete(p)
+                    string lp = dirs.join(dirs.dirname(p), dirs.stem(nm) + ".lrc")
+                    if files.exists(lp) { files.delete(lp) }
+                } catch e {
+                    stat.set_text("删除失败（文件被占用？）：" + nm)
+                    SDL3.markFrameRedraw()
+                    return
+                }
+                stat.set_text("已删除：" + nm)
+                reloadFiles()
+                SDL3.markFrameRedraw()
+            })
+        }
     }
 
     // 记一条历史（每首任务到**终态**时调一次：完成 / 失败 / 已取消 ✓ —— 中间态不记）
