@@ -26,9 +26,9 @@
 //       `set_on_dirty`         —— 有"要记住"的项变了（条数 / 音源勾选 / 歌词开关 / 格式偏好）⇒ 宿主攒批落盘 ✓
 //       `set_on_dl_checked`    —— 点「下载勾选」⇒ 宿主 `onDownloadChecked()` ✓
 //       `set_on_dl_selected`   —— 点「下载选中行」⇒ 宿主 `onDownloadSelected()` ✓
-//       `set_on_dbl_play`      —— 双击某行 ⇒ 宿主 `playFrom(0, row)` ✓
-//       `set_on_ctx_menu`      —— 表格右击将要弹出（**同步**）⇒ 宿主 `menuCtx = 0; buildMenu(row)` ✓
-//       `set_on_ctx_select`    —— 右击菜单选中了某项 ⇒ 宿主 `menuCtx = 0; onMenu(row, id)` ✓
+//       `set_on_dbl_play`      —— 双击某行 ⇒ 宿主 `playFrom(row)` ✓
+//       `set_on_ctx_menu`      —— 表格右击将要弹出（**同步**）⇒ 宿主 `buildMenu(row)` ✓
+//       `set_on_ctx_select`    —— 右击菜单选中了某项 ⇒ 宿主 `onMenu(row, id)` ✓
 //       `set_on_search_done`   —— 搜索收尾 ⇒ 宿主打印 DSEARCH 自检并决定退出（只有它有那些全局量 ✓）
 //       `set_workers`          —— **两个线程入口函数值**（宿主统一持有，见下面 ★）
 //
@@ -75,11 +75,10 @@ export func search_headers(): Array[string] {
 // ★ 线程入口（2026-10-12 TH2 起）：模块函数、闭包都能直接作 `threads.start` 入口 ✓
 //   （唯一要求：所属模块已初始化 ⇒ 出现在入口脚本的 import 链上）
 //   本页仍由宿主经 `set_workers` 传入 worker 函数值 —— **组织方式选择**，不是语言限制 ✓
-//   （见 bang_page.leno 的同类说明 ✓）
 
 export struct SearchPage {
     // ===== 本页给宿主读/设的几个入参（见文件头：set_* 必须在 make_* 之前 ✓）=====
-    string rowIcon = ""              // 歌名前的行图标（images/music.png ✓ 与榜单页同一个 ✓）
+    string rowIcon = ""              // 歌名前的行图标（images/music.png ✓）
     int wantLimit = 20               // 每源条数（设置里记住的；已钳到 LIMIT_MIN..LIMIT_MAX ✓）
     string wantFmt = ""              // 格式过滤的**用户偏好**（"" = 全部 ✓ 见 fmtPref 的注释 ✓）
     Array[string] wantSources = []   // 上次勾过的音源 id
@@ -1094,13 +1093,13 @@ export struct SearchPage {
         // ★ 双击 = **播放**（2026-10-09 二次改 ✓ 边下边播）：从该行起播**整张表** ——
         //   已下载的直接播、没下过的**边下边播**（见宿主的 playFrom ✓）；回车（RETURN）也走这条回调 ✓
         table.on_dbl_click(func(int row, int col) { if dblPlay != null { dblPlay(row) } })
-        //   ★ 右键菜单：宿主的回调里会先钉住"菜单作用在**搜索表**上"（menuCtx=0）再建菜单 ✓
-        //     （榜单表接的是同一套函数，只是 menuCtx=1 ⇒ 见宿主 buildMenu 的 ctx_* 访问器 ✓）
+        //   ★ 右键菜单：宿主回调里直接 buildMenu（★ 2026-12-18：原"搜索表/榜单表共用菜单"的
+        //     menuCtx 分支已随榜单页退役去掉 ⇒ 只作用于搜索表一张 ✓）
         table.on_context_will_open(func(int row) { if ctxMenu != null { ctxMenu(row) } })
         table.on_context_select(func(int row, string id) { if ctxSelect != null { ctxSelect(row, id) } })
-        // 右键菜单的图标尺寸（★ 2026-10-09 用户提供了一批菜单图标 ✓）：它是**菜单级**设置
-        //   ⇒ 两张表各设一次（榜单表见它自己的创建处 ✓）。18px：菜单行高 26 ⇒ 默认 16 偏小，
-        //   18 与行高比例更舒服；左内边距保持默认 10 + 间距 6 ✓（图标列宽会自动加上去 ✓）
+        // 右键菜单的图标尺寸（★ 2026-10-09 用户提供了一批菜单图标 ✓）：它是**菜单级**设置。
+        //   18px：菜单行高 26 ⇒ 默认 16 偏小，18 与行高比例更舒服；
+        //   左内边距保持默认 10 + 间距 6 ✓（图标列宽会自动加上去 ✓）
         table.get_context_menu().set_image_size(18)
         // ★ 2026-12-01：菜单图标是**彩色** PNG ⇒ 关掉"跟随文字色"（框架默认乘 txtColor，
         //   浅色主题下会把蓝/红/黄图标全乘成黑块 ✗ 见 sdl_menu 的 iconFollowText 注释）
@@ -1108,7 +1107,7 @@ export struct SearchPage {
         return table
     }
 
-    // ---- ⑤ 状态行（★ 属搜索页 ⇒ 与榜单页各有一条 ✓；宿主要用它写别的信息 ⇒ 走 status_label() ✓）----
+    // ---- ⑤ 状态行（宿主要用它写别的信息 ⇒ 走 status_label() ✓）----
     func make_status_row(): HBox {
         var statusRow = SDL3.createHBox({h: 24, pad_x: 0, pad_y: 0, spacing: 12})
         stateLbl = SDL3.createLabel({text: "就绪", font_size: 13})

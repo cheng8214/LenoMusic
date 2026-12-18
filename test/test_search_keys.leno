@@ -1,6 +1,6 @@
 // test_search_keys.leno —— 搜索表的「表头 ↔ 字段名」契约（2026-11-10，P1）
 //
-// 与 test_bang_keys 同款：`search_headers()` 与 `search_keys()` 必须**等长同序**，
+// `search_headers()` 与 `search_keys()` 必须**等长同序**，
 // 错位编译期查不出来（表现是"歌手列里显示专辑"）。改表头/加列时这个测试会先红。
 import "../search_page.leno" as sp
 

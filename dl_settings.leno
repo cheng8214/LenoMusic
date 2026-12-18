@@ -62,9 +62,8 @@ export struct DlSettings {
     int loop = 1            // 循环档 0=关 / 1=列表 / 2=单曲（= LOOP_DEF，与 LOOP_* 同一套数 ✓）
     string outdir = ""      // 输出目录（"" = 没选过 ⇒ 应用走"脚本目录/downloads" ✓）
     string fmt = ""         // 搜索页格式过滤（"" = 全部格式；否则是**小写扩展名** ✓ 如 "flac"）
-    string bangSrc = ""     // 榜单页：上次看的站点 id（"" = 没存过 ⇒ 用下拉第 0 个 ✓）
-    string bangId = ""      // 榜单页：上次看的榜单 id（**菜单里找不到就退回第 0 个** ✓ 换站后会变 ✓）
-    bool bangOnly = false   // 榜单页：「只看有大小」的勾选态 ✓
+    // ★ 2026-12-18：原 bangSrc / bangId / bangOnly（榜单页记忆）随榜单页退役去掉 ✓
+    //   （旧配置文件里若还留着这三个键，load 不再读 ⇒ 无影响 ✓）
     int winW = 0            // 主窗口尺寸（0 = 没存过 ⇒ 用 WIN_W_DEF / WIN_H_DEF ✓）
     int winH = 0
     // ★ 2026-10-22：试听（边下边播）缓存目录（"" = 跟随输出目录下的 `试听缓存` ✓）
@@ -219,9 +218,7 @@ export func load(): DlSettings {
         if m.has("loop") { s.loop = clamp_loop(jsons.get_int(m, "loop", s.loop)) }
         if m.has("outdir") { s.outdir = jsons.get_str(m, "outdir", "") }
         if m.has("fmt") { s.fmt = jsons.get_str(m, "fmt", "") }
-        if m.has("bangSrc") { s.bangSrc = jsons.get_str(m, "bangSrc", "") }
-        if m.has("bangId") { s.bangId = jsons.get_str(m, "bangId", "") }
-        if m.has("bangOnly") { s.bangOnly = jsons.get_bool(m, "bangOnly", false) }
+        // ★ 2026-12-18：bangSrc / bangId / bangOnly 随榜单页退役去掉（旧文件里的键不再读 ✓）
         if m.has("winW") { s.winW = clamp_win_w(jsons.get_int(m, "winW", 0)) }
         if m.has("winH") { s.winH = clamp_win_h(jsons.get_int(m, "winH", 0)) }
         if m.has("cachedir") { s.cachedir = jsons.get_str(m, "cachedir", "") }
@@ -250,10 +247,10 @@ export func save(DlSettings s): bool {
     try {
         jsons.write_file(store_path(), {version: 1, workers: w, lyric: s.lyric, limit: l,
                                         sources: s.sources, sourcesSet: s.sourcesSet,
-                                        // ★ 2026-10-11：音量 / 循环 / 输出目录 / 格式过滤 / 榜单页 / 窗口尺寸
+                                        // ★ 2026-10-11：音量 / 循环 / 输出目录 / 格式过滤 / 窗口尺寸
+                                        //   （★ 2026-12-18：bangSrc / bangId / bangOnly 随榜单页退役去掉 ✓）
                                         volume: clamp_volume(s.volume), loop: clamp_loop(s.loop),
                                         outdir: s.outdir, fmt: s.fmt,
-                                        bangSrc: s.bangSrc, bangId: s.bangId, bangOnly: s.bangOnly,
                                         winW: clamp_win_w(s.winW), winH: clamp_win_h(s.winH),
                                         cachedir: s.cachedir,
                                         nameorder: clamp_nameorder(s.nameorder),

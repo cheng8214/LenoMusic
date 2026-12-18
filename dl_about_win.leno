@@ -16,17 +16,19 @@ const APP_VERSION = "0.2.8"
 // ==================== LenoLang 发行信息（★ 2026-12-02 用户要求）====================
 //   "关于"里顺带介绍本应用所用的语言运行时最新发行版与下载入口 ✓
 //   ⚠ 版本号/下载地址是**公告里的原样**，发新版时改这一段即可（别散落在文案里 ✗）
-const LANG_VERSION = "0.3.1"
+//   ★ 2026-12-18：随 LenoLang v0.5.0（2026-12-14 发布）更新 —— 原 v0.3.1 的说明已过时 ✓
+const LANG_VERSION = "0.5.0"
 const Array[string] LANG_NOTES = [
-    "· 修掉一批 int48 / int64 大值静默截断（切片与数组超大下标、字典 int 键、strings 切片/重复、FFI 指针下标、>2GB 文件定位、排序比较器、strings.format 大宽度）",
-    "· LenoHTTP：慢链路下大文件下载被截断、并发访问偶发 400 两个超时问题",
-    "· LenoHw 新增硬件信息应用（磁盘 SMART、SIO 驱动、单盘身份 diskDesc）",
-    "· 语义检查升级为错误：use 同名类型冲突、别名遮蔽、非导出 face 跨模块"
+    "· 无破坏性语言语义变更：老代码按原样编译运行",
+    "· LenoSDL3：.ui 声明式界面（窗口结构/样式写进 JSON，代码只写行为）+ 编辑器能力套件（折叠、行号栏/书签、补全弹层、取色器）+ TabControl 可关闭/拖拽重排",
+    "· 模块安全/运维 API：密码哈希（PBKDF2-SHA256）、Cookie 安全选项、安全 Markdown、SQLite 备份与完整性校验",
+    "· 编译器：数量上限 255 → 65535、定义表动态扩容（大项目类型不再编不过）；插值串支持 {{ }} 转义",
+    "· 修复：子线程退出后父线程读到野指针闪退（写屏障）、FLAC 元数据区超 4 MiB 整首打不开、静态分发只接受 GET/HEAD"
 ]
 const LANG_URL_SITE = "https://s4.v100.vip:19416/download.html"
-const LANG_URL_ZIP = "https://s4.v100.vip:19416/dlc/LenoLang-v0.3.1-win64.zip"
-const LANG_URL_GITEE = "https://gitee.com/cheng8214/LenoLang/releases/tag/v0.3.1"
-const LANG_URL_GITHUB = "https://github.com/cheng8214/LenoLang/releases/tag/v0.3.1"
+const LANG_URL_ZIP = "https://s4.v100.vip:19416/dlc/LenoLang-v0.5.0-win64.zip"
+const LANG_URL_GITEE = "https://gitee.com/cheng8214/LenoLang/releases/tag/v0.5.0"
+const LANG_URL_GITHUB = "https://github.com/cheng8214/LenoLang/releases/tag/v0.5.0"
 
 // ==================== 文案（写成常量 ⇒ 改字不用翻代码 ✓）====================
 // 致谢：**一行一位，要加人就加一行**（顺序 = 显示顺序 ✓）
@@ -138,7 +140,7 @@ func build_body(OverlayDialog ov): VBox {
              {grow: 0, shrink: 0, align: 0})
     root.add(link("官网下载页（s4.v100.vip:19416/download.html）", LANG_URL_SITE),
              {grow: 0, shrink: 0, align: 0})
-    root.add(link("Windows x64 直链（15.29 MB）", LANG_URL_ZIP), {grow: 0, shrink: 0, align: 0})
+    root.add(link("Windows x64 直链（15.46 MB）", LANG_URL_ZIP), {grow: 0, shrink: 0, align: 0})
     root.add(link("Gitee 发行页", LANG_URL_GITEE), {grow: 0, shrink: 0, align: 0})
     root.add(link("GitHub 发行页", LANG_URL_GITHUB), {grow: 0, shrink: 0, align: 0})
     root.add(SDL3.createLabel({text: "（链接点击后用系统默认浏览器打开 ✓）", font_size: 11, text_color: COLOR_DIM}),

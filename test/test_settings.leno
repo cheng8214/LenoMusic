@@ -82,16 +82,14 @@ main() {
     assert_eq(fb.sourcesSet, false)              // 仍是"没存过" ⇒ 应用会走默认全勾 ✓
     assert_eq(fb.sources.len(), 0)
 
-    // ---- ★ 2026-10-11：音量 / 循环 / 输出目录 / 格式过滤 / 榜单页 / 窗口尺寸 ----
+    // ---- ★ 2026-10-11：音量 / 循环 / 输出目录 / 格式过滤 / 窗口尺寸 ----
     //   用户实测："音量这些居然没有保存，二次打开就归 0" ⇒ 这几项也必须过一遍**真文件** ✓
+    //   （★ 2026-12-18：原 bangSrc / bangId / bangOnly 三项随榜单页退役去掉 ✓）
     DlSettings ex = new DlSettings()
     ex.volume = 35
     ex.loop = 2
     ex.outdir = "D:\\音乐\\我的下载"
     ex.fmt = "flac"
-    ex.bangSrc = "netease"
-    ex.bangId = "3778678"
-    ex.bangOnly = true
     ex.winW = 1280
     ex.winH = 800
     assert_eq(cfg.save(ex), true)
@@ -100,9 +98,6 @@ main() {
     assert_eq(eb.loop, 2)
     assert_eq(eb.outdir, "D:\\音乐\\我的下载")      // 中文路径也要原样过一遍（UTF-8 ✓）
     assert_eq(eb.fmt, "flac")
-    assert_eq(eb.bangSrc, "netease")
-    assert_eq(eb.bangId, "3778678")
-    assert_eq(eb.bangOnly, true)
     assert_eq(eb.winW, 1280)
     assert_eq(eb.winH, 800)
 
@@ -139,9 +134,6 @@ main() {
     assert_eq(ed.loop, cfg.LOOP_DEF)
     assert_eq(ed.outdir, "")
     assert_eq(ed.fmt, "")
-    assert_eq(ed.bangSrc, "")
-    assert_eq(ed.bangId, "")
-    assert_eq(ed.bangOnly, false)
 
     // ---- 试听缓存目录（★ 2026-10-22）----
     DlSettings cc = new DlSettings()

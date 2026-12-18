@@ -5,13 +5,14 @@
 //   · 本文件只管界面与交互；跨线程的数据沿用**纯字符串数组行协议**（设计选择；
 //     语言自 2026-10-12 起已支持 struct 深克隆跨线程，行协议只是更便于裁剪与单测 ✓）
 //
-// 分层（2026-10-07 把下载窗口拧出 ⇒ 三个文件各管一层 ✓；★ 2026-10-11 再把两个**页面**拧出 ✓）
+// 分层（2026-10-07 把下载窗口拧出 ⇒ 三个文件各管一层 ✓；★ 2026-10-11 再把搜索页拧出 ✓）
 //   dl_engine.leno    ← 纯逻辑：网络 / 取直链 / 落盘 / 行格式（不 import SDL3 ⇒ 可单测 ✓）
 //   dl_window.leno    ← 下载窗口：对话框 + 任务表 + 总进度 + 开始/暂停/取消/打开目录 ✓
 //   search_page.leno  ← 搜索页：搜索行 / 音源勾选 / 操作行 / 结果表 / 状态行 + 两阶段并行搜索 ✓
-//   bang_page.leno    ← 榜单页：站点·榜单下拉 / 榜单表 + 逐首补格式·大小 + 「只看有大小」✓
-//   musicdl_gui.leno  ← **本文件**：窗口/页签骨架 + "要下哪些歌"的判定 + 起线程 + 两个页的接线
-//     （当时本文件 2997 行、单个 struct 72 个方法 ⇒ 太厚 ✗；拆完约 2100 行，且两个页各自能单独读 ✓）
+//   musicdl_gui.leno  ← **本文件**：窗口骨架 + "要下哪些歌"的判定 + 起线程 + 搜索页接线
+//     （当时本文件 2997 行、单个 struct 72 个方法 ⇒ 太厚 ✗；拆完约 2100 行，且搜索页能单独读 ✓）
+//   ★ 2026-12-18：「榜单」页整套退役（用户口径：主要功能就是搜索下载、听歌）⇒ 本文件不再挂页签、
+//     不再有侧栏按钮，搜索页直接铺满内容区；bang_page.leno 已删除（见 README 的历史说明）
 //
 // 界面结构
 //   Window
@@ -39,7 +40,7 @@
 //   ★ 2026-10-12 TH2 起：模块函数、闭包都能直接作 `threads.start` 入口 ✓
 //     （唯一要求是所属模块**已初始化**，即出现在入口脚本的 import 链上）
 //     ⇒ 2026-10-11 拆分时"模块里写不出线程入口"的硬约束**已不成立**（旧注释已过期）
-//   · 本文件仍把四个 worker 留在入口脚本、由 `set_workers(...)` 当**函数值**交给各页：
+//   · 本文件仍把三个 worker 留在入口脚本、由 `set_workers(...)` 当**函数值**交给搜索页：
 //     这是**刻意保持的组织方式**（入口集中、便于看线程数量与参数），不是语言限制 ✓
 //   · 下载窗口同理：窗口只置一个 `wantStart` 意图、由本文件的定时器接手起线程（详见 dl_window.leno 文件头）
 //
@@ -62,17 +63,13 @@ import "./dl_about_win.leno" as dlabout     // "关于"弹窗（SDL3）—— �
 import "./player_bar.leno" as pb             // 播放条（嵌在主界面里 ✓ 见它的文件头）
 import "./player.leno" as pl                 // 只为了 strip_ext（删歌时顺带删同名 .lrc ✓）
 import "./dl_history.leno" as hist           // 下载历史（`DDL` 自检要读它的访问器 ✓；窗口那边也用它 ✓）
-import "./bang_page.leno" as bangpg          // 榜单页（★ 2026-10-11 从本文件拧出 ⇒ 本文件只接线 ✓ 见它的文件头）
-                                             //   ⚠ 别名别叫 `bang` ✗ —— 本文件有个**字段**就叫 bang（BangPage?）
-                                             //     同名会把模块遮蔽掉，`bang.create_...` 会被当成"在字段上找方法"✗
 import "./search_page.leno" as spg           // 搜索页（★ 2026-10-11 从本文件拧出 ✓ 同理，别名避开字段名 `page`）
 import "./dl_flow.leno" as dlf               // 下载编排 + 边下边播（★ 2026-10-11 从本文件拧出 ✓）
 
-use SDL3.(Event, Renderer, Window, TitleBar, Label, Button, CheckBox, Table, ProgressBar, HBox, VBox, Edit, SpinBox, Separator, Scancode, ComboBox, ImageView, TabControl)
+use SDL3.(Event, Renderer, Window, TitleBar, Label, Button, CheckBox, Table, ProgressBar, HBox, VBox, Edit, SpinBox, Separator, Scancode, ComboBox, ImageView)
 use dlw.DlWindow
 use pb.PlayerBar
 use dlset.DlSettings
-use bangpg.BangPage
 use spg.SearchPage
 use dlf.DlFlow
 
@@ -98,8 +95,8 @@ func probe_worker(Array[Array[string]] rows): Array[Array[string]] {
     return eng.probe_rows_budget(rows, 15000)
 }
 
-// "逐首补体积"的并行度 —— 搜索阶段 B 用它，榜单侧用它补格式/大小（**同一套口径** ✓）。
-//   ★ 2026-10-11：常量搬到 `dl_engine.leno`（`eng.PROBE_THREADS` ✓）—— 榜单页拆出去后，
+// "逐首补体积"的并行度 —— 搜索阶段 B 用它（**同一套口径** ✓）。
+//   ★ 2026-10-11：常量搬到 `dl_engine.leno`（`eng.PROBE_THREADS` ✓）—— 搜索页拆出去后，
 //     两个页面都要它 ⇒ 再留一份在本文件就是两处定义、迟早写岔 ✗（实测数据随常量一起搬过去了 ✓）
 //   实测（4 源 × 10 条，40 行 / 约 23 行真去问接口）：串行 ~26 s → 5 路 ~9.0 s → **8 路 ~5.6 s**
 
@@ -116,24 +113,8 @@ func dl_worker_shard(Array[srow.SongRow] jobs, string outdir, any ch, any cmd, A
 //   `threads.start(f, …)` 只要求 **f 所属模块已初始化**（根因是协程首帧漏设 `frame->module`）。
 //   模块函数、闭包都能直接作入口 ✓ —— 那句"入口函数的 module 必须为空 ⇒ 模块里写不出
 //   合法入口"**已不成立**。
-//   下面这三条仍留在本文件，是**组织方式**（入口集中、便于统一看参数与兜异常），不是硬约束：
-//   榜单页通过 create_bang_page 收走这些函数值 ✓
-func bang_menu_worker(string src): Array[Array[string]] {
-    Array[Array[string]] menu = []
-    try { menu = eng.bang_menu(src) } catch e { menu = [] }
-    return menu
-}
-
-func bang_worker(string src, string bid, int limit): Array[Array[string]] {
-    Array[Array[string]] rows = []
-    try { rows = eng.bang_rows(src, bid, limit) } catch e { rows = [] }
-    return rows
-}
-
-// 榜单"逐首补格式/大小"worker（只做转发 ⇒ 真正的请求都在 eng.fill_sizes 里 ✓）
-func bang_fill_worker(Array[Array[string]] part): Array[Array[string]] {
-    return eng.fill_sizes(part)
-}
+//   下面这条仍留在本文件，是**组织方式**（入口集中、便于统一看参数与兜异常），不是硬约束：
+//   搜索页通过 create_search_page 收走这两个函数值 ✓
 
 // ==================== 无头自检钩子（环境变量；与 dashboard / cleaner_master 同一套约定 ✓）====================
 // 为什么值得有：本应用是 GUI 的（搜索要联网、下载要点按钮）⇒ 没有它就只能"人手开窗看" ✗
@@ -155,7 +136,7 @@ struct MusicDlApp {
     Label stateLbl               // 状态栏：搜索页建（它是页内那一行 ✓）⇒ 这里只是**共享引用**（见 setupUI ✓）
     Label dirLbl
     ProgressBar busyBar          // 忙指示：搜索进度 + 下载进度**共用** ⇒ 留在这儿，搜索页只写它的值 ✓
-    string rowIcon = ""          // 歌名前的行图标（两张表都用它 ✓ 见 setupUI）
+    string rowIcon = ""          // 歌名前的行图标（搜索表用 ✓ 见 setupUI）
     string outdir = ""
 
     // ===== ★ 2026-10-11：可记忆状态的"攒批落盘"与窗口尺寸快照（见 mark_dirty / persist_all）=====
@@ -186,31 +167,14 @@ struct MusicDlApp {
     //   图标用**框架内置矢量名** "download" / "settings"（吃 `icon_color` ⇒ 明暗标题栏都看得见 ✓）
     DlSettings cfg
 
-    // ===== 页签（2026-10-09 新增 ✓ 参考 leno_gui/应用/数据看板/dashboard.leno 的做法）=====
-    //   为什么改成页签：原来第一行要塞「关键词+格式+条数+搜索」和「音源+目录」两行，
-    //     榜单再加进来就挤不下了 ⇒ 榜单独立成页，搜索页一行都不用将就 ✓
-    //   为什么播放条**不放进页里**：它在 TabControl **外面** ⇒ 切页不打断播放 ✓
-    TabControl tab
-    int curPage = 0
-    // 左侧导航按钮（选中态靠文字前的● 标记 —— 图标以后再补★ 先不用图标免得引入依赖 ✗）
-    Button navSearch
-    Button navBang
+    // ★ 2026-12-18：「榜单」页整套退役（用户口径：主要功能就是搜索下载、听歌）⇒
+    //   页签（TabControl）/ 侧栏导航按钮 / bang 引用全部移除，搜索页直接铺满内容区 ✓
+    //   （原 TabControl + navSearch/navBang + BangPage? bang 那套已删；右键菜单不再分"作用对象" ✓）
 
-    // ===== 榜单页（★ 2026-10-11 整页搬去 bang_page.leno ⇒ 本文件只留一个引用 ✓）=====
-    //   它自带控件、两条线程（菜单/歌曲）、逐首补格式/大小那批线程，以及"只看有大小"的过滤 ✓
-    //   本文件只做五件事：把它挂进 tab（第 1 页）、每 120ms 调 tick()、切页时调 on_shown()、
-    //   经 ctx_* 访问器读它的行、以及装好它那 5 个回调（见 setupUI 里那段 ✓）
-    BangPage? bang = null
+    // ===== 右键菜单（2026-12-18 起只作用于搜索表 ✓ —— 原"两张表共用菜单"的 menuCtx 已退役）=====
 
-    // ===== 右键菜单的"作用对象"（2026-10-09 ✓ 让搜索表/榜单表共用同一套菜单）=====
-    //   两张表的菜单项与处理**完全一样**，只是数据源不同 ⇒ 只记"这次菜单落在哪张表上"，
-    //   由 ctx_* 访问器统一取"当前表/当前行"（见 buildMenu 那里的注释 ✓）
-    int menuCtx = 0                   // 0 = 搜索表（songs）/ 1 = 榜单表（bang 的行 ✓ 见 ctx_row）
-
-    // 自检用：buildMenu 最近一次收到的"作用对象"（见文件末的 DCTX 钩子 ✓）
-    int gCtxSeen = -1                 // 期望 1（榜单表）
+    // 自检用：buildMenu 最近一次收到的行号（见文件末的 DCTX 钩子 ✓）
     int gCtxRowSeen = -9              // 期望 0（右击的那一行）
-    bool gCtxWasOpen = false          // 目标 4 用：切页**之前**菜单是否真的开着（防"没开也算通过" ✗）
 
     // ==================== 界面上"可记忆项"的落盘（2026-10-08 ✓ / 2026-10-11 扩面 ✓）====================
     //   ★ 记什么（全部在这里现取一遍界面状态 ✓）：每源条数 / 音源勾选 / 「同时下载歌词」勾选
@@ -235,12 +199,6 @@ struct MusicDlApp {
         }
         // ---- ★ 输出目录 ----
         s.outdir = outdir
-        // ---- ★ 榜单页：上次看的站点 / 榜单 / 「只看有大小」（都问榜单页要 ✓ 别直摸它的控件 ✗）----
-        if bang is BangPage => bp {
-            s.bangSrc = bp.chosen_src()
-            s.bangId = bp.chosen_id()
-            s.bangOnly = bp.only_checked()
-        }
         // ---- ★ 窗口尺寸（用 resize 事件里的**快照**，不是现问窗口 ✓ 见 winW ✓）----
         s.winW = winW
         s.winH = winH
@@ -271,8 +229,6 @@ struct MusicDlApp {
     // ==================== 主循环定时器（120ms 一拍） ====================
     // 搜索进度、下载进度、忙指示都在这里推进 —— 唯一一处"UI 线程排空 channel"的地方
     func onTick() {
-        // ★ 榜单页：两条/一批线程的结果都由它自己收（菜单 → 歌曲，顺序有依赖 ⇒ 它内部先收菜单 ✓）
-        if bang is BangPage => bp { bp.tick() }
         // ★ 边下边播（2026-09 起）：播放器要歌 ⇒ 起**单任务**下载 + 排空回信通道（编排搬去 dl_flow.leno ✓）
         if flow is DlFlow => f { f.tick_playback() }
         // ===== 无头自检钩子：全部收口到下面四个方法（2026-10-11 ✓ 一个都不开 ⇒ 每拍 4 次判断零成本）=====
@@ -415,10 +371,10 @@ struct MusicDlApp {
     // ==================== ★ 播放 / 边下边播（2026-10-09，移植自二创 LenoMusic-main ✓）====================
     //   "当前界面显示的那张表"整张喂给播放器：已下载的直接播 ✓，没下过的边走边下边播 ✓
     //   ★ 2026-10-11：下载编排（开窗/起线程）与"边下边播"的**下载半边**都搬去 dl_flow.leno ✓
-    //     本文件只留"取哪张表的行"（它才知道当前页 ✓），组队列/回灌播放器都在 dl_flow.play_table ✓
+    //     本文件只留"取搜索表的行"（★ 2026-12-18 榜单退役 ⇒ 只剩搜索表一张 ✓），组队列/回灌播放器都在 dl_flow.play_table ✓
 
-    // 从 `ctxId`（0 = 搜索表 / 1 = 榜单表）的第 row 行起播整张表
-    func playFrom(int ctxId, int row) {
+    // 从搜索表的第 row 行起播整张表（★ 2026-12-18：原 ctxId 参数随榜单页退役一并去掉 ✓）
+    func playFrom(int row) {
         // ★ 2026-10-20 修（群友反馈："搜索时点播放没反应、也没提示"✗）：
         //   搜索分两阶段（A 各源返回 → B 逐首补直链，见 search_page ✓）。A/B 期间表里已经有行，
         //   但**还没过滤掉拿不到直链的** ⇒ 不能把"整张未过滤表"灌进播放队列（B 结束表会变，
@@ -427,7 +383,7 @@ struct MusicDlApp {
         //     · 想听就立刻能听（引擎会现取直链；取不到就播失败并给错误 ✓）
         //     · 队列里只有这一首 ⇒ 与"最终表"不存在顺序错位问题 ✓
         //     · 搜索收尾后再双击 = 从最终表起播整表 ✓
-        if ctxId == 0 and search_busy() {
+        if search_busy() {
             if page is SearchPage => sp {
                 Array[string] one = sp.row(row)          // 显示行 → 数据行 ✓
                 if one.len() > 0 {
@@ -445,14 +401,10 @@ struct MusicDlApp {
             }
             return
         }
-        // 榜单页的行问它自己要（2026-10-11 搬走之后 ✓）；搜索表经它的只读口 ✓
+        // 搜索表经它的只读口取行 ✓（★ 2026-12-18：榜单页的行已随整套退役去掉 ✓）
         Array[Array[string]] rows = search_rows_all()
         int srcRow = row                         // ★ 双击/右键给的是**显示行**（可能已排序）
-        if ctxId == 1 {
-            if bang is BangPage => bp { rows = bp.rows(); srcRow = bp.source_row(row) }
-        } else {
-            if page is SearchPage => sp { srcRow = sp.source_row(row) }
-        }
+        if page is SearchPage => sp { srcRow = sp.source_row(row) }
         if flow is DlFlow => f { f.play_table(rows, srcRow) }
     }
 
@@ -561,65 +513,49 @@ struct MusicDlApp {
         onDownloadLyricOnly(search_selected_all())
     }
 
-    // ==================== 右键菜单 ====================
-    //   ★ 2026-10-09：搜索表与榜单表**共用同一套菜单**（榜单表原先压根没接右键 ⇒ 切到榜单页
-    //     只能一首一首来、想"选中一批再下"没法做 ✗）。做法：只记"这次菜单落在**哪张表**上"，
-    //     下面三个访问器把"当前表 / 当前行数 / 当前第 i 行（那一首）"统一取出来
-    //     ⇒ 菜单项与处理逻辑**零分支**，两个页面永远一致 ✓
-    //   ⚠ 别想着"把行数组存成字段去引用另一张表"：那要靠数组的引用语义跨赋值，不好保证 ✗
-    func ctx_table(): Table {
-        if menuCtx == 1 { return bangTableRef() }
+    // ==================== 右键菜单（★ 2026-12-18：只作用于搜索表 ✓）====================
+    //   原"搜索表/榜单表共用菜单"的 menuCtx 分支已随榜单页退役去掉 ⇒ 访问器直接取搜索表
+    //   ★ searchTableRef 现在是 `Table?`（值类型不可空兜底 ✗）⇒ 这里判 null 收窄后再返回 ✓
+    func ctx_table(): Table? {
         return searchTableRef()
     }
     func ctx_len(): int {
-        if menuCtx == 1 { return bangRowCount() }
         return searchRowCount()
     }
     func ctx_row(int i): Array[string] {
-        if menuCtx == 1 {
-            if bang is BangPage => bp { return bp.row(i) }
-            return []
-        }
         if page is SearchPage => sp { return sp.row(i) }
         return []
     }
-    // 当前表里**勾选**的行（搜索页仍走 pickchecked 的格式过滤口径 ✓；榜单页没有格式选择器 ⇒ 不过滤 ✓）
+    // 当前表里**勾选**的行（搜索页走 pickchecked 的格式过滤口径 ✓）
     func ctx_picked(): Array[Array[string]] {
         Array[Array[string]] out = []
-        Array[int] chk = ctx_table().get_checked_rows()
+        Table? tb = ctx_table()
+        if tb == null { return out }        // 表没建（正常路径不会到这 ✓）⇒ 空勾选
+        Array[int] chk = tb.get_checked_rows()
         for chk to i {
             if i >= 0 and i < ctx_len() { out.add(ctx_row(i)) }
         }
         return out
     }
 
-    // ---- 自检（DCTX / DDBL）用：两个页的"表格 / 行数"（走它们的只读口 ✓ 不直摸字段 ✗）----
-    //   只在 setupUI 之后跑 ⇒ 此刻两页必已建好 ✓（兜底那条只是防"没建就调"的静态检查 ✓）
-    func bangTableRef(): Table {
-        if bang is BangPage => bp { return bp.table_ref() }
-        return searchTableRef()
-    }
-    func bangRowCount(): int {
-        if bang is BangPage => bp { return bp.row_count() }
-        return 0
-    }
-    func searchTableRef(): Table {
+    // ---- 自检（DCTX / DDBL）用：搜索表的"表格 / 行数"（走它的只读口 ✓ 不直摸字段 ✗）----
+    //   只在 setupUI 之后跑 ⇒ 此刻必已建好 ✓（可空兜底只是防"没建就调"的静态检查 ✓）
+    //   ★ 2026-12-18：Table 是**值类型**（不可空）⇒ 兜底那条返回 null 会报"类型不匹配" ✗
+    //     ⇒ 改成 `Table?` 返回可空，调用处判 null 收窄后再用 ✓
+    func searchTableRef(): Table? {
         if page is SearchPage => sp { return sp.table_ref() }
-        return bangTableRef()
+        return null
     }
     func searchRowCount(): int {
         if page is SearchPage => sp { return sp.row_count() }
         return 0
     }
-    // ---- 菜单/自检的"当前表是不是搜索表"那套口径（**格式过滤只对搜索页有意义** ✓）----
-    //   两张表共用一套菜单 ⇒ `menuCtx == 0` 时才问搜索页要过滤 ✓（榜单页没有格式选择器 ✓）
+    // ---- 菜单的格式过滤口径（**格式过滤只对搜索页有意义** ✓）----
     func ctx_fmt_want(): string {
-        if menuCtx == 1 { return "" }
         if page is SearchPage => sp { return sp.fmt_want() }
         return ""
     }
     func ctx_fmt_ok(Array[string] row): bool {
-        if menuCtx == 1 { return true }
         if page is SearchPage => sp { return sp.fmt_ok(row) }
         return true
     }
@@ -664,16 +600,6 @@ struct MusicDlApp {
         return []
     }
 
-    // 用这一行去别处搜：关键词 = "歌名 歌手"（歌手为空就只搜歌名 ✓）
-    //   ⚠ 榜单接口**常缺 `singername`**（见各 core 的注释 ✓）⇒ 不能拼成 " - " 或空歌手时留个空格 ✗
-    func searchkw(Array[string] row): string {
-        string n = srow.rowname(row).trim()
-        string a = srow.rowartist(row).trim()
-        if a == "" { return n }
-        if n == "" { return a }
-        return n + " " + a
-    }
-
     // 右键菜单项的图标路径（文件名见 images/*.png ✓ 用户 2026-10-09 提供的一批彩色小图标 ✓）
     //   ⚠ 菜单项给图标的键是 `image`（**不是** `icon` ✗ 写错框架只 warn_once、不画图标 ✓ 见 sdl_menu）
     //   ⚠ 图标尺寸/内边距是**菜单级**的（`MenuBar.set_image_size` ✓ 在 setupUI 里统一设 18 ✓）
@@ -682,8 +608,8 @@ struct MusicDlApp {
     }
 
     func buildMenu(int row) {
-        Table t = ctx_table()
-        gCtxSeen = menuCtx              // 自检留痕（DCTX 钩子读它 ✓）
+        Table? t = ctx_table()
+        if t == null { return }            // 表没建（正常路径不会到这 ✓）⇒ 不弹菜单
         gCtxRowSeen = row
         t.clearContextItems()
         Array[int] checked = t.get_checked_rows()
@@ -692,16 +618,14 @@ struct MusicDlApp {
             t.addContextItem({label: "下载这一首", id: "dlrow", image: micon("download_song.png")})
             t.addContextItem({label: "只下这一首的歌词", id: "lyricrow", image: micon("download_lyric.png")})
             t.addContextItem({label: "复制「歌名 - 歌手」", id: "copy", image: micon("copyname.png")})
-            // ★ 2026-10-09：拿这一首去**搜索页**搜（榜单页专用）
-            //   为什么只在榜单页给：榜单行只带**一个站点**（即"这首在酷我榜上"）⇒ 想看看别的站
-            //   有没有、比对音质，就得换个关键词再搜一遍 ✓；而搜索页本来就在搜、这个词就是你刚输入的 ⇒
-            //   再给一项只会是重复 ✗
-            if menuCtx == 1 { t.addContextItem({label: "搜索这首歌（跳到搜索页）", id: "searchthis", image: micon("search.png")}) }
+            // ★ 2026-12-18：「搜索这首歌（跳到搜索页）」随榜单页退役去掉 ——
+            //   它原本只在榜单表给（榜单行只带一个站点 ⇒ 想比对别的站就得换个词再搜一遍 ✓）；
+            //   搜索页本来就在搜、这个词就是你刚输入的 ⇒ 再给一项只会是重复 ✗
         }
         if checked.len() > 0 {
             // ★ 菜单上写清"实际会下几首"：格式过滤开着时，勾选数与下载数会不一样 ✗
             //   （否则菜单说"下载勾选的 5 首"、实际只下 3 首 ⇒ 看着像漏了 ✓）
-            //   ⚠ 格式过滤是**搜索页**的东西（榜单页没有那个下拉 ✓）⇒ 只在搜索页算它 ✓
+            //   ⚠ 格式过滤是**搜索页**的东西 ⇒ 只在搜索页算它 ✓
             string want = ctx_fmt_want()
             string head = "下载勾选的 " + _str(checked.len()) + " 首"
             if want != "" {
@@ -726,7 +650,7 @@ struct MusicDlApp {
     func onMenu(int row, string id) {
         bool hasRow = row >= 0 and row < ctx_len()
         if id == "playrow" {
-            if hasRow { playFrom(menuCtx, row) }     // ★ 右键「播放」= 从这一行起播整张表（边下边播 ✓）
+            if hasRow { playFrom(row) }     // ★ 右键「播放」= 从这一行起播整张表（边下边播 ✓）
             return
         }
         if id == "dlrow" {
@@ -738,13 +662,7 @@ struct MusicDlApp {
             return
         }
         if id == "dlchecked" {
-            // 搜索页走原口径（含格式过滤 + 勾选按钮联动 ✓）；榜单页没有那些控件 ⇒ 直接下勾选的 ✓
-            if menuCtx == 0 {
-                onDownloadChecked()
-            } else {
-                // 榜单页没有「下载勾选」按钮 ⇒ 走这条；同样是字符串行 ⇒ 必须 to_jobs ✓
-                if flow is DlFlow => f { f.start_download(to_jobs(ctx_picked())) }
-            }
+            onDownloadChecked()             // 搜索页口径（含格式过滤 + 勾选按钮联动 ✓）
             return
         }
         if id == "lyricrow" {
@@ -752,10 +670,7 @@ struct MusicDlApp {
             return
         }
         if id == "lyricchecked" {
-            // ⚠ 口径照旧：搜索页那条吃**格式过滤**（pickchecked 老口径 ✓）、榜单页不过滤 ✓
-            Array[Array[string]] jobs = ctx_picked()
-            if menuCtx == 0 { jobs = search_picked_all() }
-            onDownloadLyricOnly(jobs)
+            onDownloadLyricOnly(search_picked_all())   // 口径照旧：吃**格式过滤**（pickchecked 老口径 ✓）
             return
         }
         if id == "copy" {
@@ -765,38 +680,17 @@ struct MusicDlApp {
             }
             return
         }
-        // ★ 2026-10-09：拿这一首去搜索页搜（榜单页专用，见 buildMenu 的注释 ✓）
-        //   顺序要紧：**先填关键词再切页再发起搜索** —— `onSearch` 读的正是输入框里的词 ✓
-        if id == "searchthis" {
-            if hasRow {
-                string kw = searchkw(ctx_row(row))
-                if kw == "" {
-                    stateLbl.set_text("这一行没有歌名/歌手，没法去搜（榜单接口少数行会缺）")
-                } else {
-                    if page is SearchPage => sp4 { sp4.keyword_into(kw) }
-                    tab.set_active(0)        // 跳到搜索页（会触发 tab.on_change ⇒ onTabChanged ✓）
-                    if search_busy() {
-                        // ⚠ 搜索页的 on_search 开头就有"已在搜就返回"的守卫（见它 ✓）⇒ 这条**不能**假装搜过了 ✗
-                        stateLbl.set_text("关键词已填好：" + kw + " —— 上一次搜索还在跑，等它完再回车 ")
-                    } else {
-                        if page is SearchPage => sp5 { sp5.start_search(kw) }   // 状态栏由它自己写"正在搜索「…」"
-                    }
-                }
-                SDL3.markFrameRedraw()
-            }
-            return
-        }
         if id == "all" {
-            Table t = ctx_table()
-            t.check_all()
-            if menuCtx == 0 { refresh_search_count() }     // "已选 N / M 首"那行只有搜索页有 ✓
+            Table? t = ctx_table()
+            if t != null { t.check_all() }
+            refresh_search_count()          // "已选 N / M 首"那行（搜索页 ✓）
             SDL3.markFrameRedraw()
             return
         }
         if id == "none" {
-            Table t = ctx_table()
-            t.uncheck_all()
-            if menuCtx == 0 { refresh_search_count() }
+            Table? t = ctx_table()
+            if t != null { t.uncheck_all() }
+            refresh_search_count()
             SDL3.markFrameRedraw()
             return
         }
@@ -930,17 +824,16 @@ struct MusicDlApp {
         string iconApp = dirs.join(imgDir, "index.png")
         // 搜索结果每行"歌名前"的那个小音符（表格 `image_col` 用 ✓ 见 createTable / fillTable ✓）
         rowIcon = dirs.join(imgDir, "music.png")
-        // ★ 侧栏两个入口的图标（2026-10-09 用户提供 ✓ 48×48 蓝色描边线性图标 + 透明底）
-        string iconNavSearch = dirs.join(imgDir, "sousuo.png")
-        string iconNavBang = dirs.join(imgDir, "bangdan.png")
+        // ★ 2026-12-18：侧栏导航图标（sousuo.png / bangdan.png）随榜单页退役去掉 ——
+        //   搜索页直接铺满内容区，不再有侧栏按钮 ✓（两张图仍留在 images/ 里，只是不再引用）
         // ★ 标题栏那个「关于」ⓘ（2026-10-09 用户提供 ✓ 群友「小半头砖」的素材 ⇒ 致谢里写着 ✓）
         //   ⚠ 标题栏的动作按钮**图片图标不吃 `icon_color`**（按原色画 ✓ 见 sdl_titlebar）⇒
         //     这张图是**深色** glyph，放浅灰标题栏上没问题 ✓（纯白的放上去会"消失" ✗ 前两个按钮
         //     当初就是因此改用内置矢量名的 ✓）
         string iconAbout = dirs.join(imgDir, "about.png")
         // 资源缺失时标题栏只会画个**小点、不报错** ⇒ 这里补一句明确警告（打包漏声明资源最常见 ✗）
-        //   ⚠ 五个都查：少任何一个都会在界面上"少一块"，但**不会报错** ⇒ 只能靠这句提醒 ✓
-        Array[string] needIcons = [iconApp, rowIcon, iconNavSearch, iconNavBang, iconAbout]
+        //   ⚠ 三个都查：少任何一个都会在界面上"少一块"，但**不会报错** ⇒ 只能靠这句提醒 ✓
+        Array[string] needIcons = [iconApp, rowIcon, iconAbout]
         bool iconsOk = true
         for needIcons to ic { if not files.exists(ic) { iconsOk = false } }
         if not iconsOk {
@@ -988,8 +881,8 @@ struct MusicDlApp {
 
         var root = SDL3.createVBox({pad_x: 12, pad_y: 10, spacing: 8})
 
-        // ---- 搜索页（页 0）：整页在 search_page.leno ✓ 这里只"建页 + 套初值 + 摆四行一表 + 接线" ----
-        //   ★ 2026-10-09：整页交给一个 VBox + `tab.setPageLayout(0, page0)` ⇒ **页内也布局驱动**
+        // ---- 搜索页：整页在 search_page.leno ✓ 这里只"建页 + 套初值 + 摆四行一表 + 接线" ----
+        //   ★ 2026-12-18：榜单页退役后**搜索页直接铺满内容区**（不再有侧栏按钮与 TabControl）
         //     （窗口缩放时页里跟着重排 ✓ 不用一行绝对坐标；做法照数据看板 dashboard.leno ✓）
         //   ⚠ `spacing` 别给 0：三行控件行的高（34/30/32）里控件自己就占了 32/30/32 ⇒ 行间只剩
         //     2~4px、"操作行 → 表格"更是**只有 1px**（实测 ✓ 表格像贴在按钮上 ✗）⇒ 统一给 6 ✓
@@ -1014,9 +907,9 @@ struct MusicDlApp {
             spg0.set_on_dirty(func() { mark_dirty() })
             spg0.set_on_dl_checked(func() { onDownloadChecked() })
             spg0.set_on_dl_selected(func() { onDownloadSelected() })
-            spg0.set_on_dbl_play(func(int row) { playFrom(0, row) })
-            spg0.set_on_ctx_menu(func(int row) { menuCtx = 0; buildMenu(row) })
-            spg0.set_on_ctx_select(func(int row, string id) { menuCtx = 0; onMenu(row, id) })
+            spg0.set_on_dbl_play(func(int row) { playFrom(row) })
+            spg0.set_on_ctx_menu(func(int row) { buildMenu(row) })
+            spg0.set_on_ctx_select(func(int row, string id) { onMenu(row, id) })
             spg0.set_on_search_done(func(int hits, int hidden, int ms) {
                 // ★ 搜索自检收尾（`DSEARCH=<词>`）：打印结果后走正常退出路径（见 gAutoSearch 的注释 ✓）
                 if gAutoSearch != "" {
@@ -1061,97 +954,11 @@ struct MusicDlApp {
             page0.add(spg0.make_status_row(), {grow: 0, shrink: 0, align: 3})
         }
 
-            // ---- 页签：0 = 搜索、1 = 榜单 ----
-                      //   ★ 做法照 leno_gui/应用/数据看板/dashboard.leno：TabControl **隐藏标签栏**
-            //     （`show_header:false`）当纯页面容器，切页由左侧按钮 `set_active` 驱动 ✓
-                  //   ⚠ `tabs` 仍要照常传（`set_active` 按下标校验 ⇒ 越界/同页被TabControl 自己忽略 ✓）
-               //   ⚠ 不用 `tab_h:0` 代替 show_header：那样标签文字照样画，只是画在上方 ⇒ 换个位置就露馅 ✗
-               //   ⚠ bg_color 必须显式给：Tab 内容区用自己的 _bgColor 打底（默认取主题色 ⇒ 与页面浅灰
-              //     不一致，会看到一条明显色带 ✗）
-                // ---- 左侧导航 + 页签内容 ----
-                        //   ⚠ **侧栏要窄**：搜索页表格自然宽 986px 已经超过窗口 1060 能给的宽度
-                        //     ⇒ 侧栏每宽 1px 都从表格那里扣（dashboard 那种 190px 文字侧栏更不行 ✗
-                        //     —— 这里的横向预算和仪表盘完全不同）
-                        //   ★ 侧栏 = **按钮宽 + 12**，不是按钮宽本身（2026-10-09 修「两个入口看着没居中」✓）：
-                        //     根容器有 padX=12 ⇒ 按钮左边天然有 12px 空白；侧栏若只给按钮宽，按钮**右**
-                        //     边就是 0（紧贴页签）⇒ 左 12 / 右 0 看着整组偏左 ✗（用户截图指的就是它 ✓）
-                        //     现在侧栏做 12 + 按钮 + 12（左侧那 12 由根容器给 ⇒ 这里只补右侧 12 ✓）：
-                        //     按钮 92 ⇒ 侧栏 104。按钮在侧栏里 **align:0 左贴**（居中反而会变成左 18 / 右 6 ✗
-                        //     见 sdl_layout 的 VBox `align:1` 是"在侧栏内居中"，不是"相对窗口居中" ✓）
-                        //     ⇒ 按钮左右各 12px 空白，视觉居中 ✓（代价：页签窄，无妨 ✓）
-                        //   ⚠ Button 的两个坑（都实测踩过）：
-                            //     ① `background` 是**开关**（true/false），颜色要另外给 `bg_color`
-                                //        —— 传颜色给它会打 `[ui] 警告` 并按 true 处理（按钮停在默认 primary 蓝 ✗）
-                                //     ② Button 的**默认底色就是 primary 蓝** ⇒ 启动必须主动同步一次选中态
-                              //        （`tab.on_change` 只在切页时回调，不主动调一次开局就是两个蓝按钮 ✗）
-                        //   ★ 图标（2026-10-09 用户提供 ✓）：搜索 = `images/sousuo.png`、
-                        //     榜单 = `images/bangdan.png`（48×48 蓝色**描边**线性图标 + 透明底 ✓）
-                        //     · 尺寸 20：描边只有 3px/48 ⇒ 缩到 18 时不足 1.1px，看着发虚 ✗
-                        //       （旧的 music.png / list.png 是**实心**图，18px 够；描边图要大一档 ✓）
-                        //     · 仍用 `image_tint`（选深字 / 未选灰字）：黄色选中底上"蓝图标"会发闷 ✗
-                        //       ⇒ 跟着文字色走最干净 ✓；tint 是**调制**，蓝色底子会让灰偏冷一点，
-                        //       所以 `onTabChanged` 里**每次切页都同步一次 tint**（与文字色同源 ✓）
-                        //   ★ 尺寸（2026-10-09 调大 ✓ 原先又扁又小）：**92 × 36**、图标 20、字号 14
-                        //     ⚠ 两处旧坑一起修掉了：
-                        //       ① `h:28` 被 `add(..., basis:24)` **改写成 24**（布局用 basis 当主轴尺寸 ✓）
-                        //          ⇒ 按钮其实只有 24 高、比看上去还扁 ✗ ⇒ 现在 h 与 basis **同写 36** ✓
-                        //       ② 框架里图标尺寸被 `h - 2*pad`（pad=6）**钳位** ⇒ h=24 时图标只能是 12px
-                        //          （给了 image_size:18 也没用 ✗）⇒ h=36 时 36-12=24 > 18 ⇒ 图标真的是 18 ✓
-                        //     ⚠ **变宽就必须同时修框架的"整块居中"**（2026-10-09 ✓ 已修 sdl_button）：
-                        //       框架原先只把**文字**在"图标右边的剩余区"里居中 ⇒ 96 宽时左 6 / 右 30 ✗，
-                        //       越宽越偏左（所以"变长"直接卡在这，不是单纯把 w 写大就完事 ✗）
-                        //       框架改成 [图标 + 间距 + 文字] 整块居中后，本处只要写 w 即可 ✓
-                        var side = SDL3.createVBox({pad_x: 0, pad_y: 16, spacing: 8})
-                                                navSearch = SDL3.createButton({w: 92, h: 36, text: "搜索", font_size: 14, padding: 0,
-                                      background: true, bg_color: #F2D33CFF, text_color: #1F1F1FFF,
-                                image_path: iconNavSearch, image_size: 20, image_gap: 8,
-                                image_tint: #1F1F1FFF})
-                                navSearch.set_tip("搜索页：关键词 -> 勾选 -> 下载")
-                             navSearch.on_click(func() { tab.set_active(0) })
-                           side.add(navSearch, {grow: 0, shrink: 0, basis: 36, align: 0})
-                                         navBang = SDL3.createButton({w: 92, h: 36, text: "榜单", font_size: 14, padding: 0,
-                                background: true, bg_color: #FFFFFFFF, text_color: #5A5A5AFF,
-                           image_path: iconNavBang, image_size: 20, image_gap: 8,
-                            image_tint: #5A5A5AFF})
-                              navBang.set_tip("榜单页：各站排行榜")
-                                    navBang.on_click(func() { tab.set_active(1) })
-                                side.add(navBang, {grow: 0, shrink: 0, basis: 36, align: 0})
-                                  // 弹性空隙放最后 ⇒ 两个菜单项被顶到**上面**（下面留白给以后加"下载队列 / 设置"入口 ✓）
-                              side.add(SDL3.createLabel({text: ""}), {grow: 1, shrink: 0, align: 1})
+        // ★ 2026-12-18：搜索页直接铺满内容区（原侧栏导航 + TabControl 随榜单页退役一并去掉 ✓）
+        //   —— 窗口缩放时页内跟着重排 ✓（VBox 布局驱动，不用一行绝对坐标）
+        root.add(page0, {grow: 1, shrink: 1, align: 3})
 
-                        tab = SDL3.createTabControl({x: 0, y: 0, w: 992, h: 520,
-                            tabs: ["搜索", "榜单"], active: 0, show_header: false, border: false,
-                            bg_color: #F5F6F8FF})
-                        tab.setPageLayout(0, page0)              // 页 0 = 搜索页（布局驱动 ✓）
-                        // ★ 页 1 = 榜单页：**整页在 bang_page.leno** ✓ 这里只"建 + 装 + 接线"（2026-10-11 ✓）
-                        //   五个回调逐一对应它文件头列的那五件事（置脏 / 右击 / 选中 / 双击 / 自检收尾 ✓）
-                        bang = bangpg.create_bang_page(rowIcon, cfg.bangSrc, cfg.bangId, cfg.bangOnly,
-                                                       gBangSizeCheck, gBangOnlyCheck)
-                        if bang is BangPage => bpg {
-                            // 这三个是线程入口：由本文件统一持有（组织方式）⇒ 当值交给它 ✓
-                            //   （模块函数本身也能作入口，见本文件顶部 ★）
-                            bpg.set_workers(bang_menu_worker, bang_worker, bang_fill_worker)
-                            bpg.set_on_dirty(func() { mark_dirty() })
-                            // 右击：宿主得先**认领"这次菜单落在哪张表"**，它的 ctx_* 访问器才落到榜单页 ✓
-                            bpg.set_on_ctx_menu(func(int row) { menuCtx = 1; buildMenu(row) })
-                            bpg.set_on_ctx_select(func(int row, string id) { menuCtx = 1; onMenu(row, id) })
-                            bpg.set_on_dbl_play(func(int row) { playFrom(1, row) })
-                            bpg.set_on_selfcheck_done(func() {
-                                // ⚠ 开着 DSHOT 时**别抢着退**：把截图帧推到"补完之后"（此刻表格才是最终样子 ✓）
-                                //   （这段决策原先写在榜单页的 finishBangFill 里 ✗ ⇒ 只有宿主知道帧号 ⇒ 收上来 ✓）
-                                if dlShot == "" { SDL3.requestExit() } else { dlShotAt = dlFrames + 2 }
-                            })
-                            tab.setPageLayout(1, bpg.make_page())    // 页 1 = 榜单页 ✓
-                        }
-                  tab.on_change(func(int idx) { onTabChanged(idx) })
-
-                        // 侧栏 + 页签内容并排（TabControl 吃剩余宽度 ⇒ 窗口缩放时页内跟着重排 ✓）
-                        var body = SDL3.createHBox({pad_x: 0, pad_y: 0, spacing: 0})
-                        body.add(side, {grow: 0, shrink: 0, basis: 104, align: 3})
-                        body.add(tab, {grow: 1, shrink: 1, align: 3})
-                root.add(body, {grow: 1, shrink: 1, align: 3})
-
-          // ---- 播放条（★ 2026-10-09：移到 TabControl **外面** ⇒ 切页不打断播放 ✓）----
+          // ---- 播放条（★ 2026-10-09：放在页面**外面** ⇒ 窗口缩放/重排不打断播放 ✓）----
                 //   它自带两行：① 歌名 + 进度 + 时间  ② 上一首/播放/下一首/循环 + 音量 + 重扫 + 序号
                 //   目录 = 输出目录（downloads/ ⇒ 播的是已下好的本地文件 ✓）
            pbar = pb.create_player_bar(outdir, imgDir, stateLbl)
@@ -1167,42 +974,8 @@ struct MusicDlApp {
                 fl0.set_dl_worker(dl_worker_shard)
                 flow = fl0
 
-                // ★ 启动时**主动同步一次**侧栏选中态：
-    //   · `tab.on_change` 只在**切页**时回调 ⇒ 不这么调一次，开局两个按钮会停在
-        //   Button 的**默认底色（primary 蓝）** ✗（`background` 构造参数会被默认 type 覆盖 ⇒ 实测）
-  onTabChanged(0)
         win.setRootAt(root, 0, titleH)
     }
-
-    // ---- 切页：第一次进榜单页才拉菜单（懒加载 ⇒ 不拖慢启动 ✓）----
-    func onTabChanged(int idx) {
-            curPage = idx
-            // 选中态：黄底 + 深字（图标**跟着文字色**一起切 ✓ —— `set_image_tint` 是运行时接口 ✓）
-            //   两个入口都走这一个回调（点侧栏按钮 / 程序 set_active）⇒ 状态不会漂移 ✓
-            //   ⚠ 图标色必须在这里同步：`image_tint` 只在构造时给 = 切页后图标还留着上一个态的颜色 ✗
-            if idx == 0 {
-                    navSearch.set_bg_color(#F2D33CFF)
-                      navSearch.set_text_color(#1F1F1FFF)
-                      navSearch.set_image_tint(#1F1F1FFF)
-                      navBang.set_bg_color(#FFFFFFFF)
-                  navBang.set_text_color(#5A5A5AFF)
-                  navBang.set_image_tint(#5A5A5AFF)
-                    } else {
-                  navSearch.set_bg_color(#FFFFFFFF)
-                        navSearch.set_text_color(#5A5A5AFF)
-               navBang.set_bg_color(#F2D33CFF)
-              navBang.set_text_color(#1F1F1FFF)
-              navBang.set_image_tint(#1F1F1FFF)
-              navSearch.set_image_tint(#5A5A5AFF)
-                    }
-       // ★ 2026-10-11：进榜单页 ⇒ 交给榜单页自己（首次进它会套上"上次看的站点"并拉菜单 ✓）
-       //   ⚠ 别在这儿替它做：`set_selected` 会触发 on_change，而两条线程共用一个槽位 ✗
-       //     （那段说明现在写在 bang_page.on_shown 里 ✓ 单一事实来源 ✓）
-       if idx == 1 {
-           if bang is BangPage => bp { bp.on_shown() }
-       }
-          SDL3.markFrameRedraw()
-      }
 
 
     // ==================== 事件与主入口 ====================
@@ -1331,22 +1104,7 @@ struct MusicDlApp {
         //     下拉的选项要等搜完才填 ⇒ 那之前它只是"记着" ✓ 见 search_page 的 fmtPref 注释 ✓）
 
         setupUI()
-        // ★ 自检钩子：DBANG=1 ⇒ 启动就切到「榜单」页（照数据看板 dashboard 的 DPAGE 约定 ✓）
-        //   配合 DSHOT 用：DBANG=1 DSHOT=x.png DSHOT_AT=150 ⇒ 能截到榜单加载完的样子 ✓
-        var dbang = _env("DBANG")
-        if dbang != null and _int(_str(dbang)) > 0 {
-            tab.set_active(1)
-            // DBANGSRC=<1..4>顺带选中某个站点（自检用：kuwo/qq 是**内置菜单**、瞬时 ✓；
-            //   netease/kugou 的菜单是**现拉接口** ⇒ 另一条代码路径，得单独验 ✓）
-            //   ★ 2026-10-11：改走榜单页的口子（`select_src` 与用户点下拉同一条路 ✓）
-            var dbs = _env("DBANGSRC")
-            if dbs != null {
-                int si = _int(_str(dbs))
-                if si > 0 and si <= 4 {
-                    if bang is BangPage => bpg { bpg.select_src(si - 1) }
-                }
-            }
-        }
+        // ★ 2026-12-18：原 DBANG / DBANGSRC 自检钩子随榜单页退役去掉（没有第二个页可切了 ✓）
         // ⚠ setupUI 之后才能碰控件：状态栏报一下并行度 ✓
         //   （"默认带歌词"已在建那个勾选框时套上 `cfg.lyric` ✓ 见 setupUI 里的 lyricBox ✓ 别在这儿再来一次 ✗）
         // ★★ 2026-10-11：**上次用的**也套回来（用户实测："音量这些居然没有保存，二次打开就归 0" ✓）
@@ -1596,7 +1354,7 @@ struct MusicDlApp {
                         if dlShot == "" { SDL3.requestExit() }
                     } else {
                         print("[dplay] 联网版：播搜索结果第 " + _str(pick) + " 行（没下载 ⇒ 真边下边播 ✓）\n")
-                        playFrom(0, pick)
+                        playFrom(pick)
                         gPlayStep = 3
                         gPlayTick = 0
                     }
@@ -1793,75 +1551,31 @@ struct MusicDlApp {
             }
         }
         // 右键菜单自检（见 gCtxStep 注释 ✓）：注入**真实右键** ⇒ 断言菜单建在正确的数据源上
+        //   ★ 2026-12-18：榜单退役 ⇒ 只剩搜索表两个目标（2 = 空白处 / 4 = 空白处菜单关得掉）✓
         if gCtxStep > 0 {
             int st = gCtxStep
             gCtxStep = gCtxStep + 1
             if st == 1 {
                 int wid = win.getID()
-                if gCtxTarget == 2 or gCtxTarget == 4 {
-                    // 目标 2 = **搜索表空白处**（row<0）：不必联网、不必先搜 ⇒ 专测"搜索页那条线还通着"
-                    // 目标 4 = 同上注入（它只要"菜单开着"这个前提 ✓ 用空白处 ⇒ 免联网 ✓）
-                    float bx = searchTableRef().get_x() + 200.0
-                    float by = searchTableRef().get_y() + 200.0
+                // 目标 2 / 4 = **搜索表空白处**（row<0）：不必联网、不必先搜 ⇒ 专测"搜索页那条线还通着"
+                Table? tb = searchTableRef()
+                if tb == null {
+                    print("[dctx] **不通过**：搜索表还没建好（setupUI 没跑？）-> 没法注入\n")
+                    gCtxStep = 0
+                    SDL3.requestExit()
+                } else {
+                    float bx = tb.get_x() + 200.0
+                    float by = tb.get_y() + 200.0
                     SDL3.testMoveAt(wid, bx, by)
                     bool ok = SDL3.testRightClickAt(wid, bx, by)
                     print("[dctx] 注入右键到搜索表空白处 ok=" + _str(ok)
-                          + (if gCtxTarget == 4 then "（目标 4：接着会切页）" else "") + "\n")
-                } else if gCtxTarget == 3 {
-                    // 目标 3 = **只测动作**（不点鼠标）：榜单第 0 行 ⇒ 「搜索这首歌（跳到搜索页）」
-                    //   ⚠ 要配 DBANG=1 跑：否则当前页已经是搜索页，set_active(0) 不会触发切页回调 ✗
-                    if bangRowCount() == 0 {
-                        gCtxStep = 1        // 等榜单行（联网）✓
-                    } else {
-                        menuCtx = 1
-                        onMenu(0, "searchthis")
-                        print("[dctx] 目标 3：已调用菜单动作 searchthis\n")
-                    }
-                } else if bangRowCount() == 0 {
-                    gCtxStep = 1            // 榜单行还没拉回来（联网）⇒ 下一拍再试 ✓
-                } else {
-                    // 目标 1 = 榜单表第 0 行：y = 表头 30 + 行高中点 13（row_h=26 ✓ 见 createTable）
-                    float bx = bangTableRef().get_x() + 120.0
-                    float by = bangTableRef().get_y() + 30.0 + 13.0
-                    SDL3.testMoveAt(wid, bx, by)
-                    bool ok = SDL3.testRightClickAt(wid, bx, by)
-                    print("[dctx] 注入右键到榜单表第 0 行 ok=" + _str(ok)
-                          + "  位置=" + _str(_int(bx)) + "," + _str(_int(by)) + "\n")
+                          + (if gCtxTarget == 4 then "（目标 4：接着验菜单关得掉）" else "") + "\n")
                 }
             } eif st == 3 {
-                // 期望：榜单表 ⇒ menuCtx=1 / row=0（那一行）；搜索表空白 ⇒ menuCtx=0 / row<0 ✓
-                bool pass = false
-                if gCtxTarget == 2 {
-                    pass = gCtxSeen == 0 and gCtxRowSeen < 0
-                    print("[dctx] " + (if pass then "通过" else "**不通过**")
-                          + "：目标=2 -> buildMenu(menuCtx=" + _str(gCtxSeen) + ", row=" + _str(gCtxRowSeen) + ")\n")
-                } else if gCtxTarget == 3 {
-                    // 期望：切到搜索页（curPage=0）+ 关键词填成"歌名 歌手" + 真的起了搜索 ✓
-                    pass = curPage == 0 and search_keyword_now().trim() != "" and search_busy()
-                    print("[dctx] " + (if pass then "通过" else "**不通过**")
-                          + "：目标=3 -> 切页后 curPage=" + _str(curPage)
-                          + "  关键词=\"" + search_keyword_now() + "\""
-                          + "  搜索中=" + _str(search_busy()) + "\n")
-                } else if gCtxTarget == 4 {
-                    // 目标 4 = **切页必须把残留的右击菜单收掉**（2026-10-09 框架修复的回归断言 ✓）
-                    //   实测过的 bug：菜单由窗口第二遍统一绘制、只认 isOpen() ⇒ 切页后**照旧显示**，
-                    //   而隐藏页收不到事件 ⇒ **点不动也关不掉** ✗（用户原话见 sdl_tab.closePopups ✓）
-                    //   修法：TabControl 切页时调 menu.closeContextMenus(hwnd) ✓
-                    //   ⚠ 断言就写在**同一拍**：`set_active` 是同步调用（closePopups 立刻跑完 ✓），
-                    //     而本回调是**事件驱动**的、不是每帧都来 ⇒ 靠"下一拍再断言"会等不到 ✗
-                    gCtxWasOpen = searchTableRef().get_context_menu().isOpen()
-                    tab.set_active(1)                                  // ← 真的切一次页 ✓
-                    bool nowOpen4 = searchTableRef().get_context_menu().isOpen()
-                    pass = gCtxWasOpen and not nowOpen4 and curPage == 1
-                    print("[dctx] " + (if pass then "通过" else "**不通过**")
-                          + "：目标=4 -> 切页前菜单开着=" + _str(gCtxWasOpen)
-                          + "  切页后开着=" + _str(nowOpen4) + "（期望 false）"
-                          + "  当前页=" + _str(curPage) + "（期望 1）\n")
-                } else {
-                    pass = gCtxSeen == 1 and gCtxRowSeen == 0
-                    print("[dctx] " + (if pass then "通过" else "**不通过**")
-                          + "：目标=1 -> buildMenu(menuCtx=" + _str(gCtxSeen) + ", row=" + _str(gCtxRowSeen) + ")\n")
-                }
+                // 期望：搜索表空白处 ⇒ row<0（菜单里没有那一首 ✓）
+                bool pass = gCtxRowSeen < 0
+                print("[dctx] " + (if pass then "通过" else "**不通过**")
+                      + "：目标=" + _str(gCtxTarget) + " -> buildMenu(row=" + _str(gCtxRowSeen) + ")\n")
                 // ⚠ 开着 DSHOT 时**别抢着退**：让截图钩子先截到"菜单正开着"的样子 ✓（与 DHOVER 同一套 ✓）
                 if dlShot == "" { SDL3.requestExit() }
             }
@@ -1875,30 +1589,33 @@ struct MusicDlApp {
             if dblSt == 1 {
                 // 先等"有行"（联网 ✓）：表空了就点不到行 ⇒ 停在 1 重试（与 gCtxStep 同一手法 ✓）
                 bool hasRow = searchRowCount() > 0
-                if gDblTarget == 2 { hasRow = bangRowCount() > 0 }
                 if not hasRow {
                     gDblStep = 1
                     gDblWait = gDblWait + 1
                     // ⚠ 不能无限等：接口被限流 / 关键词无匹配时表会一直空 ⇒ 约 36 秒后报"没等到行"收摊 ✓
                     if gDblWait > 300 {
-                        print("[ddbl] **不通过**：等了 " + _str(gDblWait) + " 拍还没有行（搜索/榜单没回来）-> 没法注入\n")
+                        print("[ddbl] **不通过**：等了 " + _str(gDblWait) + " 拍还没有行（搜索没回来）-> 没法注入\n")
                         gDblStep = 0
                         SDL3.requestExit()
                     }
                 } else {
-                    Table dt = searchTableRef()
-                    if gDblTarget == 2 { dt = bangTableRef() }
-                    int wid = win.getID()
-                    // 列宽：搜索表 [40,280,…] / 榜单表 [40,300,…] ⇒ x 偏 200 / 150 都稳落在「歌名」列 ✓
-                    // 行 y = 表头 30 + 行高 26 的中点 13（与 DCTX 目标 1 同一算法 ✓）
-                    float cx2 = dt.get_x() + 200.0
-                    float cy2 = dt.get_y() + 30.0 + 13.0
-                    SDL3.testMoveAt(wid, cx2, cy2)
-                    bool ok1 = SDL3.testClickAt(wid, cx2, cy2)
-                    bool ok2 = SDL3.testClickAt(wid, cx2, cy2)
-                    print("[ddbl] 注入双击到" + (if gDblTarget == 2 then "榜单表" else "搜索表")
-                          + "第 0 行 ok=" + _str(ok1 and ok2)
+                    Table? dt = searchTableRef()
+                    if dt == null {
+                        print("[ddbl] **不通过**：搜索表还没建好（setupUI 没跑？）-> 没法注入\n")
+                        gDblStep = 0
+                        SDL3.requestExit()
+                    } else {
+                        int wid = win.getID()
+                        // 列宽：搜索表 [40,280,…] ⇒ x 偏 200 稳落在「歌名」列 ✓
+                        // 行 y = 表头 30 + 行高 26 的中点 13 ✓
+                        float cx2 = dt.get_x() + 200.0
+                        float cy2 = dt.get_y() + 30.0 + 13.0
+                        SDL3.testMoveAt(wid, cx2, cy2)
+                        bool ok1 = SDL3.testClickAt(wid, cx2, cy2)
+                        bool ok2 = SDL3.testClickAt(wid, cx2, cy2)
+                        print("[ddbl] 注入双击到搜索表第 0 行 ok=" + _str(ok1 and ok2)
                           + "  位置=" + _str(_int(cx2)) + "," + _str(_int(cy2)) + "\n")
+                    }
                 }
             } eif dblSt == 4 {
                 // 期望：起了**播放队列**（表已喂进去 ✓），且**没**开下载窗口 ✓
@@ -1989,37 +1706,24 @@ string gAutoSearch = ""
 int gAutoSearchTick = 0
 
 // 右键菜单自检（注入**真实右键** ⇒ 断言菜单建在正确的数据源上 ✓）
-//   为什么值得有：2026-10-09 用户反馈"榜单没有右击菜单"就是这么漏的 —— 搜索表接了
-//   `on_context_will_open`/`on_context_select`，榜单表只接了双击 ✗；光看代码/编译都发现不了，
+//   为什么值得有：2026-10-09 用户反馈"有的表没有右击菜单"就是这么漏的 —— 光看代码/编译都发现不了，
 //   所以这里用**注入真实右键**走一遍框架的完整链路（命中行 → 回调 → buildMenu）⇒ 再漏就当场报错 ✓
-//   三种目标：
-//     `DBANG=1 DCTX=1` ⇒ 榜单表第 0 行（要先切到榜单页并等行加载 ✓）期望 menuCtx=1 / row=0
-//     `DCTX=2`         ⇒ 搜索表**空白处**（不必联网 ⇒ 专测"搜索页那条线还通着" ✓）期望 menuCtx=0 / row<0
-//     `DBANG=1 DCTX=3` ⇒ 直接调「搜索这首歌（跳到搜索页）」这个动作（不点鼠标，专测跳页+填词+起搜 ✓）
-//     `DCTX=4`         ⇒ **切页必须收掉残留的右击菜单**（2026-10-09 新增 ✓ 框架修复的回归断言）：
-//                        搜索表空白处注入右键 ⇒ 记下"菜单开着" ⇒ `tab.set_active(1)` ⇒ 断言已关 ✓
+//   ★ 2026-12-18：榜单表已随榜单页退役 ⇒ 只剩搜索表两个目标：
+//     `DCTX=2` ⇒ 搜索表**空白处**（不必联网 ⇒ 专测"搜索页那条线还通着" ✓）期望 row<0
+//     `DCTX=4` ⇒ 空白处注入右键 ⇒ 断言菜单**关得掉**（原"切页收残留菜单"的回归已随页签退役去掉 ✓）
 //   （同一套"注入真事件"的惯例见 gClickStep / DHOVER ✓；配合 DSHOT 可截到"菜单正开着"✓）
 int gCtxStep = 0
-int gCtxTarget = 1
+int gCtxTarget = 2
 int gPlCtxStep = 0            // 歌单右击菜单自检（DPLCTX=1；见 selfcheck_click_tick ✓）
 
-// 榜单"补格式/大小"自检（`DBANG=1 DBANGSIZE=1` ⇒ 等那批线程收尾，打印耗时/补到几首/首行有没有变 ✓）
-//   为什么要它：这条链路是"联网 × 线程 × 顺序敏感"的 —— 顺序被轮转切片打乱过一次（设计时发现 ✓），
-//   光看代码发现不了，而"榜单排名就是顺序"被打乱是**用户一眼就看出**的问题 ✗ ⇒ 必须钉住 ✓
-//   （补的是真体积：酷我不给体积，只能 HEAD 探 ⇒ 这条自检同时也是"探体积链路"的回归 ✓）
-bool gBangSizeCheck = false
+// ★ 2026-12-18：`gBangSizeCheck` / `gBangOnlyCheck`（DBANGSIZE / DBANGONLY 自检）随榜单页退役去掉 ✓
 
-// 「只看有大小」自检（`DBANG=1 DBANGSIZE=1 DBANGONLY=1`）：
-//   等那批"补格式/大小"收尾后**自动勾上**那个勾选框 ⇒ 断言"列表行数 == 有大小的行数"且"每行都有大小"
-//   （= 过滤确实在**补完之后**生效 ✓ —— 这就是用户要的时序：补之前套过滤只会得到空表 ✗）
-bool gBangOnlyCheck = false
-
-// 双击=播放整表 自检（`DDBL=1|2` ⇒ 等第 0 行出现后注入**真双击**，断言"播放队列已入队、没开下载窗口" ✓）
+// 双击=播放整表 自检（`DDBL=1` ⇒ 等第 0 行出现后注入**真双击**，断言"播放队列已入队、没开下载窗口" ✓）
 //   为什么要它：双击语义改过两次（"下载这一首" → "试听" → **播放整表 + 边下边播**，见 on_dbl_play）—— 这是**改语义**，
 //   而框架那边的 dbl 判定（400ms / 10px 阈值）在 `mouseDown` 里、还要过表头 / 列重排 / 复选框列
 //   那几道闸 ⇒ "双击还有没有反应、反应的是不是播放"光看代码看不出来 ✗
 //     `DSEARCH=<关键词> DDBL=1` ⇒ 搜索表第 0 行（等搜索结果回来 ✓）
-//     `DBANG=1 DDBL=2`         ⇒ 榜单表第 0 行（等榜单行回来 ✓）
+//   （★ 2026-12-18：原 `DDBL=2`（榜单表）随榜单页退役去掉 ✓）
 //   同惯例见 gCtxStep / gClickStep ✓；配 DSHOT 还能截到"播放中"的样子 ✓
 int gDblStep = 0
 int gDblTarget = 1
@@ -2091,7 +1795,7 @@ main() {
     var cx = _env("DCTX")
     if cx != null {
         int cxn = _int(_str(cx))
-        if cxn > 0 { gCtxStep = 1; gCtxTarget = cxn }   // 1 = 榜单表 / 2 = 搜索表空白处 ✓
+        if cxn > 0 { gCtxStep = 1; gCtxTarget = cxn }   // 2 = 搜索表空白处 / 4 = 菜单关得掉 ✓（★ 2026-12-18 榜单目标已退役）
     }
     var dsk = _env("DSEEK")
     if dsk != null { if _int(_str(dsk)) > 0 { gSeekStep = 1 } }   // 进度条点击闸门（见 gSeekStep 注释 ✓）
@@ -2099,14 +1803,11 @@ main() {
     if dpc2 != null { if _int(_str(dpc2)) > 0 { gPlCtxStep = 1 } }   // 歌单右击菜单（关掉再弹 ✓）
     var dlrc = _env("DLRC")
     if dlrc != null { if _int(_str(dlrc)) > 0 { gLrcTick = 2 } }  // 歌词浮层（见 gLrcTick 注释 ✓）
-    var bs = _env("DBANGSIZE")
-    if bs != null { gBangSizeCheck = true }
-    var bo = _env("DBANGONLY")
-    if bo != null { if _int(_str(bo)) > 0 { gBangOnlyCheck = true } }
+    // ★ 2026-12-18：DBANGSIZE / DBANGONLY 随榜单页退役去掉 ✓
     var db = _env("DDBL")
     if db != null {
         int dbn = _int(_str(db))
-        if dbn > 0 { gDblStep = 1; gDblTarget = dbn }   // 1 = 搜索表 / 2 = 榜单表 ✓
+        if dbn > 0 { gDblStep = 1; gDblTarget = dbn }   // 1 = 搜索表 ✓（原 2 = 榜单表已退役）
     }
     var ab = _env("DABOUT")
     if ab != null { gAboutTick = 3 }        // 第 3 拍开「关于」（见 gAboutTick 注释 ✓）
