@@ -47,6 +47,10 @@ leno.exe -p --onefile musicdl_gui.leno
 
 产物在 `dist/`：Windows 是一个 `.exe`，Linux 是单文件（另附桌面图标与入口）。
 
+## 支持作者
+
+如果 LenoMusic 帮到了你，欢迎在[爱发电](https://afdian.com/a/lenolang)上捐助，用于服务器开销与持续开发。
+
 ## 说明
 
 - 本工具只负责按你的要求取直链并保存到本地；不提供内容分发，仓库里也不含音频。
