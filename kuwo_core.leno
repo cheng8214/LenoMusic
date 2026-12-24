@@ -294,7 +294,61 @@ func extracturlfrommobi(string body): string {
 //   免得把调用方（搜索用的 Chrome UA）改掉。
 const OFFICIAL_UA = "okhttp/3.10.0"
 
-export func officialurl(string songid, string fmt): string {
+// ★ 2026-12-24（Aria 实测反哺「有些歌曲播放出现酷我登录状态已过期」）：
+//   老接口 `mobi.s?f=kuwo`（convert_url2 + 老 source `kwplayer_ar_5.1.0.0...`）对 **VIP/付费歌**
+//   不再给整首，只回一段 **6 秒、bitrate=1 的通用试听音频**（不同 VIP 歌拿到的 6 秒文件字节完全相同，
+//   放出来就是酷我那侧「登录状态已过期」的提示音）。
+//   改成 `nmobi.kuwo.cn/mobi.s?f=web&type=convert_url_with_sign` + 4 条 client source 依次试：
+//   前三条对 VIP 歌仍回 6 秒试听，`kwplayerhd_ar_4.3.0.8_tianbao_T1A_qirui.apk` 能给整首
+//   （实测《落花雨（李火旺进行曲）》duration=147 / flac 2000k；试听态 duration=6 / bitrate=1）。
+//   用 bitrate>1 判真整首；旧 DES 接口保留作最后兜底（部分老歌/免费歌仍可用）。
+const SIGNED_URL = "http://nmobi.kuwo.cn/mobi.s?f=web&type=convert_url_with_sign"
+export func is_trial_preview_size(int sz): bool {
+    return sz == 252992 or sz == 208879
+}
+func signed_sources(): Array[string] {
+    return ["kwplayerhd_ar_4.3.0.8_tianbao_T1A_qirui.apk",
+            "kwplayercar_ar_6.0.0.9_B_jiakong_vh.apk",
+            "kwplayercar_ar_6.0.1.0_apk_keluze.apk",
+            "kwplayer_ar_4.4.2.7_B_nuoweida_vh.apk"]
+}
+func signed_br(string fmt): string {
+    if fmt == "flac" or fmt == "2000kflac" { return "2000kflac" }
+    if fmt == "mp3128" or fmt == "128kmp3" { return "128kmp3" }
+    return "320kmp3"
+}
+func signedurl(string songid, string fmt): string {
+    string br = signed_br(fmt)
+    var sources = signed_sources()
+    HttpClient client = net.createClient()
+    defer client.close()
+    client.setUserAgent(UA)
+    client.setTimeout(15000)
+    string got = ""
+    for sources to ch {
+        string u = SIGNED_URL + "&br=" + br + "&rid=" + songid + "&source=" + ch + "&user=0"
+        Response resp = client.get(u)
+        if not resp.ok() { continue }
+        try {
+            var root = jsons.decode(resp.body) as Dict[string, any]
+            if root == null { continue }
+            if jsons.get_int(root, "code", 0) != 200 { continue }
+            var d = root["data"] as Dict[string, any]
+            if d == null { continue }
+            string link = jsons.get_str(d, "url", "")
+            if not link.starts_with("http") { continue }
+            if jsons.get_int(d, "bitrate", 0) <= 1 { continue }   // 试听态/提示音：不是整首
+            got = link
+            break
+        } catch e {
+            continue
+        }
+    }
+    return got
+}
+
+// 旧接口（DES 加密的 mobi.s?f=kuwo&q=…）：最后兜底
+func legacyurl(string songid, string fmt): string {
     string query = "user=0&corp=kuwo&source=kwplayer_ar_5.1.0.0_B_jiakong_vh.apk&p2p=1&type=convert_url2&sig=0&format=" + fmt + "&rid=" + songid
     HttpClient client = net.createClient()
     defer client.close()   // 2026-10-31：任何出口都关（中途抛异常也不漏 ffi 回调槽位）
@@ -304,6 +358,12 @@ export func officialurl(string songid, string fmt): string {
     string link = ""
     if resp.ok() { link = extracturlfrommobi(resp.body) }
     return link
+}
+
+export func officialurl(string songid, string fmt): string {
+    string link = signedurl(songid, fmt)
+    if link != "" { return link }
+    return legacyurl(songid, fmt)
 }
 
 // ② 第三方兜底：nxinxz → haitangw

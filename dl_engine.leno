@@ -883,6 +883,18 @@ export func find_local(Array[string] job, string outdir): string {
     return ""
 }
 
+// ★ 2026-12-24（Aria 实测反哺）：旧版酷我直链对 VIP 歌只下到 6 秒提示音
+//   （mp3 252992 / flac 208879 字节），这些坏缓存不能再当"本地已有"——
+//   否则改了取直链逻辑后，播放/下载仍命中旧提示音文件 ✗
+func trial_local_file(string full): bool {
+    if full == "" { return false }
+    try {
+        return kuwo.is_trial_preview_size(files.size(full))
+    } catch e {
+        return false
+    }
+}
+
 // 一次列目录，把**每一行**"本地是否已有这一首"解析出来（有 ⇒ 完整路径；没有 ⇒ ""）
 //   ★ 2026-10-09（移植自二创 LenoMusic-main ✓）：播放队列来源改成"当前界面那张表"之后，
 //     入队时要给每行标出"要不要边下边播" ⇒ 几十上百行逐行调 find_local 会退化成
@@ -910,7 +922,7 @@ export func resolve_locals(Array[Array[string]] rows, string outdir): Array[stri
                 string s = names[k]
                 if s.len() > base.len() + 1 and s.take(0, base.len()) == base {
                     string full = dirs.join(outdir, s)
-                    if files.exists(full) {
+                    if files.exists(full) and not trial_local_file(full) {
                         hit = full
                         k = names.len()        // 命中即收手 ✓
                     }
