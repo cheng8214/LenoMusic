@@ -290,7 +290,10 @@ export struct SearchPage {
         r.duration = eng.fmtduration(_int(s.duration))
         r.ext = s.ext
         r.size = s.sizetext
-        r.src = src_name(s.src)          // 行的来源标记本来就是音源 id（见 SongRow.src）
+        // ★ 2026-12-25：老行/酷我行 src 可能为空（缺第 8 段）⇒ 显示名按 kuwo 回落，
+        //   否则「来源」列对酷我结果显示空白（issue #10/#17 用户反馈“来源那列是空的”）
+        string sid = if s.src == "" then "kuwo" else s.src
+        r.src = src_name(sid)
         return r
     }
 

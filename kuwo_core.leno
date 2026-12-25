@@ -400,8 +400,82 @@ export func playable_format(string fmt): bool {
     if f == "mp3" or f == "flac" or f == "m4a" or f == "ogg" or f == "wav" or f == "ape" { return true }
     return false
 }
+
+// ==================== 直链真实内容校验（★ 2026-12-25，issue #17）====================
+// 用户反馈：flac 的歌全部打不开，只下到一个 15KB 的音频说「该资源暂时无法播放」，mp3 的歌都正常。
+//   酷我的 `convert_url_with_sign` 对部分受限/外区曲目虽然回 `code=200`，但：
+//     · 请求 flac 档时可能被**降成 mp3/aac/ogg**（不是真 flac），旧逻辑把第一个 playable 格式都收下
+//     · 甚至给一条**短提示音频**（~15KB，念“该资源暂时无法播放”）的 URL，元数据看着正常
+//   ⇒ 取链不能只信 JSON 里的 format/bitrate，必须**实测候选直链**：
+//     ① 请求 flac 档 ⇒ 返回 format 必须是 flac、直链后缀必须 .flac
+//     ② Range 0-63 取开头字节看魔数（flac=fLaC / mp3=ID3/帧同步 / ogg / m4a…）+ Content-Range 总长
+//        总长 < 128KB 或命中已知提示音大小（252992 / 208879）⇒ 判为提示音丢掉，换通道/回落 mp3 ✓
+const int MIN_AUDIO_BYTES = 131072
+
+// 开头字节是否像对应格式的音频（纯函数 ⇒ 离线可测）
+export func audioheadok(string raw, bool wantflac): bool {
+    if raw.byte_len() < 4 { return false }
+    if raw.byte_slice(0, 3) == "fLaC" { return true }
+    if wantflac { return false }
+    if raw.byte_slice(0, 2) == "ID3" { return true }
+    if raw.byte_slice(0, 3) == "OggS" { return true }
+    if raw.byte_slice(0, 3) == "RIFF" { return true }
+    if raw.byte_len() >= 8 and raw.byte_slice(4, 7) == "ftyp" { return true }
+    var b0 = raw.byte(0)
+    if b0 is int {
+        if b0 == 0xFF {
+            var b1 = raw.byte(1)
+            if b1 is int { if (b1 & 0xE0) == 0xE0 { return true } }
+        }
+    }
+    return false
+}
+
+// "bytes 0-63/55397039" → 55397039（拿不到 ⇒ -1；纯函数 ⇒ 离线可测）
+export func rangetotal(string cr): int {
+    int slash = strings.find(cr, "/")
+    if slash < 0 { return -1 }
+    string tail = cr.slice(slash + 1, cr.len() - 1).trim()
+    if tail == "" { return -1 }
+    int i = 0
+    while i < tail.byte_len() {
+        var b = tail.byte(i)
+        if b is int {
+            if b < 48 or b > 57 { return -1 }
+        }
+        i = i + 1
+    }
+    return _int(tail)
+}
+
+// 候选直链可用吗：小 Range 探一下头 + 总长（不拉整首；网络失败/提示音 ⇒ false）
+func link_ok(HttpClient client, string link, bool wantflac): bool {
+    if link == "" or extfromurl(link) == "" { return false }
+    if wantflac and extfromurl(link) != "flac" { return false }
+    try {
+        client.replaceHeaders(["Range: bytes=0-63"])
+        Response r = client.get(link)
+        if not r.ok() { return false }
+        string raw = r.rawBody()
+        int total = -1
+        if r.statusCode == 206 {
+            total = rangetotal(r.getHeader("content-range"))
+        } else {
+            total = raw.byte_len()      // 服务端忽略 Range ⇒ 拿到的就是整首，长度以实际为准
+        }
+        if total > 0 {
+            if total < MIN_AUDIO_BYTES { return false }
+            if is_trial_preview_size(total) { return false }
+        }
+        return audioheadok(raw, wantflac)
+    } catch e {
+        return false
+    }
+}
+
 func signedurl(string songid, string fmt): string {
     string br = signed_br(fmt)
+    bool wantflac = fmt == "flac" or fmt == "2000kflac"
     var sources = signed_sources()
     HttpClient client = net.createClient()
     defer client.close()
@@ -409,6 +483,8 @@ func signedurl(string songid, string fmt): string {
     client.setTimeout(15000)
     string got = ""
     for sources to ch {
+        // 上一轮 link_ok 可能把头表设成 Range ⇒ 每次调接口前重置（空表 replaceHeaders 不生效，给个无害 Accept）
+        client.replaceHeaders(["Accept: */*"])
         string u = SIGNED_URL + "&br=" + br + "&rid=" + songid + "&source=" + ch + "&user=0"
         Response resp = client.get(u)
         if not resp.ok() { continue }
@@ -420,10 +496,16 @@ func signedurl(string songid, string fmt): string {
             if d == null { continue }
             string link = jsons.get_str(d, "url", "")
             if not link.starts_with("http") { continue }
+            string rfmt = jsons.get_str(d, "format", "").to_lower()
+            // ★ 2026-12-25：要求 flac 档时只认 flac（mp3/aac/ogg/mflac/mgg 全是降档/加密/提示音 ⇒ 跳过，
+            //   让 officialurl 回落到 mp3 320k 档重新取链 ✓ 此前收下 128k mp3 甚至提示音 ✗）
+            if wantflac and rfmt != "flac" { continue }
             // ★ 2026-12-25：加密档（format=mflac 等）一律跳过 —— 拉下来也播不了（见 playable_format 注释）
-            if not playable_format(jsons.get_str(d, "format", "")) { continue }
+            if not playable_format(rfmt) { continue }
             if extfromurl(link) == "" { continue }                 // 后缀不认（.mflac/.mgg…）⇒ 同样跳过
             if jsons.get_int(d, "bitrate", 0) <= 1 { continue }   // 试听态/提示音：不是整首
+            // ★ 2026-12-25：实测直链内容（头 64 字节 + 总长）—— 15KB 提示音 / 空链一律拒绝 ✓
+            if not link_ok(client, link, wantflac) { continue }
             got = link
             break
         } catch e {
@@ -436,6 +518,7 @@ func signedurl(string songid, string fmt): string {
 // 旧接口（DES 加密的 mobi.s?f=kuwo&q=…）：最后兜底
 func legacyurl(string songid, string fmt): string {
     string query = "user=0&corp=kuwo&source=kwplayer_ar_5.1.0.0_B_jiakong_vh.apk&p2p=1&type=convert_url2&sig=0&format=" + fmt + "&rid=" + songid
+    bool wantflac = fmt == "flac" or fmt == "2000kflac"
     HttpClient client = net.createClient()
     defer client.close()   // 2026-10-31：任何出口都关（中途抛异常也不漏 ffi 回调槽位）
     client.setUserAgent(OFFICIAL_UA)
@@ -443,8 +526,10 @@ func legacyurl(string songid, string fmt): string {
     Response resp = client.get("http://mobi.kuwo.cn/mobi.s?f=kuwo&q=" + kuwo_des.encryptquery(query))
     string link = ""
     if resp.ok() { link = extracturlfrommobi(resp.body) }
-    // ★ 2026-12-25：旧接口同样可能回加密档（.mflac/.mgg…）⇒ 后缀不认就不要（同 signedurl 注释）
+    // ★ 2026-12-25：旧接口同样可能回加密档（.mflac/.mgg…）或提示音 ⇒ 后缀 + 实测内容都要过
     if link != "" and extfromurl(link) == "" { link = "" }
+    if link != "" and wantflac and extfromurl(link) != "flac" { link = "" }
+    if link != "" and not link_ok(client, link, wantflac) { link = "" }
     return link
 }
 
@@ -461,12 +546,16 @@ func thirdpartyurl(HttpClient client, string songid): string {
         "https://musicapi.haitangw.net/music/kw.php?id=" + songid + "&level=lossless&type=json"
     ]
     for apis to api {
+        // 上一轮探测可能把头表设成 Range ⇒ 调下一个接口前重置（空表不生效 ⇒ 给无害 Accept）
+        client.replaceHeaders(["Accept: */*"])
         Response resp = client.get(api)
         if not resp.ok() { continue }
         var payload = jsons.decode(resp.body) as Dict[string, any]
         if payload == null { continue }
         string link = jsons.get_str(jsons.get_obj(payload, "data"), "url", "")
-        if link.starts_with("http") { return link }
+        // ★ 2026-12-25：第三方兜底同样要过「后缀认得 + 实测不是提示音」——实测 nxinxz 对部分歌
+        //   回 `.aac`/几十 KB 的短音频，不收（落到 haitangw 或如实失败 ✓）
+        if link.starts_with("http") and extfromurl(link) != "" and link_ok(client, link, false) { return link }
     }
     return ""
 }

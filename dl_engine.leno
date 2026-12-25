@@ -267,7 +267,7 @@ func encode(SongInfo s): Array[string] {
     row.add(s.ext)
     row.add(s.sizeText)
     row.add(_str(s.sizeBytes))
-    row.add("")            // F_SRC：空 ⇒ 按酷我
+    row.add("kuwo")        // F_SRC：显式写 kuwo（此前留空 ⇒ 搜索表「来源」列对酷我行显示空白，见 issue #10/#17）
     row.add("")            // F_URL：搜索阶段不取直链（下载时现取）
     row.add(s.cover)       // F_COVER：搜索响应 web_albumpic_short（500px 档）
     return row
@@ -845,7 +845,14 @@ export func dl_entry_shard(Array[srow.SongRow] jobs, string outdir, any ch, any 
             if fsize(outpath) <= 0 and fsize(finalpath) > 0 { outpath = finalpath }
             sendmsg(ch, ["start", _str(i), "0", _str(job.bytes), outpath])
             int got = Sys.orDefault(func() { return dl_one(client, link, outpath, ch, i, cmd) }, -1)
-            if got > 0 {
+            // ★ 2026-12-25（issue #17）：只下载到几十 KB 的"提示音频"（如 15KB 说“该资源暂时无法播放”）
+            //   不能当成功落盘 —— 正常歌曲至少几百 KB，按 <32KB 判异常：删文件并报失败，
+            //   别让提示音以 `.flac/.mp3` 留在下载目录里 ☠（酷我取链侧已用实测校验拦住，这里再兜一层）
+            if got > 0 and got < 32768 {
+                rmquiet(outpath)
+                fail = fail + 1
+                sendmsg(ch, ["fail", _str(i), "0", "0", "资源暂时无法播放（只拿到提示音）"])
+            } else if got > 0 {
                 // ★ 下完 ⇒ 把 `@` 去掉（改名失败就**保留 `@` 名**并如实回传路径 ✓ 不硬来 ✗）
                 string realpath = outpath
                 if outpath != finalpath {

@@ -7,6 +7,7 @@
 //     · QQ：专辑 albummid 是 base64 风格串 ⇒ 拼 T002R500x500M000…jpg
 //     · 酷狗 / 音乐库：见 test_kugou_search / test_yinyueku
 // 跑：build\leno.exe test\test_cover_urls.leno
+import strings
 import "../kuwo_core.leno" as kuwo
 import "../netease_core.leno" as netease
 import "../qq_core.leno" as qq
@@ -41,6 +42,23 @@ main() {
         qq.coverfromalbum("003RMaRI1iFoYd")
         == "https://y.gtimg.cn/music/photo_new/T002R500x500M000003RMaRI1iFoYd.jpg")
     check("QQ 空 albummid -> 空", qq.coverfromalbum("  ") == "")
+
+    // ★ 2026-12-25（issue #17）：酷我直链内容校验的纯函数
+    //   请求 flac 却拿到 15KB「该资源暂时无法播放」提示音 / 降档 mp3 时必须能识别并拒绝
+    print("=== 酷我直链内容校验 ===")
+    string flachead = strings.from_bytes([0x66, 0x4C, 0x61, 0x43, 0x00, 0x00, 0x00, 0x22])   // fLaC
+    string mp3id3 = strings.from_bytes([0x49, 0x44, 0x33, 0x03, 0x00, 0x00, 0x00, 0x00])      // ID3
+    string mp3sync = strings.from_bytes([0xFF, 0xFB, 0x90, 0x64, 0x00, 0x00, 0x00, 0x00])     // 帧同步
+    string ogghead = strings.from_bytes([0x4F, 0x67, 0x67, 0x53, 0x00, 0x02, 0x00, 0x00])     // OggS
+    check("fLaC 头通过 flac 校验", kuwo.audioheadok(flachead, true))
+    check("ID3 头不算 flac（降档 mp3 被拒）", not kuwo.audioheadok(mp3id3, true))
+    check("ID3 头通过普通音频校验", kuwo.audioheadok(mp3id3, false))
+    check("MP3 帧同步头通过", kuwo.audioheadok(mp3sync, false))
+    check("OggS 头通过", kuwo.audioheadok(ogghead, false))
+    check("HTML 错误页不算音频", not kuwo.audioheadok("<html>404</html>", false))
+    check("Content-Range 总长解析", kuwo.rangetotal("bytes 0-63/55397039") == 55397039)
+    check("Content-Range 未知总长 -> -1", kuwo.rangetotal("bytes 0-63/*") == -1)
+    check("总长非法 -> -1", kuwo.rangetotal("bytes 0-63/abc") == -1)
 
     print("")
     if fails > 0 { print($"共 {fails} 项失败"); _exit(1) }
