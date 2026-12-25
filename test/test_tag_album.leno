@@ -1,0 +1,60 @@
+// test_tag_album.leno — 内嵌写标签不能丢专辑（issue #18，离线 ✓）
+//
+// 背景：勾选「把封面与歌词内嵌进音频文件」后，writeTag 会整块重写标签；
+//   旧实现只写 TITLE/ARTIST/封面/歌词 ⇒ 原文件里的专辑被清掉。
+//   现在 writeTag 第 6 参接收专辑；不传时沿用旧标签里的专辑（向后兼容）。
+// 跑：..\Leno\build\leno.exe test\test_tag_album.leno
+import "Music" as audio
+import dirs
+import files
+import strings
+
+var fails = 0
+func check(string name, bool ok) {
+    if ok { print($"[通过] {name}") }
+    else { fails = fails + 1; print($"[失败] {name}") }
+}
+
+func zero_bytes(int n): string {
+    string z = ""
+    for 0 : n - 1 to i { z = z + strings.from_bytes([0]) }
+    return z
+}
+
+main() {
+    string work = dirs.join(_tmpdir(), "lenomusic_tag_album")
+    try { dirs.delete(work) } catch e { work = work }
+    dirs.mkdir_p(work)
+
+    // ---- MP3（空容器也能走 ID3 写路径）----
+    string mp3 = dirs.join(work, "a.mp3")
+    files.write(mp3, "")
+    check("mp3 带专辑写入", audio.writeTag(mp3, "标题", "歌手", "", "", "专辑甲") == "")
+    var m1 = audio.readTag(mp3)
+    check("mp3 专辑读回一致", m1.album == "专辑甲")
+
+    // 旧调用方（5 参，不传专辑）重写：原专辑必须保留
+    check("mp3 不传专辑重写", audio.writeTag(mp3, "新标题", "歌手", "", "") == "")
+    var m2 = audio.readTag(mp3)
+    check("mp3 重写后标题更新", m2.title == "新标题")
+    check("mp3 重写保留原专辑", m2.album == "专辑甲")
+
+    // 显式传新专辑：覆盖
+    check("mp3 显式改专辑", audio.writeTag(mp3, "新标题", "歌手", "", "", "专辑乙") == "")
+    check("mp3 新专辑生效", audio.readTag(mp3).album == "专辑乙")
+
+    // ---- FLAC（最小合法容器：fLaC + 最后一块 STREAMINFO）----
+    string flac = dirs.join(work, "a.flac")
+    files.write(flac, "fLaC" + strings.from_bytes([128, 0, 0, 34]) + zero_bytes(34))
+    check("flac 带专辑写入", audio.writeTag(flac, "F标题", "F歌手", "", "", "F专辑") == "")
+    var f1 = audio.readTag(flac)
+    check("flac 专辑读回一致", f1.album == "F专辑")
+    check("flac 不传专辑重写", audio.writeTag(flac, "F新标题", "F歌手", "", "") == "")
+    var f2 = audio.readTag(flac)
+    check("flac 重写保留原专辑", f2.album == "F专辑" and f2.title == "F新标题")
+
+    try { dirs.delete(work) } catch e { work = work }
+    print("")
+    if fails > 0 { print($"共 {fails} 项失败"); _exit(1) }
+    print("全部通过（写标签不再丢专辑 ✓）")
+}

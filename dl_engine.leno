@@ -917,7 +917,8 @@ export func dl_entry_shard(Array[srow.SongRow] jobs, string outdir, any ch, any 
                     if emb != "" or lyr != "" {
                         string wmsg = ""
                         try {
-                            wmsg = audio.writeTag(audio_path, job.name, job.artist, emb, lyr)
+                            // ★ 2026-12-25（issue #18）：把专辑也传进去（原来漏了 ⇒ 重写标签丢专辑）
+                            wmsg = audio.writeTag(audio_path, job.name, job.artist, emb, lyr, job.album)
                         } catch e {
                             wmsg = "内嵌异常"
                         }
