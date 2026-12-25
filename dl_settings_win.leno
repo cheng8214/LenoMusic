@@ -133,7 +133,8 @@ func build_body(Window parent, string defaultCache, OverlayDialog ov, func(DlSet
     rowFont.add(fontBox, {grow: 0, shrink: 0, basis: 170, align: 3})
     root.add(rowFont, {grow: 0, shrink: 0, align: 3})
     // 当前系统缩放（方便用户知道"标准 100%"已经跟着系统放大了 ✓）
-    int sysPct = _int(SDL3.getSystemFontScale() * 100.0 + 0.5)
+    // ★ 2026-12-25（高分屏适配）：显示缩放走框架密度层（getUIScale），Windows「文本大小」走 getSystemFontScale
+    int sysPct = _int(SDL3.getUIScale() * SDL3.getSystemFontScale() * 100.0 + 0.5)
     root.add(SDL3.dialogLabel("系统缩放：" + _str(sysPct) + "%（自动跟随；上面选的是相对系统的倍数）", 11),
              {grow: 0, shrink: 0, align: 0})
 
