@@ -1,0 +1,30 @@
+// test_playable_format.leno — 酷我取链的格式白名单（纯逻辑、离线 ✓）
+//
+// 背景：2026-12-25 用户实测《就让冷风吹尽相思愁 (钢琴纯享版) - 花知舞》下成 24MB「完成」却无法播放 ——
+//   该曲没有无损档，但签名接口对 br=2000kflac 仍回 code=200 + format=mflac（加密容器，
+//   bitrate=20501 > 1 所以旧的试听判断放行），下载下来是随机字节且落盘名退回列表档位 .mp3 ✗
+//   ⇒ 取链按 format 白名单：明文格式放行，mflac / mgg 等加密档拒掉，自然回落 mp3 / 第三方兜底。
+// 跑：build\leno.exe test\test_playable_format.leno
+import "../kuwo_core.leno" as kuwo
+
+var fails = 0
+func check(string name, bool ok) {
+    if ok { print($"[通过] {name}") }
+    else { fails = fails + 1; print($"[失败] {name}") }
+}
+
+main() {
+    print("=== 酷我取链格式白名单 ===")
+    check("mp3 放行", kuwo.playable_format("mp3"))
+    check("flac 放行", kuwo.playable_format("flac"))
+    check("m4a 放行", kuwo.playable_format("m4a"))
+    check("大写 MP3 也放行", kuwo.playable_format("MP3"))
+    check("mflac 拒掉", not kuwo.playable_format("mflac"))
+    check("mgg 拒掉", not kuwo.playable_format("mgg"))
+    check("空格式拒掉", not kuwo.playable_format(""))
+    check("未知格式拒掉", not kuwo.playable_format("mp4"))
+
+    print("")
+    if fails > 0 { print($"共 {fails} 项失败"); _exit(1) }
+    print("全部通过（加密档被挡住，明文格式照常放行 ✓）")
+}

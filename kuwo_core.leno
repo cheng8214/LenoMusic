@@ -317,6 +317,18 @@ func signed_br(string fmt): string {
     if fmt == "mp3128" or fmt == "128kmp3" { return "128kmp3" }
     return "320kmp3"
 }
+
+// 只有这些**明文**格式能直接落盘播放（mflac / mgg 等是加密容器，播放器解不开）
+// ★ 2026-12-25（用户实测《就让冷风吹尽相思愁 (钢琴纯享版)》「完成 23 MB」却无法播放）：
+//   该曲本身没有无损档，但 `br=2000kflac` 仍回 code=200 + `format=mflac` + `bitrate=20501`
+//   （bitrate > 1 ⇒ 旧的"整首/试听"判断放行）⇒ 下载到的是 24MB 加密块（与列表 3.42MB 对不上），
+//   且 `extfromurl` 不认 `.mflac` ⇒ 落盘名退回列表档位 `.mp3`，看起来"下载成功"实际是垃圾 ✗✗
+//   ⇒ 取链时按 format 白名单挡掉加密档，让它自然回落 mp3 / 第三方兜底 ✓
+export func playable_format(string fmt): bool {
+    string f = fmt.to_lower()
+    if f == "mp3" or f == "flac" or f == "m4a" or f == "ogg" or f == "wav" or f == "ape" { return true }
+    return false
+}
 func signedurl(string songid, string fmt): string {
     string br = signed_br(fmt)
     var sources = signed_sources()
@@ -337,6 +349,9 @@ func signedurl(string songid, string fmt): string {
             if d == null { continue }
             string link = jsons.get_str(d, "url", "")
             if not link.starts_with("http") { continue }
+            // ★ 2026-12-25：加密档（format=mflac 等）一律跳过 —— 拉下来也播不了（见 playable_format 注释）
+            if not playable_format(jsons.get_str(d, "format", "")) { continue }
+            if extfromurl(link) == "" { continue }                 // 后缀不认（.mflac/.mgg…）⇒ 同样跳过
             if jsons.get_int(d, "bitrate", 0) <= 1 { continue }   // 试听态/提示音：不是整首
             got = link
             break
@@ -357,6 +372,8 @@ func legacyurl(string songid, string fmt): string {
     Response resp = client.get("http://mobi.kuwo.cn/mobi.s?f=kuwo&q=" + kuwo_des.encryptquery(query))
     string link = ""
     if resp.ok() { link = extracturlfrommobi(resp.body) }
+    // ★ 2026-12-25：旧接口同样可能回加密档（.mflac/.mgg…）⇒ 后缀不认就不要（同 signedurl 注释）
+    if link != "" and extfromurl(link) == "" { link = "" }
     return link
 }
 
