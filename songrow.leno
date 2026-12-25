@@ -32,6 +32,10 @@ export const int F_BYTES = 7
 export const int F_SRC = 8
 // 直链：搜索时第三方已经取回来的直链，空串 ⇒ 调用方现取（见 dl_engine.songurl ✓）
 export const int F_URL = 9
+// ★ 2026-12-25：封面图 URL（**末尾追加**，老行缺这一段 ⇒ 空串；见 dl_engine 封面下载）
+//   · 酷我 / 网易 / QQ / 酷狗 搜索时一并带回（~500px 档，直接能下）
+//   · 音乐库搜索只给 pic_id（在 id 第 5 段里）⇒ 下载时现取 URL（见 yinyueku_core.coverurl ✓）
+export const int F_COVER = 10
 
 // ==================== 结构化形态（★ 2026-11-09，P1 记录类型）====================
 // 上面的**行是 wire 形态**，保持不变：搜索侧、音源模块、跨线程握手仍产出 `Array[string]`
@@ -59,6 +63,7 @@ export struct SongRow {
     // 音源标记："" ⇒ 调 `dl_engine.srcid` 时回落 kuwo（与行的向后兼容口径一致 ✓）
     string src = ""
     string url = ""
+    string cover = ""          // ★ 2026-12-25：封面 URL（空 = 没有 / 下载时现取）
 }
 
 // 行 → struct（越界字段给默认值，与 accessor 口径完全一致 ⇒ 老行照样能转）
@@ -75,13 +80,14 @@ export func from_row(Array[string] row): SongRow {
         sizetext = rowsizetext(row),
         bytes = rowbytes(row),
         src = rowsrc(row),
-        url = rowurl(row))
+        url = rowurl(row),
+        cover = rowcover(row))
 }
 
 // struct → 行（回给仍吃行的界面 / 歌词模块用）
 export func to_row(SongRow r): Array[string] {
     return [r.id, r.name, r.artist, r.album, r.duration, r.ext,
-            r.sizetext, _str(r.bytes), r.src, r.url]
+            r.sizetext, _str(r.bytes), r.src, r.url, r.cover]
 }
 
 // 行里"有没有这一段"（判断老行 / 新行 ⇒ 决定要不要补默认值 ✓）
@@ -102,6 +108,7 @@ export func rowsizetext(Array[string] row): string { return parsing.at(row, F_SI
 export func rowbytes(Array[string] row): int { return parsing.at_int(row, F_BYTES, 0) }
 export func rowsrc(Array[string] row): string { return parsing.at(row, F_SRC, "") }
 export func rowurl(Array[string] row): string { return parsing.at(row, F_URL, "") }
+export func rowcover(Array[string] row): string { return parsing.at(row, F_COVER, "") }
 
 // 字节数的**字符串**形态（行里存的就是字符串 ⇒ 进度消息要原样带走，别转 int 又转回 ✓）
 export func rowbytes_text(Array[string] row): string { return parsing.at(row, F_BYTES, "0") }
@@ -164,6 +171,7 @@ export func setsizetext(Array[string] row, string v) { put(row, F_SIZETEXT, v) }
 export func setbytes(Array[string] row, int n)       { put(row, F_BYTES, _str(n)) }
 export func setsrc(Array[string] row, string v)      { put(row, F_SRC, v) }
 export func seturl(Array[string] row, string v)      { put(row, F_URL, v) }
+export func setcover(Array[string] row, string v)    { put(row, F_COVER, v) }
 
 // ==================== 字节数 → 显示串（列表「大小」列 / 进度分母都用它 ✓）====================
 //   口径与 kuwo_core / netease_core / kugou_core 里那三份 `fmtsize` **完全一致**（"10.32 MB"：

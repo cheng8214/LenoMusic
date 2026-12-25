@@ -835,7 +835,7 @@ export struct SearchPage {
         // 线程还活着 ⇒ 继续等（worker 结束 + 通道排空后再推进，避免丢最后几条消息）
         if search_running() {
             // ★ 2026-10-20：阶段 B 报"已等 Ns" —— 第三方接口慢时用户能看出**还在动**，
-            //   而不是"卡死了"（每片另有 25s 预算，见 dl_engine.probe_rows_budget ✓）
+            //   而不是"卡死了"（每片有预算：普通 15s / 含音乐库 60s，见 dl_engine.probe_rows_budget ✓）
             if searchPhase == 1 {
                 int el = (_int(times.ms()) - phaseBT0) / 1000
                 stateLbl.set_text("已搜到 " + _str(searchRowsA.len()) + " 首，正在逐首取无损直链（"

@@ -32,6 +32,7 @@ import "./qq_core.leno" as qq
 import "./qq_lyric.leno" as qqlyric
 import "./yinyueku_core.leno" as yyk
 import "./yinyueku_lyric.leno" as yyklyric
+import "Music" as audio            // ★ 2026-12-25：封面内嵌（writeTag：MP3 ID3v2 / FLAC PICTURE）
 
 use net.(Response, HttpClient)
 use kuwo.SongInfo
@@ -61,6 +62,9 @@ use kuwo.SongInfo
 // 任务标志（flags，纯字符串数组行协议 ⇒ 天然可跨线程）：
 //   "lyric"     = 下音频的同时把同名 .lrc 也下下来
 //   "lyriconly" = **只下歌词**（跳过音频），供"我已经有音频了"的用法
+//   ★ 2026-12-25 新增（封面/标签；由 dl_flow 按设置里的开关拼进 flags）：
+//   "cover"     = 下完把封面存成同名 `.jpg`（所有音源，见 fetch_cover ✓）
+//   "embed"     = 把封面 + 歌词内嵌进音频文件（MP3/FLAC，见 Music.writeTag ✓）
 // 分片大小：1 MB。太小 ⇒ 请求过多；太大 ⇒ 进度条一跳一大格
 const int CHUNK = 1048576
 // 单个分片请求的最大重试次数（网络抖动/服务端偶发 5xx）
@@ -251,6 +255,8 @@ export func directurl(HttpClient client, string src, string songid): string {
 }
 
 // SongInfo → 歌曲行（本模块内部使用：struct 不出模块 ✓）
+//   ★ 2026-12-25：补齐第 8~10 段（音源空 = 回落酷我；直链搜索阶段不取；第 11 段封面）
+//     —— 原先只吐 8 段，封面若直接 add 会错落到 F_SRC 下标 ✗
 func encode(SongInfo s): Array[string] {
     Array[string] row = []
     row.add(s.id)
@@ -261,6 +267,9 @@ func encode(SongInfo s): Array[string] {
     row.add(s.ext)
     row.add(s.sizeText)
     row.add(_str(s.sizeBytes))
+    row.add("")            // F_SRC：空 ⇒ 按酷我
+    row.add("")            // F_URL：搜索阶段不取直链（下载时现取）
+    row.add(s.cover)       // F_COVER：搜索响应 web_albumpic_short（500px 档）
     return row
 }
 
@@ -408,7 +417,10 @@ export func search_source(string src, string keyword, int limit, any ch): Array[
     } else if src == "yinyueku" {
         // 音乐库：聚合站 api.php（免登录免签名）⇒ 搜索响应**不给体积/档位**，
         //   格式与大小靠阶段 B 逐首取直链 + HEAD 探出来（见 yinyueku_core 头部 ① ✓）
+        // ★ 2026-12-25：该站接口实测单次 POST 要 ~12–16s（服务器自身慢，非本机网络）
+        //   ⇒ 统一 20s 超时经常把搜索截断成 0 条（实测 20.0s 整超时）⇒ 音乐库单独放宽到 35s ✓
         preparefor(client, "yinyueku")
+        client.setTimeout(35000)
         Array[Array[string]] yrows = []
         try {
             yrows = yyk.searchrows(client, keyword, limit)
@@ -467,7 +479,14 @@ export func probe_rows_budget(Array[Array[string]] rows, int budget): Array[Arra
         } else if src == "kugou" {
             kugou.proberow(client, row)
         } else if src == "yinyueku" {
+            // ★ 2026-12-25（用户反馈：音乐库「没有直链」被隐藏，必须勾「显示未找到直链」才看得到）：
+            //   音乐库站点慢 —— 实测 api.php 单次 POST（搜索/取直链）要 ~12–16s（服务器自身延迟，
+            //   curl 分段计时：DNS 0.02s、建连 1.1s、等首字节 ~14.7s）。
+            //   原来统一 6s 超时 ⇒ getdirecturl 必超时 ⇒ 每行都补不到体积/直链 ⇒ 被 keep_downloadable
+            //   整批滤掉、看起来"音乐库没有直链" ✗✗ ⇒ 按来源给超时：音乐库 25s（取链 + HEAD），其余仍 6s
+            client.setTimeout(25000)
             yyk.proberow(client, row)
+            client.setTimeout(6000)
         }
         i = i + 1
     }
@@ -646,6 +665,89 @@ func job_src(srow.SongRow r): string {
     return r.src
 }
 
+// ==================== 封面下载 / 内嵌（★ 2026-12-25 新增，参考 Aria）====================
+// 为什么放在引擎：封面是**下载产物**的一部分（和同名 .lrc 一样跟着音频落盘），
+//   不该让 GUI / 各音源模块各写一份；worker 线程里做（联网 + 写文件），失败不影响音频结果 ✓
+const int MIN_COVER_BYTES = 400        // 小于这个 / 不是图（404 HTML 页）不算封面
+const int MAX_EMBED_ART = 1500000      // 内嵌封面体积上限（超了就不嵌图；FLAC 元数据超 4MB 播放器打不开，见 music_tag.MAX_META）
+
+// 封面文件是否可用：体积够 + 文件头是 JPEG / PNG（按内容认，不信扩展名：源站 PNG 也可能叫 .jpg）
+func cover_ok(string f): bool {
+    if f == "" or not files.exists(f) { return false }
+    try {
+        var fh = files.open(f, "rb")
+        int n = fh.len()
+        string head = fh.read(4)
+        fh.close()
+        if n < MIN_COVER_BYTES or head.byte_len() < 3 { return false }
+        string jpg = strings.from_bytes([0xFF, 0xD8, 0xFF])
+        string png = strings.from_bytes([0x89, 0x50, 0x4E])
+        return head.byte_slice(0, 2) == jpg or head.byte_slice(0, 3) == png
+    } catch e {
+        return false
+    }
+}
+
+// ★ 2026-12-25：清掉 dl_one 留下的 `Range: bytes=…` 头（取封面/取封面 URL 前必须做）
+//   坑：WebNet.replaceHeaders([]) **不会**碰 curl 句柄 —— 它先把内部的 `_headers` 清空，
+//     空表时 `_applyHeaders` 直接 return（见 web_net）⇒ curl 那边旧 slist（Range）还在 ✗✗
+//     （实测酷我/酷狗：preparefor 后 headers() 已是空表，但 GET 封面照样回 416）
+//   ⇒ 不能靠 headers() 判断有没有残留：**只要最终表是空就补一个无害头**，让 replaceHeaders 真下发新表 ✓
+func clear_range(HttpClient client) {
+    Array[string] keep = []
+    Array[string] cur = client.headers()
+    for cur to h {
+        string s = _str(h)
+        if not s.to_lower().starts_with("range:") { keep.add(s) }
+    }
+    if keep.len() == 0 { keep.add("Accept: */*") }
+    client.replaceHeaders(keep)
+}
+
+// 按音源解析封面 URL：行里带了就直接用；没带 / 音乐库（只带 pic_id）⇒ 各源现取
+//   ⚠ 会 preparefor 重置 client 头表：dl_one 留下的 `Range:` 头不清掉的话 CDN 只回一片 ✗
+func cover_link(HttpClient client, srow.SongRow job, string src): string {
+    preparefor(client, src)
+    clear_range(client)
+    if src == "yinyueku" { return yyk.coverurl(client, job.id) }
+    if job.cover != "" { return job.cover }
+    if src == "kuwo" { return kuwo.coverurl(client, job.id) }
+    if src == "netease" { return netease.coverurl(client, job.id) }
+    if src == "kugou" { return kugou.coverurl(client, job.id) }
+    return ""
+}
+
+// 静默删文件（临时封面等；失败不抛、不影响下载结果 ✓）
+func rmquiet(string p) {
+    if p == "" { return }
+    try { files.delete(p) } catch e { p = "" }
+}
+
+// 下载封面到 dest；返回 true = dest 现在是一张可用图片
+//   已有可用图直接复用（重下不重复请求 ✓）；坏文件删掉重下（同 Aria usable 口径 ✓）
+func fetch_cover(HttpClient client, srow.SongRow job, string src, string dest): bool {
+    if cover_ok(dest) { return true }
+    if files.exists(dest) {
+        try { files.delete(dest) } catch e { dest = dest }
+    }
+    string link = ""
+    try { link = cover_link(client, job, src) } catch e { return false }
+    if link == "" { return false }
+    string raw = ""
+    try {
+        Response r = client.get(link)
+        if r.ok() { raw = r.rawBody() }
+    } catch e { return false }
+    if raw.byte_len() < MIN_COVER_BYTES { return false }
+    string jpg = strings.from_bytes([0xFF, 0xD8, 0xFF])
+    string png = strings.from_bytes([0x89, 0x50, 0x4E, 0x47])
+    if raw.byte_slice(0, 2) != jpg and raw.byte_slice(0, 3) != png { return false }
+    try {
+        files.write(dest, raw)
+    } catch e { return false }
+    return cover_ok(dest)
+}
+
 export func dl_entry_shard(Array[srow.SongRow] jobs, string outdir, any ch, any cmd, Array[string] flags, int shard, int nshards): Array[string] {
     if nshards < 1 { nshards = 1 }
     if shard < 0 { shard = 0 }
@@ -657,6 +759,9 @@ export func dl_entry_shard(Array[srow.SongRow] jobs, string outdir, any ch, any 
     if mine < 0 { mine = 0 }
     bool wantlyric = hasflag(flags, "lyric") or hasflag(flags, "lyriconly")
     bool lyriconly = hasflag(flags, "lyriconly")
+    // ★ 2026-12-25：封面 / 内嵌（只下歌词模式不碰音频 ⇒ 也不下封面 ✓）
+    bool wantcover = hasflag(flags, "cover") and not lyriconly
+    bool wantembed = hasflag(flags, "embed") and not lyriconly
     // 目录必须先建：write 到不存在的目录会抛异常（docs/移植音乐下载器实录与待办.md B2 同款坑）
     if not dirs.exists(outdir) {
         try {
@@ -717,6 +822,9 @@ export func dl_entry_shard(Array[srow.SongRow] jobs, string outdir, any ch, any 
         if link == "" {
             link = Sys.orDefault(func() { return directurl(client, job_src(job), job.id) }, "")
         }
+        // 本首成功落盘的音频与格式（歌词之后的封面/内嵌要用；失败 ⇒ 空串不碰）
+        string audio_path = ""
+        string audio_ext = ""
         if link == "" {
             fail = fail + 1
             sendmsg(ch, ["fail", _str(i), "0", "0", "取直链失败"])
@@ -749,6 +857,8 @@ export func dl_entry_shard(Array[srow.SongRow] jobs, string outdir, any ch, any 
                         realpath = outpath              // 被占用 / 权限 ⇒ 留着 `@` 名（下次还能续 ✓）
                     }
                 }
+                audio_path = realpath
+                audio_ext = realext
                 ok = ok + 1
                 sendmsg(ch, ["done", _str(i), _str(got), _str(job.bytes), realpath])
             } else if got == -2 {
@@ -766,6 +876,47 @@ export func dl_entry_shard(Array[srow.SongRow] jobs, string outdir, any ch, any 
             if lb > 0 {
                 lrcok = lrcok + 1
                 sendmsg(ch, ["lyric", _str(i), _str(lb), "0", lrcout])
+            }
+        }
+        // ---- 封面 / 内嵌（★ 2026-12-25）：尽力而为，取不到/写失败都**不改下载结果** ✓ ----
+        if audio_path != "" and (wantcover or wantembed) {
+            string covpath = outdir + _sep() + base + ".jpg"
+            bool havecov = false
+            if wantcover {
+                havecov = Sys.orDefault(func() { return fetch_cover(client, job, job_src(job), covpath) }, false)
+            }
+            if wantembed {
+                string emb = ""
+                bool temp = false
+                if havecov {
+                    emb = covpath
+                } else {
+                    if not wantcover {
+                        // 只勾了内嵌、没勾存图 ⇒ 临时下一张封面，嵌完删（不留在目录里 ✓）
+                        string tmp = outdir + _sep() + base + ".jpg.embed"
+                        if Sys.orDefault(func() { return fetch_cover(client, job, job_src(job), tmp) }, false) {
+                            emb = tmp
+                            temp = true
+                        }
+                    }
+                }
+                // 只对 MP3 / FLAC 写标签（music_tag 支持）；其它格式跳过 ✓
+                if audio_ext == "mp3" or audio_ext == "flac" {
+                    if emb != "" and fsize(emb) > MAX_EMBED_ART { emb = "" }   // 过大的图不嵌（只嵌歌词）
+                    string lyr = ""
+                    if wantlyric and files.exists(lrcout) {
+                        try { lyr = files.read(lrcout) } catch e { lyr = "" }
+                    }
+                    if emb != "" or lyr != "" {
+                        string wmsg = ""
+                        try {
+                            wmsg = audio.writeTag(audio_path, job.name, job.artist, emb, lyr)
+                        } catch e {
+                            wmsg = "内嵌异常"
+                        }
+                    }
+                }
+                if temp and emb != "" { rmquiet(emb) }
             }
         }
         i = i + nshards              // 取模分片：下一首 = i + nshards ✓

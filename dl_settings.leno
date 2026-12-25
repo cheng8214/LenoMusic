@@ -77,6 +77,11 @@ export struct DlSettings {
     // ★ 2026-12-02：歌词模式（"both" 双语 / "orig" 原文 / "trans" 译文）
     //   网易云、酷我支持；酷狗/QQ/音乐库没有译文 ⇒ 按原文存
     string lyricmode = "both"
+    // ★ 2026-12-25（封面下载，参考 Aria）：
+    //   cover = 下载音频时同时存**同名封面 .jpg**（所有音源；默认开）
+    //   embed = 把封面与歌词**内嵌进音频文件**（MP3 ID3v2 / FLAC PICTURE+LYRIC；默认关，会改写音频本体）
+    bool cover = true
+    bool embed = false
 }
 
 // 界面字号钳位（脏值回落 100 ✓）
@@ -225,6 +230,9 @@ export func load(): DlSettings {
         if m.has("nameorder") { s.nameorder = clamp_nameorder(jsons.get_str(m, "nameorder", s.nameorder)) }
         if m.has("fontscale") { s.fontscale = clamp_fontscale(jsons.get_int(m, "fontscale", s.fontscale)) }
         if m.has("lyricmode") { s.lyricmode = clamp_lyricmode(jsons.get_str(m, "lyricmode", s.lyricmode)) }
+        // ★ 2026-12-25：封面下载 / 内嵌（缺键 ⇒ 保持默认：封面开、内嵌关 ✓ 老配置照常能读）
+        if m.has("cover") { s.cover = jsons.get_bool(m, "cover", s.cover) }
+        if m.has("embed") { s.embed = jsons.get_bool(m, "embed", s.embed) }
     }
     return s
 }
@@ -255,7 +263,8 @@ export func save(DlSettings s): bool {
                                         cachedir: s.cachedir,
                                         nameorder: clamp_nameorder(s.nameorder),
                                         fontscale: clamp_fontscale(s.fontscale),
-                                        lyricmode: clamp_lyricmode(s.lyricmode)})
+                                        lyricmode: clamp_lyricmode(s.lyricmode),
+                                        cover: s.cover, embed: s.embed})
     } catch e {
         return false
     }

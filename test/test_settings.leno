@@ -146,6 +146,19 @@ main() {
     assert_eq(cfg.save(cd0), true)
     assert_eq(cfg.load().cachedir, "")
 
+    // ---- 封面下载 / 内嵌（★ 2026-12-25）----
+    //   默认：封面开、内嵌关（老配置文件没有这两个键 ⇒ 保持默认 ✓）
+    DlSettings cov0 = new DlSettings()
+    assert_eq(cov0.cover, true)
+    assert_eq(cov0.embed, false)
+    DlSettings cov1 = new DlSettings()
+    cov1.cover = false
+    cov1.embed = true
+    assert_eq(cfg.save(cov1), true)
+    DlSettings covb = cfg.load()
+    assert_eq(covb.cover, false)
+    assert_eq(covb.embed, true)
+
     // 还原用户原来的设置（字段级 ✓；因为不补写 sources 键，默认行为也不会被改掉 ✓）
     cfg.save(keep)
     DlSettings fin = cfg.load()

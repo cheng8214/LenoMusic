@@ -138,6 +138,14 @@ export func parseid(string songid): Array[string] {
     return out
 }
 
+// ★ 2026-12-25（封面下载）：专辑封面固定 URL（albummid 是 base64 风格串；
+//   T002R500x500 档实测约 50–160KB，存图与内嵌都够用）
+export func coverfromalbum(string albummid): string {
+    string mid = albummid.trim()
+    if mid == "" { return "" }
+    return "https://y.gtimg.cn/music/photo_new/T002R500x500M000" + mid + ".jpg"
+}
+
 // 纯 songmid（歌词接口要它 ✓）
 export func songmidof(string songid): string {
     Array[string] parts = parseid(songid)
@@ -188,10 +196,17 @@ func searchonce(HttpClient client, string keyword, int limit): Array[Array[strin
                 artist = artist + jsons.get_str(ad, "name", "")
             }
         }
-        // 专辑名
+        // 专辑名 + 封面（★ 2026-12-25：item_song 的 album.mid 就是专辑封面串；
+        //   部分接口版本把它平铺在 albummid ⇒ 两处都认 ✓）
         string album = ""
+        string albummid = ""
         var al = s["album"] as Dict[string, any]
-        if al != null { album = jsons.get_str(al, "name", "") }
+        if al != null {
+            album = jsons.get_str(al, "name", "")
+            albummid = jsons.get_str(al, "mid", "")
+            if albummid == "" { albummid = jsons.get_str(al, "albummid", "") }
+        }
+        if albummid == "" { albummid = jsons.get_str(s, "albummid", "") }
 
         // 选档：高到低取第一个有体积的（付费时 paydown != 0 ⇒ 一个都不选 ✓）
         string prefix = ""
@@ -221,6 +236,7 @@ func searchonce(HttpClient client, string keyword, int limit): Array[Array[strin
         row.add(_str(sizeb))
         row.add("qq")
         row.add("")             // 直链（第 10 项）：搜索末尾由第三方补上 —— 见头部 ⑧ / dl_engine.F_URL
+        row.add(coverfromalbum(albummid))
         rows.add(row)
     }
 

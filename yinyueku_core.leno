@@ -67,18 +67,24 @@ export func apiurl(): string { return API }
 
 // ==================== 复合 id ====================
 
-// 复合 id：`<source>#<id>#<sign>#<lyric_id>`（**导出** ⇒ 离线金标能直接压它 ✓ 见 test/test_yinyueku.leno）
-export func makeid(string usrc, string sid, string sign, string lyricid): string {
-    return usrc + SEP + sid + SEP + sign + SEP + lyricid
+// 复合 id：`<source>#<id>#<sign>#<lyric_id>[#<pic_id>]`
+//   ★ 2026-12-25（封面下载）：第 5 段追加 pic_id —— 基地搜索只给封面 id 不给 URL，
+//     下载时现取要 `types=pic&id=<pic_id>&source=&song=&sign=`（缺一不可，同取直链 ②）✓
+//     pic_id 为空时保持老 4 段（兼容旧调用 / 离线金标 ✓）
+//   **导出** ⇒ 离线金标能直接压它 ✓ 见 test/test_yinyueku.leno
+export func makeid(string usrc, string sid, string sign, string lyricid, string picid = ""): string {
+    string base = usrc + SEP + sid + SEP + sign + SEP + lyricid
+    if picid == "" { return base }
+    return base + SEP + picid
 }
 
-// 复合 id → [source, id, sign, lyric_id]
+// 复合 id → [source, id, sign, lyric_id, pic_id]
 //   段数不足 ⇒ 缺的补空串（调用方判空 ⇒ **安全失败**，不抛 ✓ 与 parsing.at 同一口径）
 export func parseid(string songid): Array[string] {
     Array[string] out = []
     string rest = songid
     int n = 0
-    while n < 3 {
+    while n < 4 {
         int p = strings.find(rest, SEP)
         if p < 0 { break }
         out.add(rest.slice(0, p - 1))
@@ -86,7 +92,7 @@ export func parseid(string songid): Array[string] {
         n = n + 1
     }
     out.add(rest)
-    while out.len() < 4 { out.add("") }
+    while out.len() < 5 { out.add("") }
     return out
 }
 
@@ -147,7 +153,7 @@ export func parsesearch(string body): Array[Array[string]] {
         }
 
         Array[string] row = []
-        row.add(makeid(usrc, sid, sign, lyricid))
+        row.add(makeid(usrc, sid, sign, lyricid, jsons.get_str(s, "pic_id", "")))
         row.add(jsons.get_str(s, "name", ""))
         row.add(artist)
         row.add(jsons.get_str(s, "album", ""))
@@ -157,6 +163,7 @@ export func parsesearch(string body): Array[Array[string]] {
         row.add("0")        // 字节数：同上
         row.add("yinyueku")
         row.add("")         // 直链（第 10 项）：proberow 补 —— 见 dl_engine.F_URL
+        row.add("")         // 封面（第 11 项）：下载时按 pic_id 走 coverurl 现取 ✓
         rows.add(row)
     }
     return rows
@@ -178,8 +185,31 @@ export func proberow(HttpClient client, Array[string] row) {
     }
 }
 
+// ★ 2026-12-25（封面下载）：按复合 id 里的 pic_id 现取封面 URL
+//   POST api.php `types=pic&id=<pic_id>&source=<source>&song=<id>&sign=<sign>` ⇒ {"url":"https://…jpg?param=300y300"}
+//   实测返回的是网易 CDN 地址（可换 param 尺寸）⇒ 统一换成 500 档再返回（存图/内嵌够用）
+//   空串 = 拿不到（没有 pic_id / 接口抽风）⇒ 调用方跳过封面，不影响下载 ✓
+export func coverurl(HttpClient client, string songid): string {
+    if songid == "" { return "" }
+    Array[string] parts = parseid(songid)
+    string usrc = parts[0]
+    string sid = parts[1]
+    string sign = parts[2]
+    string picid = parts[4]
+    if usrc == "" or sid == "" or sign == "" or picid == "" { return "" }
+    Response resp = client.post(API, net.formEncode({"types": "pic", "id": picid, "source": usrc, "song": sid, "sign": sign}))
+    if not resp.ok() { return "" }
+    var d = jsons.decode(resp.body) as Dict[string, any]
+    if d == null { return "" }
+    string link = jsons.get_str(d, "url", "")
+    if link == "" { return "" }
+    int q = strings.find(link, "?")
+    if q >= 0 { link = link.slice(0, q - 1) }
+    return link + "?param=500y500"
+}
+
 // ==================== ② 取直链 ====================
-// songid = 复合 id（`source#id#sign#lyric_id`，见头部 ②）
+// songid = 复合 id（`source#id#sign#lyric_id[#pic_id]`，见头部 ②）
 // 返回空串 = 拿不到（付费 / 版权 / 签名过期 / 服务端抽风）⇒ 引擎报"取直链失败" ✓
 export func getdirecturl(HttpClient client, string songid): string {
     if songid == "" { return "" }

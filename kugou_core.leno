@@ -152,34 +152,97 @@ export func searchrows(HttpClient client, string keyword, int limit): Array[Arra
         row.add(_str(sizeb))
         row.add("kugou")
         row.add("")             // 直链（第 10 项）：搜索末尾由第三方补上 —— 见头部 ⑤ / dl_engine.F_URL
+        row.add("")             // 封面（第 11 项）：Web 搜索的 Image 字段（mergewebimages 回填）
         rows.add(row)
     }
 
     // ★ ⑥ Res 母带档：移动端接口没有它 ⇒ 再发一次 **Web 搜索**（同关键词、同条数），
     //   按 FileHash 对齐，把已判可下的行升到母带（详见头部 ⑥ ✓）
-    //   ⚠ 失败一律只是"保持三档"（错误在 webresmap 里消化掉 ✓）——Res 绝不该影响主结果 ✓
+    //   ★ 2026-12-25：同一次 Web 搜索响应里还带 `Image`（封面）⇒ 顺手回填封面列 ✓
+    //   ⚠ 失败一律只是"保持三档"（错误在 webbody 里消化掉 ✓）——Res/封面绝不该影响主结果 ✓
     if rows.len() > 0 {
-        mergeweb(rows, webresmap(client, keyword, limit))
+        string wbody = webbody(client, keyword, limit)
+        if wbody != "" {
+            mergeweb(rows, parsewebres(wbody))
+            mergewebimages(rows, parsewebimages(wbody))
+        }
     }
 
     return rows
 }
 
-// 发一次 Web 搜索并把响应解析成 Res 映射；失败 / 接口抽风 ⇒ **空表**（不抛 ✓）
+// 发一次 Web 搜索拿响应原文；失败 / 接口抽风 ⇒ 空串（不抛 ✓）
 //   ⚠ 为什么单独一个函数：调用方（searchrows）就不必自己包 try 了，而且这里能用
 //     "赋值型 catch"满足编译器的「空 catch 会静默吞异常」检查 ✓
-export func webresmap(HttpClient client, string keyword, int limit): Dict[string, Array[string]] {
-    Dict[string, Array[string]] out = {}
+func webbody(HttpClient client, string keyword, int limit): string {
+    string body = ""
     try {
         string wq = net.buildQuery({"format": "json", "keyword": keyword, "platform": "WebFilter",
                                     "page": "1", "pagesize": _str(limit)})
         Response wresp = client.get(WEB_SEARCH_API + wq)
-        if not wresp.ok() { return out }
-        out = parsewebres(wresp.body)
+        if wresp.ok() { body = wresp.body }
     } catch e {
-        out = {}      // 有意忽略：Res 只是锦上添花，网络抽风不该把三档结果也带走 ✓
+        body = ""     // 有意忽略：Res/封面只是锦上添花，网络抽风不该把三档结果也带走 ✓
+    }
+    return body
+}
+
+// ★ 2026-12-25（封面下载）：Web 搜索响应里的封面映射 { hash(大写) : 480 档封面 URL }
+//   `Image` 形如 `http://imge.kugou.com/stdmusic/{size}/…jpg`（{size} 可换 240/480/1000，实测均有效）
+//   三档 + Res 共四个 hash **全建索引**（行里的 id 可能是 SQ/320/128/Res 任一档，同 parsewebres 的理由 ✓）
+//   **纯函数** ⇒ 离线回归直接压它（test/test_kugou_search.leno ✓）
+export func parsewebimages(string body): Dict[string, string] {
+    Dict[string, string] out = {}
+    var root = jsons.decode(body) as Dict[string, any]
+    if root == null { return out }
+    var data = root["data"] as Dict[string, any]
+    if data == null { return out }
+    var lists = data["lists"]
+    if not (lists is Array) { return out }
+    for lists to it {
+        var s = it as Dict[string, any]
+        if s == null { continue }
+        string img = jsons.get_str(s, "Image", "")
+        if img == "" { img = jsons.get_str(s, "AlbumImage", "") }
+        if img == "" { continue }
+        // 部分是**歌手头像**（singerimg…softhead）不是专辑封面 ⇒ 不收，留给下载时 album_img 兜底 ✓
+        if img.find("imge.kugou.com/stdmusic") < 0 { continue }
+        img = img.replace("{size}", "480")
+        Array[string] keys = []
+        keys.add(jsons.get_str(s, "FileHash", ""))
+        keys.add(jsons.get_str(s, "HQFileHash", ""))
+        keys.add(jsons.get_str(s, "SQFileHash", ""))
+        keys.add(jsons.get_str(s, "ResFileHash", ""))
+        for keys to k {
+            string kk = k.to_upper()
+            if kk != "" { out[kk] = img }
+        }
     }
     return out
+}
+
+// 把封面 URL 补进搜索行（原地改；按行 id 大写查，键与 parsewebimages 同口径 ✓）
+export func mergewebimages(Array[Array[string]] rows, Dict[string, string] imgmap) {
+    if imgmap.len() == 0 { return }
+    for rows to row {
+        string k = srow.rowid(row).to_upper()
+        if not imgmap.has(k) { continue }
+        string u = _str(imgmap[k])
+        if u != "" { srow.setcover(row, u) }
+    }
+}
+
+// 下载时兜底取封面：按 hash 查歌曲信息的 `album_img`（Web 搜索没命中 / 没 Image 时用）
+//   （参考 Aria 的酷我封面兜底思路；实测 m.kugou.com getSongInfo 的 album_img 带 {size} 占位 ✓）
+export func coverurl(HttpClient client, string songid): string {
+    if songid == "" { return "" }
+    Response resp = client.get("http://m.kugou.com/app/i/getSongInfo.php?cmd=playInfo&hash=" + songid)
+    if not resp.ok() { return "" }
+    var d = jsons.decode(resp.body) as Dict[string, any]
+    if d == null { return "" }
+    string img = jsons.get_str(d, "album_img", "")
+    if img == "" or img.find("imge.kugou.com/stdmusic") < 0 { return "" }
+    return img.replace("{size}", "480")
 }
 
 // ==================== ⑥ Res 母带档（2026-10-09）====================

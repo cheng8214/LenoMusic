@@ -1,0 +1,48 @@
+// test_cover_urls.leno — 封面 URL 构造的**离线回归**（纯逻辑、不联网 ✓）
+//
+// 背景（2026-12-25 封面下载，参考 Aria）：
+//   各音源搜索响应给的封面字段形态不同，必须各自归一成可直接下载的 URL：
+//     · 酷我：`web_albumpic_short` 只是 120px 相对路径（`120/s3s94/93/…jpg`）⇒ 换 500 档再拼 CDN
+//     · 网易：专辑只给 picId；详情接口给的 picUrl 原图常是 1.9MB PNG ⇒ 统一加 `?param=500y500`
+//     · QQ：专辑 albummid 是 base64 风格串 ⇒ 拼 T002R500x500M000…jpg
+//     · 酷狗 / 音乐库：见 test_kugou_search / test_yinyueku
+// 跑：build\leno.exe test\test_cover_urls.leno
+import "../kuwo_core.leno" as kuwo
+import "../netease_core.leno" as netease
+import "../qq_core.leno" as qq
+
+var fails = 0
+func check(string name, bool ok) {
+    if ok { print($"[通过] {name}") }
+    else { fails = fails + 1; print($"[失败] {name}") }
+}
+
+main() {
+    print("=== 封面 URL 构造 ===")
+
+    // 酷我：120 相对路径 → 500 档完整 URL；已是 URL / 空串原样
+    check("酷我 short 120 -> 500 档",
+        kuwo.coverfromshort("120/s3s94/93/211513640.jpg")
+        == "https://img2.kuwo.cn/star/albumcover/500/s3s94/93/211513640.jpg")
+    check("酷我 short 已是 http 原样", kuwo.coverfromshort("https://a/b.jpg") == "https://a/b.jpg")
+    check("酷我 short 空 -> 空", kuwo.coverfromshort("") == "")
+
+    // 网易：统一补 ?param=500y500；原有 param 先摘掉再换（不叠两个参数）
+    check("网易无参数补 500",
+        netease.coverwithsize("https://p1.music.126.net/xx/1.jpg", 500)
+        == "https://p1.music.126.net/xx/1.jpg?param=500y500")
+    check("网易已有 ?param 换掉旧档",
+        netease.coverwithsize("https://p1.music.126.net/xx/1.jpg?param=200y200", 500)
+        == "https://p1.music.126.net/xx/1.jpg?param=500y500")
+    check("网易空 -> 空", netease.coverwithsize("", 500) == "")
+
+    // QQ：albummid 拼固定 URL；空 -> 空
+    check("QQ albummid 拼 T002R500x500",
+        qq.coverfromalbum("003RMaRI1iFoYd")
+        == "https://y.gtimg.cn/music/photo_new/T002R500x500M000003RMaRI1iFoYd.jpg")
+    check("QQ 空 albummid -> 空", qq.coverfromalbum("  ") == "")
+
+    print("")
+    if fails > 0 { print($"共 {fails} 项失败"); _exit(1) }
+    print("全部通过（三源封面 URL 归一公式 ✓）")
+}

@@ -32,6 +32,7 @@ export struct SongInfo {
     string sizeText = ""    // 最高音质档的体积（来自 MINFO），如 "52.83 MB"
     int sizeBytes = 0       // 同上，换算成字节（用于和实际下载字节数对照）
     string url = ""         // 取到的直链（惰性填充）
+    string cover = ""       // ★ 2026-12-25：封面 URL（搜索响应 web_albumpic_short → 500px 档）
 
     // 形如 "晴天 - 周杰伦 [4:29] flac 52.83 MB"
     func display(): string {
@@ -221,6 +222,75 @@ export func searchurl(string keyword, int limit): string {
     return SEARCH_BASE + net.buildQuery(params)
 }
 
+// ★ 2026-12-25（封面下载）：搜索响应里 `web_albumpic_short` 是 **120px 相对路径**
+//   （如 `120/s3s94/93/211513640.jpg`）；酷我同一路径支持 /120/ /500/ /1000/ 三档
+//   （实测：120≈10KB、500≈108KB、1000≈359KB）⇒ 直接换成 500 档（`.jpg` 存图与内嵌都够用）。
+//   已经是 http(s) 的（少数接口）原样返回；空串 ⇒ 调用方走 `coverurl` 兜底。
+export func coverfromshort(string shot): string {
+    string s = shot.trim()
+    if s == "" { return "" }
+    if s.starts_with("120/") { s = "500/" + s.slice(4, s.len() - 1) }
+    string low = s.to_lower()
+    if low.starts_with("http://") or low.starts_with("https://") { return s }
+    return "https://img2.kuwo.cn/star/albumcover/" + s
+}
+
+// 老页面 HTML 里 `pic120:"https:\u002F\u002Fimg..."` 的地址（\u002F 是转义过的 /）
+func picurlfromhtml(string html, string size): string {
+    int p = strings.byte_find(html, "pic120:\"", 0)
+    if p < 0 { return "" }
+    int s = p + 8
+    int e = strings.byte_find(html, "\"", s)
+    if e < 0 { return "" }
+    string u = strings.byte_slice(html, s, e - 1).replace("\\u002F", "/")
+    if u != "" and size != "120" and size != "" { u = u.replace("/120/", "/" + size + "/") }
+    return u
+}
+
+// wapi musicInfo → data.pic / albumpic（500px 完整 URL，按 size 换尺寸段）；失败 ⇒ 空串
+func wapicover(HttpClient client, string songid, string want): string {
+    try {
+        client.replaceHeaders(["User-Agent: " + UA,
+                               "Cookie: kw_token=hideme",
+                               "csrf: hideme",
+                               "Referer: https://www.kuwo.cn/"])
+        Response r = client.get("http://wapi.kuwo.cn/api/www/music/musicInfo?mid=" + songid + "&httpsStatus=1")
+        if not r.ok() { return "" }
+        var root = jsons.decode(r.body) as Dict[string, any]
+        if root == null { return "" }
+        var d = root["data"] as Dict[string, any]
+        if d == null { return "" }
+        string u = jsons.get_str(d, "pic", "")
+        if u == "" { u = jsons.get_str(d, "albumpic", "") }
+        if u == "" { return "" }
+        if u.find("/500/") >= 0 { return u.replace("/500/", "/" + want + "/") }
+        if u.find("/120/") >= 0 { return u.replace("/120/", "/" + want + "/") }
+        return u
+    } catch e {
+        return ""
+    }
+}
+
+// 按 id 现取封面 URL（兜底：搜索响应没带 web_albumpic_short 时用；参考 Aria kuwo_cover.pic_of）
+//   ① wapi musicInfo → data.pic（500px 完整 URL，按 size 换尺寸段）
+//   ② 老详情页 play_detail → pic120 → 换尺寸段
+//   ⚠ 会改 client 的头表（Cookie/Referer）⇒ 调用方之后要用别的源/下载请先 preparefor ✓
+export func coverurl(HttpClient client, string songid, int size = 500): string {
+    if songid == "" { return "" }
+    string want = _str(size)
+    if size < 120 { want = "120" }
+    string u0 = wapicover(client, songid, want)
+    if u0 != "" { return u0 }
+    try {
+        client.replaceHeaders(["User-Agent: " + UA, "Referer: http://www.kuwo.cn/"])
+        Response r2 = client.get("http://www.kuwo.cn/play_detail/" + songid)
+        if r2.ok() { return picurlfromhtml(r2.body, want) }
+    } catch e2 {
+        return ""
+    }
+    return ""
+}
+
 // 单条 JSON → SongInfo。字段异常就让它抛，由 parsesongs 的 try 兜住并**只跳过这一条**
 func parsesong(Dict[string, any] d): SongInfo {
     // 只用 MINFO：N_MINFO 里混着 mflac/mgg/zp/mp4 这些**我们下载不了的档**，
@@ -234,7 +304,8 @@ func parsesong(Dict[string, any] d): SongInfo {
         duration = jsons.get_int(d, "DURATION", 0),
         ext = bestfield(minfo, "format").to_lower(),
         sizeText = normalizeSize(bestfield(minfo, "size")),
-        sizeBytes = bestsizebytes(minfo)
+        sizeBytes = bestsizebytes(minfo),
+        cover = coverfromshort(jsons.get_str(d, "web_albumpic_short", ""))
     )
 }
 

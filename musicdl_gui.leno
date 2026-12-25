@@ -92,7 +92,14 @@ func search_src_worker(string src, string keyword, int limit, any ch): Array[Arr
 func probe_worker(Array[Array[string]] rows): Array[Array[string]] {
     // ★ 2026-10-20：每片 15s 总预算 —— 第三方接口挂起时不能把整轮搜索拖成几十秒 ✗
     //   （没探到的行默认隐藏，但搜索页有「显示未找到直链」可以看全部 ✓）
-    return eng.probe_rows_budget(rows, 15000)
+    // ★ 2026-12-25：音乐库（yinyueku）站点自身很慢（单次取链 ~12–16s，每首还要再 HEAD 一次）
+    //   ⇒ 15s 预算内永远探不完 ⇒ 整批补不到直链被隐藏（用户实测"必须勾显示未找到直链才看得到"✗）
+    //   含音乐库行时把本片预算放宽到 60s（12 路并行下一轮 20s 左右就出结果，状态栏有"已等 Ns"✓）
+    bool slow = false
+    for rows to r {
+        if srow.rowsrc(r) == "yinyueku" { slow = true }
+    }
+    return eng.probe_rows_budget(rows, if slow then 60000 else 15000)
 }
 
 // "逐首补体积"的并行度 —— 搜索阶段 B 用它（**同一套口径** ✓）。
@@ -783,6 +790,9 @@ struct MusicDlApp {
     func onSettings() {
         dlswin.show_settings_overlay(win, cache_dir_now(), func(DlSettings s) {
             cfg = s
+            // ★ 2026-12-25：DlFlow 在创建时存的是**当时那个** DlSettings 引用；这里换成了新对象 s，
+            //   不同步过去的话 flow 读到的还是旧值（线程数 / 封面 / 内嵌开关改了要重启才生效 ✗）
+            if flow is DlFlow => f0 { f0.cfg = s }
             eng.set_name_order(cfg.nameorder)      // 设置里改了顺序 ⇒ 立刻对新下载生效 ✓
             eng.set_lyric_mode(cfg.lyricmode)      // 歌词模式同理（下一首歌词生效 ✓）
             // ★ 2026-10-08 修：设置里改了「默认同时保存歌词」⇒ **当场回灌**主窗口那个勾选框 ✓

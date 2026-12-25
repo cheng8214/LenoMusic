@@ -108,6 +108,14 @@ func build_body(Window parent, string defaultCache, OverlayDialog ov, func(DlSet
     CheckBox lyr = SDL3.createCheckBox({text: "默认同时保存歌词（.lrc）", checked: cur.lyric, font_size: 13})
     root.add(lyr, {grow: 0, shrink: 0, align: 1})
 
+    // ---- 封面下载 / 内嵌（★ 2026-12-25，参考 Aria；所有音源都支持封面）----
+    CheckBox ckCover = SDL3.createCheckBox({text: "同时下载封面（同名 .jpg）", checked: cur.cover, font_size: 13})
+    ckCover.set_tip("下载音频时尽量取专辑封面存到音频旁（同名 .jpg）；所有音源都支持；取不到就跳过，不影响下载")
+    root.add(ckCover, {grow: 0, shrink: 0, align: 1})
+    CheckBox ckEmbed = SDL3.createCheckBox({text: "把封面与歌词内嵌进音频文件", checked: cur.embed, font_size: 13})
+    ckEmbed.set_tip("MP3 写 ID3v2（APIC 封面 + USLT 歌词）、FLAC 写 VORBIS_COMMENT + PICTURE；其它格式跳过。会改写音频文件本体")
+    root.add(ckEmbed, {grow: 0, shrink: 0, align: 1})
+
     // ---- 下载文件名顺序（★ 2026-12-02，用户反馈）----
     var rowName = SDL3.createHBox({h: 34, pad_x: 0, pad_y: 0, spacing: 10})
     rowName.add(SDL3.createLabel({text: "下载文件名顺序", font_size: 13}), {grow: 1, shrink: 1, align: 1})
@@ -231,6 +239,8 @@ func build_body(Window parent, string defaultCache, OverlayDialog ov, func(DlSet
         DlSettings d = new DlSettings()
         spin.set_value(_float(d.workers))
         lyr.set_checked(d.lyric)
+        ckCover.set_checked(d.cover)
+        ckEmbed.set_checked(d.embed)
         nameBox.set_selected(0)
         fontBox.set_selected(1)
         lyricBox.set_selected(0)
@@ -259,6 +269,8 @@ func build_body(Window parent, string defaultCache, OverlayDialog ov, func(DlSet
         DlSettings s = cfg.load()
         s.workers = cfg.clamp_workers(_int(spin.get_text()))
         s.lyric = lyr.is_checked()
+        s.cover = ckCover.is_checked()
+        s.embed = ckEmbed.is_checked()
         // 缓存目录：等于默认值 ⇒ 存 ""（跟随输出目录；以后改输出目录缓存也跟着走 ✓）
         string cd = cacheEdit.get_text().trim()
         if cd == defaultCache { cd = "" }

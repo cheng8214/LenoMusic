@@ -160,6 +160,29 @@ main() {
     kugou.mergeweb(rows5, empty)
     checkeq("空映射 -> 行原样", srow.rowid(rows5[0]), "ab41143d00432376ac8a90ea3dd6a500")
 
+    // ⑩ ★ 2026-12-25 封面：Web 搜索 `Image` → 行封面（480 档；三档 + Res hash 都建索引；大小写不敏感）
+    string img_body = "{\"data\":{\"lists\":[{\"FileHash\":\"ab41143d00432376ac8a90ea3dd6a500\","
+    img_body = img_body + "\"HQFileHash\":\"881A67C52BD1900A380976A14EA3B5E1\",\"SQFileHash\":\"81D426F2F5223FEB7EB8CED8C153876B\","
+    img_body = img_body + "\"ResFileHash\":\"E59A56FC7874A884DD07ECA356A8DF65\","
+    img_body = img_body + "\"Image\":\"http://imge.kugou.com/stdmusic/{size}/20230920/20230920142503632013.jpg\"},"
+    img_body = img_body + "{\"FileHash\":\"ffffffffffffffffffffffffffffffff\",\"Image\":\"\"}]}}"
+    Dict[string, string] imgs = kugou.parsewebimages(img_body)
+    checkeq("Image 的 {size} 换成 480", imgs["AB41143D00432376AC8A90EA3DD6A500"],
+        "http://imge.kugou.com/stdmusic/480/20230920/20230920142503632013.jpg")
+    check("SQ / HQ / Res hash 也都能查到封面",
+        imgs.has("81D426F2F5223FEB7EB8CED8C153876B") and imgs.has("881A67C52BD1900A380976A14EA3B5E1")
+        and imgs.has("E59A56FC7874A884DD07ECA356A8DF65"))
+    check("没有 Image 的曲不进表", not imgs.has("FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF"))
+    Array[Array[string]] crow = []
+    crow.add(okrow())                 // 小写 id
+    kugou.mergewebimages(crow, imgs)
+    checkeq("封面回填到行（小写 id 查大写键）", srow.rowcover(crow[0]),
+        "http://imge.kugou.com/stdmusic/480/20230920/20230920142503632013.jpg")
+    Array[Array[string]] crow2 = []
+    crow2.add(["ffffffffffffffffffffffffffffffff", "x", "y", "z", "10", "mp3", "1 MB", "1048576", "kugou", ""])
+    kugou.mergewebimages(crow2, imgs)
+    checkeq("映射里没有的行不写封面", srow.rowcover(crow2[0]), "")
+
     print("")
     print("通过 " + _str(passed) + " 项，失败 " + _str(failed) + " 项")
     print(if failed == 0 then "=== 全部通过 ===" else "=== 有失败  ===")

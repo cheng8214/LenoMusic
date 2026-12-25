@@ -149,6 +149,18 @@ export func searchrows(HttpClient client, string keyword, int limit): Array[Arra
     }
     if rows.len() == 0 { return rows }
 
+    // ★ 2026-12-25（封面下载）：搜索接口（老 /weapi/search/get）只给专辑 picId 不给 URL ⇒
+    //   批量查一次公开详情接口（GET api/v3/song/detail?c=[{"id":…}]，免 weapi 加密）拿 picUrl；
+    //   按 id 归位（顺序不保证 ✓ 同批量取直链 ⑤），统一换 500 档（见 coverwithsize）
+    Dict[string, string] covers = batchcovers(client, ids)
+    int ci = 0
+    while ci < rows.len() {
+        Array[string] row = rows[ci]
+        string cov = getcover(covers, srow.rowid(row))
+        if cov != "" { srow.setcover(row, cov) }
+        ci = ci + 1
+    }
+
     // ---- 一次批量取直链 ⇒ 体积 / 可下性 全回来（见头部 ④⑤）----
     Dict[string, int] sizes = batchsizes(client, ids)
     int k = 0
@@ -209,6 +221,70 @@ func getsize(Dict[string, int] table, string key): int {
     var v = table[key]
     if v == null { return 0 }
     return _int(v)
+}
+
+// ==================== 封面（★ 2026-12-25 新增，对齐 Aria 的做法）====================
+// 网易封面 URL 统一走 `?param=<n>y<n>` 档：原图经常是 1.9MB 的 PNG（实测），
+//   请求 500 档后是 ~50–500KB（JPEG 或 PNG，按内容认 MIME 由 music_tag 处理 ✓）
+export func coverwithsize(string pic, int size): string {
+    if pic == "" { return "" }
+    int n = size
+    if n < 64 { n = 64 }
+    string base = pic
+    int q = strings.find(base, "?")
+    if q >= 0 { base = base.slice(0, q - 1) }
+    return base + "?param=" + _str(n) + "y" + _str(n)
+}
+
+func getcover(Dict[string, string] table, string key): string {
+    var v = table[key]
+    if v == null { return "" }
+    return _str(v)
+}
+
+// 批量查歌曲详情 → { id: 500 档封面 URL }
+//   ⚠ 老 weapi 搜索响应的专辑只有 picId（数字），拿不到可拼的 URL ⇒ 必须多查这一下
+//   ⚠ 顺序不保证 ⇒ 按返回的 song.id 归位 ✓
+func batchcovers(HttpClient client, Array[string] ids): Dict[string, string] {
+    Dict[string, string] out = {}
+    if ids.len() == 0 { return out }
+    string cj = "["
+    int k = 0
+    while k < ids.len() {
+        if k > 0 { cj = cj + "," }
+        cj = cj + "{\"id\":" + ids[k] + "}"
+        k = k + 1
+    }
+    cj = cj + "]"
+    // ⚠ net.buildQuery 自带前导 `?`（写成 "...?detail?" + buildQuery 会得到 `??c=` ⇒ 服务端 400 参数错误 ✗）
+    Response resp = client.get(BASE + "/api/v3/song/detail" + net.buildQuery({"c": cj}))
+    if not resp.ok() { return out }
+    var root = jsons.decode(resp.body) as Dict[string, any]
+    if root == null { return out }
+    var songs = root["songs"]
+    if not (songs is Array) { return out }
+    for songs to it {
+        var d = it as Dict[string, any]
+        if d == null { continue }
+        string sid = _str(jsons.get_int(d, "id", 0))
+        string pic = ""
+        var al = d["al"] as Dict[string, any]
+        if al != null { pic = jsons.get_str(al, "picUrl", "") }
+        if pic == "" {
+            var alb = d["album"] as Dict[string, any]
+            if alb != null { pic = jsons.get_str(alb, "picUrl", "") }
+        }
+        if sid != "0" and pic != "" { out[sid] = coverwithsize(pic, 500) }
+    }
+    return out
+}
+
+// 单首封面 URL（下载时兜底：老行没带 cover 字段就现查一次 ✓）
+export func coverurl(HttpClient client, string songid): string {
+    if songid == "" { return "" }
+    Array[string] ids = []
+    ids.add(songid)
+    return getcover(batchcovers(client, ids), songid)
 }
 
 // ==================== ② 取直链（下载时用）====================

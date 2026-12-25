@@ -52,6 +52,8 @@ main() {
     assert_eq(srow.rowbytes_text(full), "3365928", "③ bytes 在行里存的是字符串");
     assert_eq(srow.rowsrc(full), "qq", "③ src");
     assert_eq(srow.rowurl(full), "http://y", "③ url");
+    srow.setcover(full, "http://cover")
+    assert_eq(srow.rowcover(full), "http://cover", "③ cover（2026-12-25 追加的第 11 段）");
 
     // ④ 覆盖写（同一字段写两次取后者）
     srow.setext(full, "flac")
@@ -61,9 +63,17 @@ main() {
     srow.SongRow s = srow.from_row(full)
     assert_eq(s.ext, "flac", "⑤ from_row 读到 setext 写的值");
     assert_eq(s.bytes, 3365928, "⑤ from_row 读到 setbytes 写的值");
+    assert_eq(s.cover, "http://cover", "⑤ from_row 读到 setcover 写的值");
     Array[string] back = srow.to_row(s)
-    assert_eq(back.len(), 10, "⑤ to_row 出来仍是 10 段");
+    assert_eq(back.len(), 11, "⑤ to_row 出来仍是 11 段（含封面）");
     assert_eq(srow.rowurl(back), "http://y", "⑤ 往返后 url 不变");
+    assert_eq(srow.rowcover(back), "http://cover", "⑤ 往返后 cover 不变");
+
+    // ⑥ 空行直接写第 10 段（封面）⇒ 自动补到 11 段，中间全是空串
+    Array[string] covonly = []
+    srow.setcover(covonly, "http://c2")
+    assert_eq(covonly.len(), 11, "⑥ 写第 10 段 ⇒ 自动补到 11 段");
+    assert_eq(srow.rowcover(covonly), "http://c2", "⑥ cover 读得回来");
 
     print("test_songrow_put passed（补齐 / 老行 / 对称 / 覆盖 / 往返 五组）")
 }

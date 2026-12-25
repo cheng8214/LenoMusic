@@ -75,24 +75,31 @@ main() {
     // ① 复合 id 的**拼**（取直链全靠它 ⇒ 拼错整个源就废了 ✗）
     checkeq("makeid 整串", yyk.makeid("netease", "5257138", "86iypIrrjErTo", "5257138"),
         "netease#5257138#86iypIrrjErTo#5257138")
+    // ★ 2026-12-25：第 5 段 pic_id（封面下载时 types=pic 要用）
+    checkeq("makeid 带 pic_id",
+        yyk.makeid("netease", "5257138", "86iypIrrjErTo", "5257138", "109951174346749556"),
+        "netease#5257138#86iypIrrjErTo#5257138#109951174346749556")
     string cid = yyk.makeid("netease", "509781655", "50.lE0OubB4Io", "509781655")
     check("复合 id 不含 Windows 非法字符 / 空格", not has_illegal(cid))
 
-    // ② 复合 id 的**拆**（四段原样回来 ✓）
-    Array[string] p = yyk.parseid("netease#5257138#86iypIrrjErTo#5257138")
-    checkn("parseid 段数", p.len(), 4)
+    // ② 复合 id 的**拆**（含 pic_id 的第 5 段 ✓）
+    Array[string] p = yyk.parseid("netease#5257138#86iypIrrjErTo#5257138#109951174346749556")
+    checkn("parseid 段数", p.len(), 5)
     checkeq("parseid source", p[0], "netease")
     checkeq("parseid id", p[1], "5257138")
     checkeq("parseid sign", p[2], "86iypIrrjErTo")
     checkeq("parseid lyric_id", p[3], "5257138")
+    checkeq("parseid pic_id", p[4], "109951174346749556")
+    checkeq("旧 4 段 id 的 pic_id 补空串",
+        yyk.parseid("netease#5257138#86iypIrrjErTo#5257138")[4], "")
 
-    // ③ 脏输入 ⇒ **安全失败**（给足四段、缺的补空串；不抛异常 ✗ 别让下载线程进 error 态）
+    // ③ 脏输入 ⇒ **安全失败**（给足五段、缺的补空串；不抛异常 ✗ 别让下载线程进 error 态）
     Array[string] p2 = yyk.parseid("netease#5257138")
-    checkn("段数不足仍给四段", p2.len(), 4)
+    checkn("段数不足仍给五段", p2.len(), 5)
     checkeq("段数不足 -> sign 空", p2[2], "")
     checkeq("段数不足 -> lyric_id 空", p2[3], "")
     Array[string] p3 = yyk.parseid("")
-    checkn("空 id 也给四段", p3.len(), 4)
+    checkn("空 id 也给五段", p3.len(), 5)
     checkeq("空 id -> source 空", p3[0], "")
     Array[string] p4 = yyk.parseid("netease#")
     checkeq("尾段为空 -> id 空", p4[1], "")
@@ -102,8 +109,8 @@ main() {
     checkn("解析出 2 行", rows.len(), 2)
     if rows.len() == 2 {
         Array[string] r0 = rows[0]
-        checkn("行段数 = 10（字段契约）", r0.len(), 10)
-        checkeq("第 0 行 id（复合）", srow.rowid(r0), "netease#509781655#50.lE0OubB4Io#509781655")
+        checkn("行段数 = 11（字段契约，第 11 段 = 封面）", r0.len(), 11)
+        checkeq("第 0 行 id（复合，含 pic_id）", srow.rowid(r0), "netease#509781655#50.lE0OubB4Io#509781655#109951163038292176")
         checkeq("第 0 行 歌名", srow.rowname(r0), "想你就写信 (Live)")
         checkeq("第 0 行 歌手（数组拼成 /）", srow.rowartist(r0), "周杰伦/李硕/张鑫")
         checkeq("第 0 行 专辑", srow.rowalbum(r0), "中国新歌声第二季 第13期")
@@ -112,8 +119,9 @@ main() {
         checkeq("第 0 行 字节数（同上）", srow.rowbytes_text(r0), "0")
         checkeq("第 0 行 音源标记", srow.rowsrc(r0), "yinyueku")
         checkeq("第 0 行 直链（同上）", srow.rowurl(r0), "")
+        checkeq("第 0 行 封面（下载时按 pic_id 现取 -> 空）", srow.rowcover(r0), "")
         check("第 0 行此时**不算**有体积（= 下不了 -> 等阶段 B 补）", not srow.rowhas_size(r0))
-        checkeq("第 1 行 id（复合）", srow.rowid(rows[1]), "netease#5257138#86iypIrrjErTo#5257138")
+        checkeq("第 1 行 id（复合）", srow.rowid(rows[1]), "netease#5257138#86iypIrrjErTo#5257138#109951165671182684")
     }
 
     // ⑤ 缺 lyric_id ⇒ 回落成 id 本身（接口分两栏给，但值通常相同 ⇒ 缺了也别整行丢掉 ✓）

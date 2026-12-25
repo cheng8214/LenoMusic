@@ -143,10 +143,13 @@ export struct DlFlow {
         return true
     }
 
-    // 本轮要不要带歌词：看「同时下载歌词」的勾选态（**现读** ⇒ 改了立刻生效 ✓）
+    // 本轮要不要带歌词 / 封面 / 内嵌：歌词看工具栏勾选框（**现读** ⇒ 改了立刻生效 ✓），
+    //   封面与内嵌看设置里的开关（cfg 在保存设置时已刷新 ✓）
     pri func lyric_flags(): Array[string] {
         Array[string] flags = []
         if lyricBox.is_checked() { flags.add("lyric") }
+        if cfg.cover { flags.add("cover") }
+        if cfg.embed { flags.add("embed") }
         return flags
     }
 
@@ -298,8 +301,8 @@ export struct DlFlow {
         streamRunning = true
         streamCh = threads.channel(65536)
         streamCmd = threads.channel(64)
-        Array[string] f = lyric_flags()
-        f.add("lyric")                                     // 边听边把歌词也带上（与试听同一口径 ✓）
+        // ★ 2026-12-25：边下边播只带歌词 —— 封面/内嵌**不跟**到试听缓存里（试听文件是半成品/共享缓存）
+        Array[string] f = ["lyric"]                        // 边听边把歌词也带上（与试听同一口径 ✓）
         // dlWorker 是宿主传进来的函数值（入口脚本的函数 ✓）；本文件自己的函数现在也能作入口 ✓
         // ★ 2026-10-22：试听文件写 `<outdir>/试听缓存/`，别再混进手动下载目录 ✗
         streamThread = threads.start(dlWorker, oneJob, stream_dir(), streamCh, streamCmd, f, 0, 1)
