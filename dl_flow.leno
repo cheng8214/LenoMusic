@@ -204,6 +204,18 @@ export struct DlFlow {
         }
     }
 
+    // ★ 2026-12-26：托盘「打开下载窗口」—— 已开则置前，未开则开**空窗**。
+    //   ⚠ 与 start_download 不同口径：托盘入口**不能顺手把勾选的歌下起来** ✗（只是开窗 ✓）
+    func open_dl_window() {
+        if reuse_dl_if_open() { return }
+        if not ensure_dir() { return }
+        Array[srow.SongRow] empty = []
+        Array[string] noflags = []
+        dl = dlw.open_download(empty, noflags, outdir(), stateLbl, cfg.workers)
+        stateLbl.set_text("下载窗口已打开（还没有任务 —— 勾选歌曲后点「下载勾选」）")
+        SDL3.markFrameRedraw()
+    }
+
     // 只下歌词（右键菜单 / 已有音频时用）；空任务的提示由宿主先说 ✓
     func open_lyric_only(Array[srow.SongRow] jobs) {
         // ★ 2026-12-02：与 start_download 同一口径 —— 空闲的歌词窗口直接换批（不再显示上一批）

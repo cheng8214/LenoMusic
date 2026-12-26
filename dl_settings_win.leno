@@ -116,6 +116,14 @@ func build_body(Window parent, string defaultCache, OverlayDialog ov, func(DlSet
     ckEmbed.set_tip("MP3 写 ID3v2（APIC 封面 + USLT 歌词）、FLAC 写 VORBIS_COMMENT + PICTURE；其它格式跳过。会改写音频文件本体")
     root.add(ckEmbed, {grow: 0, shrink: 0, align: 1})
 
+    // ---- 系统托盘（★ 2026-12-26；托盘在**启动时**创建 ⇒ 改动重启后生效 ✓）----
+    CheckBox ckTray = SDL3.createCheckBox({text: "启用系统托盘（图标 + 菜单）", checked: cur.trayEnabled, font_size: 13})
+    ckTray.set_tip("启动时创建托盘图标：右键弹菜单（显示主窗口 / 打开下载窗口 / 退出）；改动重启后生效")
+    root.add(ckTray, {grow: 0, shrink: 0, align: 1})
+    CheckBox ckCloseTray = SDL3.createCheckBox({text: "关闭时最小化到托盘（而不退出）", checked: cur.closeToTray, font_size: 13})
+    ckCloseTray.set_tip("点 ✕ 时窗口收进托盘而不是退出程序（需启用托盘；托盘创建失败时自动退回退出）；改动重启后生效")
+    root.add(ckCloseTray, {grow: 0, shrink: 0, align: 1})
+
     // ---- 下载文件名顺序（★ 2026-12-02，用户反馈）----
     var rowName = SDL3.createHBox({h: 34, pad_x: 0, pad_y: 0, spacing: 10})
     rowName.add(SDL3.createLabel({text: "下载文件名顺序", font_size: 13}), {grow: 1, shrink: 1, align: 1})
@@ -241,6 +249,8 @@ func build_body(Window parent, string defaultCache, OverlayDialog ov, func(DlSet
         lyr.set_checked(d.lyric)
         ckCover.set_checked(d.cover)
         ckEmbed.set_checked(d.embed)
+        ckTray.set_checked(d.trayEnabled)
+        ckCloseTray.set_checked(d.closeToTray)
         nameBox.set_selected(0)
         fontBox.set_selected(1)
         lyricBox.set_selected(0)
@@ -271,6 +281,8 @@ func build_body(Window parent, string defaultCache, OverlayDialog ov, func(DlSet
         s.lyric = lyr.is_checked()
         s.cover = ckCover.is_checked()
         s.embed = ckEmbed.is_checked()
+        s.trayEnabled = ckTray.is_checked()
+        s.closeToTray = ckCloseTray.is_checked()
         // 缓存目录：等于默认值 ⇒ 存 ""（跟随输出目录；以后改输出目录缓存也跟着走 ✓）
         string cd = cacheEdit.get_text().trim()
         if cd == defaultCache { cd = "" }

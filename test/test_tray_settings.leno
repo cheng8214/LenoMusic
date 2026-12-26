@@ -1,0 +1,54 @@
+// test_tray_settings.leno — 系统托盘两个设置项的回归（★ 2026-12-26；纯逻辑、无 SDL3 ⇒ 无 GUI 可跑 ✓）
+//
+// 跑（仓库根目录）：leno.exe test\test_tray_settings.leno
+//   （Linux/macOS：leno test/test_tray_settings.leno）
+//
+// ⚠ 会真写配置文件（与 test_settings 同套路）：**测完把原值写回去**，不留痕 ✓
+import jsons
+import "../dl_settings.leno" as cfg
+use cfg.DlSettings
+
+main() {
+    print("=== 托盘设置读写（真文件）===")
+
+    DlSettings keep = cfg.load()          // 先记下原来的（测完放回去 ✓）
+
+    // ---- 出厂默认：两项都开（新装用户不碰设置也有托盘 ✓）----
+    DlSettings def0 = new DlSettings()
+    assert_eq(def0.trayEnabled, true)
+    assert_eq(def0.closeToTray, true)
+
+    // ---- 真文件往返：关 / 开 各一种组合 ----
+    DlSettings t1 = new DlSettings()
+    t1.trayEnabled = false
+    t1.closeToTray = true
+    assert_eq(cfg.save(t1), true)
+    DlSettings b1 = cfg.load()
+    assert_eq(b1.trayEnabled, false)
+    assert_eq(b1.closeToTray, true)
+
+    DlSettings t2 = new DlSettings()
+    t2.trayEnabled = true
+    t2.closeToTray = false
+    assert_eq(cfg.save(t2), true)
+    DlSettings b2 = cfg.load()
+    assert_eq(b2.trayEnabled, true)
+    assert_eq(b2.closeToTray, false)
+
+    // ---- 老配置文件兼容：文件里**没有**这两个键 ⇒ 读回出厂默认（都开）----
+    //   （模拟旧版本写的 settings.json：只含老键 ✓ 应用升级后不能因此丢掉托盘默认值 ✗）
+    jsons.write_file(cfg.store_path(), {version: 1, workers: 3, lyric: true, limit: 20,
+                                         sources: [], sourcesSet: false})
+    DlSettings ob = cfg.load()
+    assert_eq(ob.workers, 3)              // 老键照常读 ✓
+    assert_eq(ob.trayEnabled, true)        // 缺键 ⇒ 保持默认 ✓
+    assert_eq(ob.closeToTray, true)
+
+    // 还原用户原来的设置（与 test_settings 同口径 ✓）
+    cfg.save(keep)
+    DlSettings fin = cfg.load()
+    assert_eq(fin.workers, keep.workers)
+    assert_eq(fin.lyric, keep.lyric)
+
+    print("test_tray_settings passed")
+}
