@@ -1,0 +1,127 @@
+// tray.leno — 系统托盘（★ 2026-12-26：平台差异**只封装在这里** ✓）
+//
+// 方案依据（细节见 LenoSDL3 docs/SDL3常用API与易踩坑速查.md §六 ✓）：
+//   · Windows：SDL 原生托盘菜单是**模态 TrackPopupMenu** ⇒ 菜单开着时主循环被按住、画面冻结 ✗
+//     ⇒ 标准做法（Leno 仓库「模拟时钟」同款）：**不建原生菜单** + interceptTrayClick() 拦图标点击
+//       + createPopMenu 自绘菜单（非模态 ⇒ 不冻结 ✓）
+//   · Linux/macOS：interceptTrayClick 返回 false ⇒ 用 SDL 原生菜单
+//     （2026-12-26 实测：Linux 走 libayatana-appindicator 后端，菜单与回调都正常、非模态 ✓）
+//   · 菜单回调**只置标志**，主循环每拍经 take*() 取意图 ✓
+//     （回调里没法 return false 退主循环 ⇒ 别在回调里直接做窗口操作 ✓）
+//
+// 用法（musicdl_gui.leno）：
+//   bool ok = tray.init(iconPath, "LenoMusic")   // false = 创建失败 ⇒ 关闭到托盘自动失效 ✓
+//   主循环每拍：tray.poll()
+//   意图：tray.takeShow()/takeToggle()/takeDl()/takeExit()（取了即清 ✓）
+//   退出：tray.destroy()（Windows 会先恢复原 WndProc 再销毁 ✓ 顺序已保证）
+import "SDL3" as SDL3
+use SDL3.(Tray, TrayMenu, PopMenu)
+
+// ===== 模块级状态 =====
+// ★ 为什么是模块级变量而不是 struct 字段：菜单回调是闭包 ⇒ 引用模块变量必共享 ✓
+//   （捕获 struct **值**不可靠 ✗ —— 与「模拟时钟」的 _actQuit 等同一处理 ✓）
+Tray?    _tray = null
+PopMenu? _pm   = null
+bool     _hooked = false       // Windows 图标点击拦截是否生效 ✓
+// 意图标志（回调只置标志 ⇒ 主循环消费 ✓）
+bool _wantShow   = false       // 显示 / 恢复主窗口
+bool _wantToggle = false       // 切换显示/隐藏（托盘图标左键 ✓）
+bool _wantDl     = false       // 打开下载窗口
+bool _wantExit   = false       // 退出程序
+// 原生菜单条目指针（Linux 无头自测钩子用 ✓）
+Array[Ptr[u8]] _entries = []
+
+// ===== 创建 =====
+// 返回 true = 托盘就绪；false = 创建失败 ⇒ 调用方**不得拦"关闭到托盘"** ——
+// 没托盘就没入口恢复窗口了 ✗（与「模拟时钟」同口径 ✓）
+export func init(string iconPath, string tooltip): bool {
+    if _tray != null { return true }          // 幂等 ✓
+    Ptr[u8] surf = null
+    if iconPath != "" {
+        surf = SDL3.loadImage(iconPath)       // 失败返回 null ⇒ 托盘用系统默认图标 ✓
+    }
+    Tray? t = SDL3.createTray({icon: surf, tooltip: tooltip})
+    // 创建时 surface 已转成平台图标 ⇒ 随后释放是安全的 ✓（速查表 §六 ✓）
+    if surf != null { SDL3.destroySurface(surf) }
+    if t == null { return false }
+    _tray = t
+    _entries = []
+    // ---- 平台分支 ----
+    if SDL3.interceptTrayClick() {
+        // Windows：自绘菜单。★ **不调 getMenu()** ⇒ SDL 永不开原生模态菜单 ✓
+        _hooked = true
+        PopMenu pm = SDL3.createPopMenu({font_size: 15.0})
+        if pm.made {
+            pm.addItem("显示主窗口", "", func() { _wantShow = true })
+            pm.addItem("打开下载窗口", "", func() { _wantDl = true })
+            pm.addSeparator()
+            pm.addItem("退出", "", func() { _wantExit = true })
+            _pm = pm
+        }
+        // 拦截成功但菜单没建成 ⇒ 托盘只剩图标与 tooltip（静默降级 ✓）
+    } else {
+        // Linux/macOS：原生菜单（非模态 ✓）
+        TrayMenu m = t.getMenu()
+        Ptr[u8] e1 = m.addButton("显示主窗口", func() { _wantShow = true })
+        Ptr[u8] e2 = m.addButton("打开下载窗口", func() { _wantDl = true })
+        m.addSeparator()
+        Ptr[u8] e3 = m.addButton("退出", func() { _wantExit = true })
+        _entries.add(e1)
+        _entries.add(e2)
+        _entries.add(e3)
+    }
+    return true
+}
+
+// ===== 驱动 =====
+// 主循环每拍调（120ms ✓）：Windows 取"图标被点"⇒ 弹自绘菜单 / 置切换意图；
+// 顺带驱动自绘菜单的交互（点菜单外自动收起 ✓）。Linux 原生菜单回调自己置标志 ⇒ 无额外动作 ✓
+export func poll() {
+    if _tray == null { return }
+    if _hooked {
+        var p = SDL3.pollTrayClick()          // [] = 没点；[x, y, 键(1左/2右)] ✓
+        if p.len() >= 3 {
+            int kind = _int(p[2])
+            if kind == 2 {
+                if _pm != null { _pm.showAt(_int(p[0]), _int(p[1])) }   // 右键 ⇒ 弹菜单 ✓
+            } else {
+                _wantToggle = true            // 左键 ⇒ 切换显示/隐藏（由主循环定 ✓）
+            }
+        }
+    }
+    if _pm != null { _pm.poll() }
+}
+
+// ===== 意图消费（取了即清 ✓）=====
+export func alive(): bool      { return _tray != null }
+export func takeShow(): bool   { bool v = _wantShow;   _wantShow = false;   return v }
+export func takeToggle(): bool { bool v = _wantToggle; _wantToggle = false; return v }
+export func takeDl(): bool     { bool v = _wantDl;     _wantDl = false;     return v }
+export func takeExit(): bool   { bool v = _wantExit;   _wantExit = false;   return v }
+
+export func setTooltip(string t) { if _tray != null { _tray.setTooltip(t) } }
+
+// 收起可能开着的自绘菜单（窗口 hide 前调 ✓ 与「模拟时钟」的 _pm.hide() 同口径 ✓）
+export func hideMenu() { if _pm != null { _pm.hide() } }
+
+// 销毁：先 _tray（内部会**先恢复原 WndProc** 再销毁托盘 ✓ 顺序不能反 ✓），再自绘菜单
+export func destroy() {
+    if _tray != null { _tray.destroy() }
+    _tray = null
+    if _pm != null { _pm.destroy() }          // 关菜单字体（窗口由主循环收尾 ✓）
+    _pm = null
+    _hooked = false
+    _wantShow = false
+    _wantToggle = false
+    _wantDl = false
+    _wantExit = false
+    _entries = []
+}
+
+// 无头自测：模拟点原生菜单第 idx 项（0=显示 1=打开下载 2=退出 ✓；Linux 原生菜单路径 ✓）
+// ⚠ 只触发"回调被调"（置意图标志），勾选态不涉及 ⇒ 主循环 take*() 消费才算完整链路 ✓
+export func testClickEntry(int idx): bool {
+    if idx < 0 or idx >= _entries.len() { return false }
+    SDL3.clickTrayEntry(_entries[idx])
+    return true
+}

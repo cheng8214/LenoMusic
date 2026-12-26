@@ -65,6 +65,7 @@ import "./player.leno" as pl                 // 只为了 strip_ext（删歌时�
 import "./dl_history.leno" as hist           // 下载历史（`DDL` 自检要读它的访问器 ✓；窗口那边也用它 ✓）
 import "./search_page.leno" as spg           // 搜索页（★ 2026-10-11 从本文件拧出 ✓ 同理，别名避开字段名 `page`）
 import "./dl_flow.leno" as dlf               // 下载编排 + 边下边播（★ 2026-10-11 从本文件拧出 ✓）
+import "./tray.leno" as tray                 // ★ 2026-12-26：系统托盘（平台差异封装在那边 ✓ 见其文件头）
 
 use SDL3.(Event, Renderer, Window, TitleBar, Label, Button, CheckBox, Table, ProgressBar, HBox, VBox, Edit, SpinBox, Separator, Scancode, ComboBox, ImageView)
 use dlw.DlWindow
@@ -183,6 +184,10 @@ struct MusicDlApp {
     // 自检用：buildMenu 最近一次收到的行号（见文件末的 DCTX 钩子 ✓）
     int gCtxRowSeen = -9              // 期望 0（右击的那一行）
 
+    // ★ 2026-12-26：系统托盘（见 tray.leno ✓）
+    bool trayOk = false               // 托盘创建成功了吗（false ⇒ 关闭到托盘自动失效 ✓ 见 handleEvent）
+    bool winShown = true              // 主窗口可见性**快照**（托盘左键切换用 ✓ 别在回调里现问窗口 ✗）
+
     // ==================== 界面上"可记忆项"的落盘（2026-10-08 ✓ / 2026-10-11 扩面 ✓）====================
     //   ★ 记什么（全部在这里现取一遍界面状态 ✓）：每源条数 / 音源勾选 / 「同时下载歌词」勾选
     //     + **音量 / 循环档 / 输出目录 / 格式过滤 / 窗口尺寸** ✓（★ 2026-12-18：榜单页三项已随退役去掉）
@@ -238,6 +243,31 @@ struct MusicDlApp {
     func onTick() {
         // ★ 边下边播（2026-09 起）：播放器要歌 ⇒ 起**单任务**下载 + 排空回信通道（编排搬去 dl_flow.leno ✓）
         if flow is DlFlow => f { f.tick_playback() }
+        // ★ 2026-12-26：系统托盘意图（菜单回调只置标志 ⇒ 这里在主循环消费 ✓ 见 tray.leno）
+        if trayOk {
+            tray.poll()
+            if tray.takeExit() {
+                onTrayExit()
+            } else if tray.takeShow() {
+                win.show()
+                winShown = true
+                stateLbl.set_text("就绪")
+                SDL3.markFrameRedraw()
+            } else if tray.takeToggle() {
+                // 托盘图标左键：显示 ⇄ 隐藏（与关闭到托盘同一状态口径 ✓）
+                if winShown {
+                    tray.hideMenu()
+                    win.hide()
+                    winShown = false
+                } else {
+                    win.show()
+                    winShown = true
+                }
+                SDL3.markFrameRedraw()
+            } else if tray.takeDl() {
+                if flow is DlFlow => fl5 { fl5.open_dl_window() }   // 已开置前 / 未开开空窗 ✓ 不误下 ✗
+            }
+        }
         // ===== 无头自检钩子：全部收口到下面四个方法（2026-10-11 ✓ 一个都不开 ⇒ 每拍 4 次判断零成本）=====
         selfcheck_dl_tick()        // DDLOPEN（空任务开窗）/ DDL（搜索 -> 下 1 首 -> 查历史）
         selfcheck_play_tick()      // DPLAY（播放/边下边播）/ 关于 / 悬停 / 歌词浮层
@@ -1008,6 +1038,19 @@ struct MusicDlApp {
         if pbar is PlayerBar => b { b.shutdown() }
     }
 
+    // ★ 2026-12-26：托盘「退出」—— 与点 ✕ 同口径（下载中先拦，免得留下半截文件 ✓）
+    func onTrayExit() {
+        if downloadingNow() {
+            SDL3.showMessageBox("LenoMusic",
+                "还有下载在跑 —— 先在下载窗口点「取消」（或关掉它）再退出，免得留下半截文件", 0)
+            return
+        }
+        flush_settings()
+        shutdownAudio()
+        tray.destroy()                              // Windows 会先恢复原 WndProc 再销毁 ✓
+        SDL3.requestExit()
+    }
+
     func handleEvent(Event ev): bool {
         // ★ 2026-10-11：窗口大小跟着记住（窗口是 Resizable 的 ⇒ 下次开机还是这个大小 ✓）
         //   ⚠ 只记**尺寸**：SDL3 模块有 getSize/setSize，但**没有"取窗口位置"的接口** ✗ ⇒ 位置不记
@@ -1033,6 +1076,20 @@ struct MusicDlApp {
             if winClose { win.cancelClose() }      // 只有窗口关闭需要走 cancelClose（框架机制 ✓）
             titleBar.clear_close_request()
             stateLbl.set_text("还有下载在跑 —— 先在下载窗口点「取消」（或关掉它）再退出，免得留下半截文件")
+            SDL3.markFrameRedraw()
+            return true
+        }
+        // ★ 2026-12-26：关闭到托盘 —— **窗口关闭请求**（✕ / 标题栏）⇒ 收进托盘 ✓
+        //   ⚠ 只拦"窗口关闭请求"：SDL_QUIT / requestExit（自检钩子、内部退出）照常真退 ✓
+        //   ⚠ trayOk=false 不拦（没入口恢复 ✗）；下载中上面那道守卫已先拦下 ✓；设置可关 ✓
+        bool winCloseReq = ev.isWindowClose() or titleBar.is_close_requested()
+        if winCloseReq and not ev.isQuit() and cfg.closeToTray and trayOk {
+            if ev.isWindowClose() { win.cancelClose() }
+            if titleBar.is_close_requested() { titleBar.clear_close_request() }
+            tray.hideMenu()                          // 顺手收起可能开着的自绘菜单 ✓
+            win.hide()
+            winShown = false
+            stateLbl.set_text("已最小化到托盘 —— 托盘菜单选「显示主窗口」恢复")
             SDL3.markFrameRedraw()
             return true
         }
@@ -1106,6 +1163,13 @@ struct MusicDlApp {
             }
         }
 
+        // ★ 2026-12-26：系统托盘（图标与任务栏图标同一张 ✓；设置里可关 ✓ cfg.trayEnabled）
+        //   创建失败（无托盘宿主等）⇒ trayOk=false ⇒ 关闭到托盘自动失效 ✓（不拦关闭 ✗）
+        if cfg.trayEnabled {
+            trayOk = tray.init(dirs.join(dirs.res_dir(), "images", "index.png"), "LenoMusic")
+            if not trayOk { print("[musicdl] 系统托盘创建失败 ⇒ 退回仅窗口模式（点 ✕ = 退出）") }
+        }
+
         // 输出目录：★ 2026-10-11 起**记住上次选的**（用户实测：每次开机都要重选一遍 ✗）
         //   没存过 / 存的是空串 ⇒ 出厂默认 = 脚本目录/downloads（与 CLI 版一致，两边的下载文件放一处）
         outdir = dirs.script_dir() + _sep() + "downloads"
@@ -1176,6 +1240,7 @@ struct MusicDlApp {
         //   ⚠ 这里**不能**补 `flush_settings()` ✗：走到这儿窗口已经销毁、控件都 dispose 了，
         //     再读它们（滑块值 / 勾选框）不安全 ⇒ 攒批的落盘一律放在 handleEvent 的退出分支里 ✓
         shutdownAudio()
+        tray.destroy()                             // ★ 2026-12-26：托盘收尾（幂等 ✓ 重复调无害）
         SDL3.ttfQuit()
     }
 

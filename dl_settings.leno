@@ -82,6 +82,12 @@ export struct DlSettings {
     //   embed = 把封面与歌词**内嵌进音频文件**（MP3 ID3v2 / FLAC PICTURE+LYRIC；默认关，会改写音频本体）
     bool cover = true
     bool embed = false
+    // ★ 2026-12-26：系统托盘（见 tray.leno）
+    //   trayEnabled = 创建托盘图标 + 菜单（关 ⇒ 完全不建托盘）
+    //   closeToTray = 点 ✕ / 标题栏关闭时收进托盘而不是退出（关 ⇒ 老行为：点 ✕ = 退出）
+    //   ⚠ 两个都默认开；托盘创建失败时 closeToTray 自动失效（没入口恢复 ⇒ 不拦关闭 ✓ 见 musicdl_gui）
+    bool trayEnabled = true
+    bool closeToTray = true
 }
 
 // 界面字号钳位（脏值回落 100 ✓）
@@ -233,6 +239,9 @@ export func load(): DlSettings {
         // ★ 2026-12-25：封面下载 / 内嵌（缺键 ⇒ 保持默认：封面开、内嵌关 ✓ 老配置照常能读）
         if m.has("cover") { s.cover = jsons.get_bool(m, "cover", s.cover) }
         if m.has("embed") { s.embed = jsons.get_bool(m, "embed", s.embed) }
+        // ★ 2026-12-26：托盘两项（缺键 ⇒ 保持默认：都开 ✓ 老配置照常能读）
+        if m.has("trayEnabled") { s.trayEnabled = jsons.get_bool(m, "trayEnabled", s.trayEnabled) }
+        if m.has("closeToTray") { s.closeToTray = jsons.get_bool(m, "closeToTray", s.closeToTray) }
     }
     return s
 }
@@ -264,7 +273,8 @@ export func save(DlSettings s): bool {
                                         nameorder: clamp_nameorder(s.nameorder),
                                         fontscale: clamp_fontscale(s.fontscale),
                                         lyricmode: clamp_lyricmode(s.lyricmode),
-                                        cover: s.cover, embed: s.embed})
+                                        cover: s.cover, embed: s.embed,
+                                        trayEnabled: s.trayEnabled, closeToTray: s.closeToTray})
     } catch e {
         return false
     }
