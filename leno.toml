@@ -12,8 +12,8 @@ name = "LenoMusic"
 version = "0.2.12"
 
 [requires]
-# source_row(display) 自 LenoSDL3 0.1.1 起提供
-LenoSDL3     = ">=0.1.1"
+# setAppId/setAppName 自 LenoSDL3 0.2.0 起提供（Linux 任务栏图标与文件名解耦）
+LenoSDL3     = ">=0.2.0"
 # 命令行入口（CLI 包的参数解析）
 LenoCLI      = ">=0.1.0"
 # 播放核心（Music 包：audio / Sound / 流式解码）

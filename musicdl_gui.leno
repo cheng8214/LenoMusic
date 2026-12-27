@@ -1853,6 +1853,14 @@ float gPlayLocalDur = 0.0
 Array[string] gPlayNames = ["A - 自检", "B - 自检"]
 
 main() {
+    // ★ 2026-12-27：显式声明应用身份（Linux 任务栏/菜单图标根治 ✓）。
+    //   桌面环境按窗口 app_id/WM_CLASS 匹配 .desktop 显示图标，而 SDL 默认 app_id =
+    //   **可执行文件名**（实测：产物改名 ⇒ 匹配悄悄断 ✗）。setAppId 把身份与文件名
+    //   解耦（LenoSDL3 ≥ 0.2.0）；值必须与 resource.toml `[pack] app_id` 一致（打包器
+    //   按它生成 .desktop ✓）。SDL_Init 是建窗口时懒触发的 ⇒ main() 最前面调即安全 ✓。
+    SDL3.setAppId("LenoMusic")
+    SDL3.setAppName("LenoMusic")
+
     var ex = _env("DEXIT")
     if ex != null { gExitTicks = _int(_str(ex)) }
     var sh = _env("DSHOT")
