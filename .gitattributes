@@ -1,0 +1,12 @@
+# .gitattributes — GitHub 语言统计
+#
+# GitHub 的语言识别只认它内置的 linguist 词典；`.leno` 不在词典里，
+# 于是仓库里唯一的 PowerShell 脚本（tools/release.ps1）就被当成 100% 语言显示，
+# 55 个 .leno 源文件一个都不算（实测：语言栏显示 "PowerShell 100%"，而真实代码几乎全是 Leno）。
+#
+# ★ 2026-12-27：把 .leno 声明为自定义语言 "Leno"，让语言栏反映真实构成。
+#   linguist-language 是 GitHub 官方支持的标记（linguist 会按它归类并计入语言饼图）。
+#   release.ps1 是发布脚本，只占极小比例，标记为 generated 不参与统计（可选，不影响正确性）。
+
+*.leno linguist-language=Leno
+tools/release.ps1 linguist-generated=true
