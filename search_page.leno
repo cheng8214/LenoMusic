@@ -152,6 +152,11 @@ export struct SearchPage {
     string searchErr = ""             // 失败原因（worker 报错时记下，别让"没搜到结果"盖掉真因 ✓）
     int searchHidden = 0              // 本次被隐藏的条数（没大小 = 拿不到直链 ⇒ 不入表 ✓ 见 has_size）
     int busyPhase = 0                 // 进度条脉冲相位（"忙"指示）
+    // ★ 打字即搜（防抖）：输入变化先记下关键词与时刻，停手 600ms 后自动起搜；
+    //   搜索进行中改了词也不丢——等这轮结束，tick 里会接着搜新词。
+    string instantKw = ""             // 待自动搜索的关键词（"" = 无待搜）
+    int instantAt = 0                 // 最后一次输入变化的时刻 ms
+    string lastSearchedKw = ""        // 上一轮实际搜过的词（同词不重复搜）
     int searchT0 = 0                  // 发起时刻（给 DSEARCH 自检报耗时用 ✓）
 
     // ===== 线程入口（宿主给的**函数值** ✓ —— 本文件是模块，自己写的 worker 会被拦 ✗ 见文件头）=====
@@ -455,6 +460,8 @@ export struct SearchPage {
         if limit < 1 { limit = 20 }
 
         searching = true
+        lastSearchedKw = keyword
+        if instantKw == keyword { instantKw = "" }
         searchErr = ""
         searchHidden = 0
         hiddenNoLink = 0
@@ -802,6 +809,17 @@ export struct SearchPage {
         poll_search()
         pulse_busy()
         poll_retry()
+        poll_instant()
+    }
+
+    // 打字即搜的防抖判定（120ms 一拍）：停手满 600ms、词非空、与上轮不同、且不在搜索中才起搜
+    pri func poll_instant() {
+        if instantKw == "" or searching { return }
+        if _int(times.ms()) - instantAt < 600 { return }
+        string kw = instantKw
+        instantKw = ""
+        if kw == lastSearchedKw { return }
+        on_search()
     }
 
     func pulse_busy() {
@@ -885,16 +903,24 @@ export struct SearchPage {
         // ★ 搜索框左边的小音符（2026-10-08 ✓）：`images\music.png`
         //   它是**彩色**图（绿色音符 + 透明底 ✓）⇒ 不用 tint ✓；不给 `image_mode` ⇒ 走默认
         //   `MODE_ASPECT_FIT`（保持比例、完整显示 ✓）—— 给了 1（拉伸）就会被拉变形 ✗
-        var logo = SDL3.createImageView({w: 26, h: 26, image_path: rowIcon})
+        var logo = SDL3.createImageView({w: 28, h: 28, image_path: rowIcon})
         logo.set_tip("音乐下载器：搜歌 -> 勾选 -> 下载（下载目录可在下面改）")
-        row1.add(logo, {grow: 0, shrink: 0, basis: 26, align: 1})
+        row1.add(logo, {grow: 0, shrink: 0, basis: 28, align: 1})
         keywordEdit = SDL3.createEdit({
-            text: "", w: 380, h: 32, font_size: 14,
-            placeholder: "输入歌名 / 歌手，回车或点「搜索」（如：周杰伦 晴天）"
+            text: "", w: 380, h: 34, font_size: 15,
+            placeholder: "输入歌名 / 歌手，打字即搜（如：周杰伦 晴天）"
         })
         keywordEdit.on_enter(func() { on_search() })
+        // ★ 打字即搜：每次输入变化都刷新防抖计时（tick 里停手 600ms 后自动搜）；
+        //   删空只取消待搜、不清现有结果（方便改词重打）。set_text 不触发 on_change，
+        //   程序化填词（右键"搜索这首歌"/自检）不会误触发。
+        keywordEdit.on_change(func() {
+            string kw = keywordEdit.get_text().trim()
+            if kw == "" { instantKw = "" }
+            else { instantKw = kw; instantAt = _int(times.ms()) }
+        })
         row1.add(keywordEdit, {grow: 1, shrink: 1, align: 3})
-        btnSearch = SDL3.createButton({w: 90, h: 32, text: "搜索", type: "primary", font_size: 14})
+        btnSearch = SDL3.createButton({w: 90, h: 34, text: "搜索", type: "primary", font_size: 15})
         btnSearch.set_tip("按勾选的音源搜索（当前只有酷我可用）")
         btnSearch.on_click(func() { on_search() })
         row1.add(btnSearch, {grow: 0, shrink: 0, basis: 90, align: 3})
@@ -972,13 +998,13 @@ export struct SearchPage {
     // ---- ③ 操作行：下载勾选 / 下载选中行 / 歌词开关 / 分组（全选·全不选）/ 已选统计 ----
     func make_action_row(): HBox {
         var row3 = SDL3.createHBox({h: 32, pad_x: 0, pad_y: 0, spacing: 8})
-        dlCheckedBtn = SDL3.createButton({w: 140, h: 30, text: "下载勾选", type: "success", font_size: 13})
+        dlCheckedBtn = SDL3.createButton({w: 140, h: 32, text: "下载勾选", type: "success", font_size: 14})
         dlCheckedBtn.set_tip("下载列表里勾选的歌曲（默认不勾选，挑几首再下）；一首都没勾也能点 —— 会打开（空的）下载窗口，可看「历史」")
         dlCheckedBtn.on_click(func() { if dlChecked != null { dlChecked() } })
         // ★ 2026-10-10（用户口径）：开局就**可点**（不必等搜索结果）—— 空任务照样把窗口开出来 ✓
         dlCheckedBtn.set_enabled(true)
         row3.add(dlCheckedBtn, {grow: 0, shrink: 0, basis: 140, align: 3})
-        dlSelBtn = SDL3.createButton({w: 120, h: 30, text: "下载选中行", font_size: 13})
+        dlSelBtn = SDL3.createButton({w: 120, h: 32, text: "下载选中行", font_size: 14})
         dlSelBtn.set_tip("下载表格里当前选中的行（Ctrl/Shift 可多选）")
         dlSelBtn.on_click(func() { if dlSelected != null { dlSelected() } })
         dlSelBtn.set_enabled(false)
@@ -1001,10 +1027,10 @@ export struct SearchPage {
         //     把它后面的「已选 N / M 首」顶到**行中间**（左侧本该 8px，实测 148px ✗）
         //     （176 = padX14 + 全选70 + spacing8 + 全不选70 + padX14 ✓）
         var selGroup = SDL3.createHBox({w: 176, h: 32, pad_x: 14, pad_y: 0, spacing: 8})
-        selAllBtn = SDL3.createButton({w: 70, h: 30, text: "全选", font_size: 13})
+        selAllBtn = SDL3.createButton({w: 70, h: 32, text: "全选", font_size: 14})
         selAllBtn.on_click(func() { table.check_all(); update_count(); SDL3.markFrameRedraw() })
         selGroup.add(selAllBtn, {grow: 0, shrink: 0, basis: 70, align: 3})
-        selNoneBtn = SDL3.createButton({w: 70, h: 30, text: "全不选", font_size: 13})
+        selNoneBtn = SDL3.createButton({w: 70, h: 32, text: "全不选", font_size: 14})
         selNoneBtn.on_click(func() { table.uncheck_all(); update_count(); SDL3.markFrameRedraw() })
         selGroup.add(selNoneBtn, {grow: 0, shrink: 0, basis: 70, align: 3})
         row3.add(selGroup, {grow: 0, shrink: 0, align: 3})
@@ -1080,16 +1106,16 @@ export struct SearchPage {
             // ★ 图标列（2026-10-08 ✓）：框架的 `image_col` = 把该列画成 **[图标 + 文字]** ✓
             //   ⇒ 图标自然落在**歌名前** ✓（列 1 = 歌名；列 0 是勾选列 ✓ 见 check_col ✓）
             //   18px 图标 + 6px 间距：row_h=26 下看着正好，也不挤掉歌名的地方 ✓
-            image_col: 1, image_size: 18, image_gap: 6,
+            image_col: 1, image_size: 20, image_gap: 6,
             // ★ 默认图标（2026-10-08 框架新增 ✓）：每行都用它 ⇒ **不必逐行 set_row_image** ✗
             //   先前必须每次 set_rows 后重贴（`set_rows` 会清 rowImages ✗ 见 fill_table 的历史注释 ✓）
             //   ⇒ 现在一次给、永不掉 ✓
             image_path: rowIcon,
             // ★ 2026-10-20：排序**保留** —— 表格已提供 `source_row(显示行) → 数据行` 映射，
             //   播放/右键/勾选/下载全走这层，不会再"点 A 放 B" ✓（见 search_page 各访问器 ✓）
-            sortable: true, zebra: true, item_h: 26, header_h: 30, font_size: 14,
+            sortable: true, zebra: true, item_h: 28, header_h: 32, font_size: 14,
             multi_select: true,
-            empty_text: "还没有结果 —— 输入关键词后回车搜索"
+            empty_text: "还没有结果 —— 在上面输入歌名 / 歌手，打字即搜"
         })
         table.on_check(func(int col, Array[int] checked) { update_count() })
         table.on_select(func(int row) { dlSelBtn.set_enabled(row >= 0) })

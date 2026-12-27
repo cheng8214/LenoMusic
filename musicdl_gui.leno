@@ -881,10 +881,10 @@ struct MusicDlApp {
         }
         if dlShot != "" { print("[musicdl] 图标目录（自检）：" + imgDir + "\n") }
         titleBar = SDL3.createTitleBar({
-            title: "Leno 音乐下载器", h: 32, font_size: 14,
+            title: "Leno 音乐下载器", h: 36, font_size: 15, icon_size: 19,
             // ★ 标题前的应用图标（2026-10-07 新增）：只有文字时标题前面空一块、观感差 ✗
             //   与文字**整体**居中/左对齐，尺寸比窗口按钮图标略大一点（18 vs 16 ✓）
-            title_icon: iconApp, title_icon_size: 18,
+            title_icon: iconApp, title_icon_size: 20,
             // ★ 浅灰标题栏（2026-10-09 改 ✓）：标题栏**默认配色是深色**（#262830），
             //   而本应用整体是浅色（页面 #F0F0F5 / 页签 #F5F6F8，`setTheme(lightTheme())` ✓）
             //   ⇒ 头顶压着一整块黑、割裂感强 ✗ ⇒ 改成浅灰工具条 + 深字/深图标 + 底部发丝线 ✓
