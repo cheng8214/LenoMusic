@@ -22,3 +22,7 @@
 onefile   = true
 resources = ["images/**"]
 icon      = "app.ico"
+# Linux 桌面入口身份（LenoLang ≥ 本特性起支持）：dist 产出 LenoMusic.desktop/.png，
+#   Name/Icon/StartupWMClass 都用它 ⇒ 产物改名也不断任务栏图标匹配 ✓。
+# ⚠ 必须与 musicdl_gui.leno main() 里的 SDL3.setAppId("LenoMusic") 一致（打包器看不到代码）
+app_id    = "LenoMusic"
