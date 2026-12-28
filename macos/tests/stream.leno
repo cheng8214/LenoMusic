@@ -1,0 +1,63 @@
+// 与 GUI 共用分片下载和播放器代码，服务端只监听本机回环地址。
+import "./dl_engine.leno" as eng
+import "./player.leno" as pl
+import "WebNet" as net
+import threads
+import files
+
+func downloader(string url, string path, Channel ch): int {
+    var client = net.createClient()
+    defer client.close()
+    client.setTimeout(10000)
+    return eng.dl_one(client, url, path, ch, 0, null)
+}
+main() {
+    string path = "../verify/stream.wav"
+    files.write(path, "")
+    var progress = threads.channel(64)
+    var worker = threads.start(downloader, "http://127.0.0.1:__PORT__/b.wav", path, progress)
+    var player = new pl.Player()
+    player.set_volume(0.0)
+    player.set_queue(["本地信号"], [""], ["本地信号"], "../verify")
+    assert_true(player.play_index(0))
+    assert_eq(player.take_stream_request(), 0)
+    bool started = false
+    bool moving = false
+    int size = 0
+    int expected = 0
+    while worker.state() == "running" {
+        var msg = progress.try_receive()
+        if msg is Array[string] => row {
+            size = _int(row[2])
+            expected = _int(row[3])
+            if not started {
+                player.begin_stream(path)
+                started = true
+            }
+            player.feed_buffer(size, expected)
+            print("分片 " + _str(size) + "/" + _str(expected) + " 已播放 " + _str(player.position()) + " 秒")
+        }
+        if started {
+            player.tick()
+            if not moving and player.position() > 1.0 and size < expected and player.buf_ratio() < 1.0 {
+                moving = true
+                print("下载中已播放 " + _str(player.position()) + " 秒，缓冲占比 " + _str(player.buf_ratio()))
+            }
+        }
+        sleep(100)
+    }
+    int n = _int(worker.join())
+    assert_eq(n, expected)
+    assert_true(moving)
+    player.finish_stream(path)
+    sleep(350)
+    print("下载结束后继续播放，位置 " + _str(player.position()) + " 秒，时长 " + _str(player.duration()) + " 秒")
+    assert_true(player.position() > 1.0)
+    assert_eq(_int(player.duration()), 24)
+    assert_true(player.seek_seconds(10.0))
+    sleep(300)
+    assert_true(player.position() >= 9.9)
+    print("跳转通过，位置 " + _str(player.position()) + " 秒")
+    player.close()
+    progress.close()
+}

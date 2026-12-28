@@ -1,0 +1,19 @@
+import ffi
+
+clib mac_desktop {
+    void lm_listen()
+    i32 lm_take_reopen()
+    i32 lm_finder(str8 path, i32 reveal)
+}
+mac_desktop desktop = null
+
+func shared(): mac_desktop {
+    if desktop == null { desktop = ffi.load("mac/LenoMac.dylib") }
+    return desktop
+}
+
+export func listen() { shared().lm_listen() }
+export func reopened(): bool { return shared().lm_take_reopen() != 0 }
+export func finder(string path, bool reveal): bool {
+    return shared().lm_finder(path, if reveal then 1 else 0) != 0
+}
