@@ -10,6 +10,8 @@
 //     · 单窗口应用（本应用就是）少一条窗口生命周期，打包成 exe 后观感也更整 ✓
 //   ⚠ 浮层只创建**一次**（gDlg），每次打开重建 body —— 反复点齿轮不会在控件表里堆一串隐形浮层 ✓
 //   ⚠ 保存成功改走回调（`onSaved`）：浮层不是 Window，没有同步返回值 ⇒ 调用方在回调里重读配置 ✓
+// ★ 2026-12-28（用户要求）：单页滚动列表改成 **TabControl 分页**（下载 / 界面 / 缓存），
+//   底部「恢复默认 / 取消 / 保存」与提示行固定不动 ✓
 import "SDL3" as SDL3
 import strings
 import dirs
@@ -85,15 +87,19 @@ export func show_settings_overlay(Window parent, string defaultCache, func(DlSet
 // 画设置内容（每次打开重建 ⇒ 数值永远是最新的 ✓）
 // ★ 2026-12-07：正文放 ScrollView、按钮固定底部 —— 跟随系统字体缩放后（125% / 150%）
 //   本来会把说明行和按钮挤在一起 ✗；现在内容多了就滚，按钮永远点得到 ✓
+// ★ 2026-12-28：正文再按 下载 / 界面 / 缓存 分成三个 Tab 页（每页内部仍可滚动 ✓）
 func build_body(Window parent, string defaultCache, OverlayDialog ov, func(DlSettings):void onSaved): VBox {
     int dw = 600
     int dh = 430                              // 正文区高（卡片 470 = 标题行 40 + 正文 430）
     var body = SDL3.createVBox({x: 0, y: 0, w: dw - 4, h: dh, pad_x: 16, pad_y: 8, spacing: 8})
-    ScrollView sv = SDL3.createScrollView({w: dw - 32, h: 340, border: false, bar_w: 8.0,
-                                           bg_color: #00000000})
-    var root = SDL3.createVBox({x: 0, y: 0, w: dw - 52, h: 1, pad_x: 4, pad_y: 0, spacing: 6})
     float wrapW = _float(dw - 76)             // 折行宽度（滚动条 + 两侧 pad 扣掉 ✓）
     DlSettings cur = cfg.load()
+
+    // ==================== 页 0：下载 ====================
+    var pageDl = SDL3.createVBox({pad_x: 0, pad_y: 8, spacing: 0})
+    ScrollView svDl = SDL3.createScrollView({w: dw - 32, h: 292, border: false, bar_w: 8.0,
+                                             fit_w: true, fit_h: true, bg_color: #00000000})
+    var rootDl = SDL3.createVBox({x: 0, y: 0, w: dw - 52, h: 1, pad_x: 4, pad_y: 0, spacing: 6})
 
     // ---- 并行下载线程数（**多首歌同时下**）----
     var row1 = SDL3.createHBox({h: 34, pad_x: 0, pad_y: 0, spacing: 10})
@@ -102,32 +108,27 @@ func build_body(Window parent, string defaultCache, OverlayDialog ov, func(DlSet
                                value: cur.workers, int_mode: true, font_size: 13})
     spin.set_tip("同时下几首：1–" + _str(cfg.WORKERS_MAX) + "。太大只会互相抢带宽，还可能被服务端限流")
     row1.add(spin, {grow: 0, shrink: 0, basis: 96, align: 3})
-    root.add(row1, {grow: 0, shrink: 0, align: 3})
+    rootDl.add(row1, {grow: 0, shrink: 0, align: 3})
 
-    // ---- 默认带歌词（启动时套到工具栏那个勾选框上 ✓）----
+    // ---- 四个开关：两行两列（★ 2026-12-28 用户要求：一排两个、左右对齐 ✓）----
+    //   默认带歌词（启动时套到工具栏那个勾选框上 ✓）/ 打字即搜（★ 2026-12-28；默认关）
     CheckBox lyr = SDL3.createCheckBox({text: "默认同时保存歌词（.lrc）", checked: cur.lyric, font_size: 13})
-    root.add(lyr, {grow: 0, shrink: 0, align: 1})
-
-    // ---- 打字即搜（★ 2026-12-28；默认关，保存后立即生效 ✓）----
     CheckBox ckInstant = SDL3.createCheckBox({text: "输入文字自动搜索（打字即搜）", checked: cur.instantSearch, font_size: 13})
     ckInstant.set_tip("开：停止输入 600ms 后自动搜索；关（默认）：只按「搜索」按钮或回车才搜，避免边打边搜")
-    root.add(ckInstant, {grow: 0, shrink: 0, align: 1})
+    var rowCkA = SDL3.createHBox({h: 30, pad_x: 0, pad_y: 0, spacing: 10})
+    rowCkA.add(lyr, {grow: 1, shrink: 1, align: 1})
+    rowCkA.add(ckInstant, {grow: 1, shrink: 1, align: 1})
+    rootDl.add(rowCkA, {grow: 0, shrink: 0, align: 3})
 
-    // ---- 封面下载 / 内嵌（★ 2026-12-25，参考 Aria；所有音源都支持封面）----
+    // 封面下载 / 内嵌（★ 2026-12-25，参考 Aria；所有音源都支持封面）
     CheckBox ckCover = SDL3.createCheckBox({text: "同时下载封面（同名 .jpg）", checked: cur.cover, font_size: 13})
     ckCover.set_tip("下载音频时尽量取专辑封面存到音频旁（同名 .jpg）；所有音源都支持；取不到就跳过，不影响下载")
-    root.add(ckCover, {grow: 0, shrink: 0, align: 1})
     CheckBox ckEmbed = SDL3.createCheckBox({text: "把封面与歌词内嵌进音频文件", checked: cur.embed, font_size: 13})
     ckEmbed.set_tip("MP3 写 ID3v2（APIC 封面 + USLT 歌词）、FLAC 写 VORBIS_COMMENT + PICTURE；其它格式跳过。会改写音频文件本体")
-    root.add(ckEmbed, {grow: 0, shrink: 0, align: 1})
-
-    // ---- 系统托盘（★ 2026-12-26；托盘在**启动时**创建 ⇒ 改动重启后生效 ✓）----
-    CheckBox ckTray = SDL3.createCheckBox({text: "启用系统托盘（图标 + 菜单）", checked: cur.trayEnabled, font_size: 13})
-    ckTray.set_tip("启动时创建托盘图标：右键弹菜单（显示主窗口 / 打开下载窗口 / 退出）；改动重启后生效")
-    root.add(ckTray, {grow: 0, shrink: 0, align: 1})
-    CheckBox ckCloseTray = SDL3.createCheckBox({text: "关闭时最小化到托盘（而不退出）", checked: cur.closeToTray, font_size: 13})
-    ckCloseTray.set_tip("点 ✕ 时窗口收进托盘而不是退出程序（需启用托盘；托盘创建失败时自动退回退出）；改动重启后生效")
-    root.add(ckCloseTray, {grow: 0, shrink: 0, align: 1})
+    var rowCkB = SDL3.createHBox({h: 30, pad_x: 0, pad_y: 0, spacing: 10})
+    rowCkB.add(ckCover, {grow: 1, shrink: 1, align: 1})
+    rowCkB.add(ckEmbed, {grow: 1, shrink: 1, align: 1})
+    rootDl.add(rowCkB, {grow: 0, shrink: 0, align: 3})
 
     // ---- 下载文件名顺序（★ 2026-12-02，用户反馈）----
     var rowName = SDL3.createHBox({h: 34, pad_x: 0, pad_y: 0, spacing: 10})
@@ -140,24 +141,7 @@ func build_body(Window parent, string defaultCache, OverlayDialog ov, func(DlSet
     Button renameBtn = SDL3.createButton({w: 110, h: 30, text: "批量改名…", type: "dark", font_size: 12})
     renameBtn.set_tip("把**历史记录里**的已下载文件改成上面选的顺序（同名 .lrc / .lrcx 一起改）")
     rowName.add(renameBtn, {grow: 0, shrink: 0, basis: 110, align: 3})
-    root.add(rowName, {grow: 0, shrink: 0, align: 3})
-
-    // ---- 界面字号（★ 2026-12-02：小屏/笔记本）----
-    var rowFont = SDL3.createHBox({h: 34, pad_x: 0, pad_y: 0, spacing: 10})
-    rowFont.add(SDL3.createLabel({text: "界面字号（重启后生效）", font_size: 13}), {grow: 1, shrink: 1, align: 1})
-    int fsel = 1
-    if cur.fontscale <= 95 { fsel = 0 } eif cur.fontscale >= 108 { fsel = 2 }
-    ComboBox fontBox = SDL3.createComboBox({w: 170, h: 30, font_size: 13, item_h: 26,
-        selected: fsel,
-        items: ["小（90%）", "标准（100%）", "大（115%）"],
-        tip: "实际字号 = 系统缩放 × 这里的比例（跟随系统显示缩放 / Windows 文本大小）；改完重启应用生效"})
-    rowFont.add(fontBox, {grow: 0, shrink: 0, basis: 170, align: 3})
-    root.add(rowFont, {grow: 0, shrink: 0, align: 3})
-    // 当前系统缩放（方便用户知道"标准 100%"已经跟着系统放大了 ✓）
-    // ★ 2026-12-25（高分屏适配）：显示缩放走框架密度层（getUIScale），Windows「文本大小」走 getSystemFontScale
-    int sysPct = _int(SDL3.getUIScale() * SDL3.getSystemFontScale() * 100.0 + 0.5)
-    root.add(SDL3.dialogLabel("系统缩放：" + _str(sysPct) + "%（自动跟随；上面选的是相对系统的倍数）", 11),
-             {grow: 0, shrink: 0, align: 0})
+    rootDl.add(rowName, {grow: 0, shrink: 0, align: 3})
 
     // ---- 歌词模式（原文 / 译文 / 双语）----
     var rowLyric = SDL3.createHBox({h: 34, pad_x: 0, pad_y: 0, spacing: 10})
@@ -169,11 +153,52 @@ func build_body(Window parent, string defaultCache, OverlayDialog ov, func(DlSet
         items: ["双语（原文 + 译文）", "只要原文", "只要译文"],
         tip: "网易云 / 酷我支持译文；其它源没有译文时按原文保存"})
     rowLyric.add(lyricBox, {grow: 0, shrink: 0, basis: 210, align: 3})
-    root.add(rowLyric, {grow: 0, shrink: 0, align: 3})
+    rootDl.add(rowLyric, {grow: 0, shrink: 0, align: 3})
+    svDl.set_content(rootDl)
+    pageDl.add(svDl, {grow: 1, shrink: 1, align: 3})
+
+    // ==================== 页 1：界面 ====================
+    var pageUi = SDL3.createVBox({pad_x: 0, pad_y: 8, spacing: 0})
+    ScrollView svUi = SDL3.createScrollView({w: dw - 32, h: 292, border: false, bar_w: 8.0,
+                                             fit_w: true, fit_h: true, bg_color: #00000000})
+    var rootUi = SDL3.createVBox({x: 0, y: 0, w: dw - 52, h: 1, pad_x: 4, pad_y: 0, spacing: 6})
+
+    // ---- 界面字号（★ 2026-12-02：小屏/笔记本）----
+    var rowFont = SDL3.createHBox({h: 34, pad_x: 0, pad_y: 0, spacing: 10})
+    rowFont.add(SDL3.createLabel({text: "界面字号（重启后生效）", font_size: 13}), {grow: 1, shrink: 1, align: 1})
+    int fsel = 1
+    if cur.fontscale <= 95 { fsel = 0 } eif cur.fontscale >= 108 { fsel = 2 }
+    ComboBox fontBox = SDL3.createComboBox({w: 170, h: 30, font_size: 13, item_h: 26,
+        selected: fsel,
+        items: ["小（90%）", "标准（100%）", "大（115%）"],
+        tip: "实际字号 = 系统缩放 × 这里的比例（跟随系统显示缩放 / Windows 文本大小）；改完重启应用生效"})
+    rowFont.add(fontBox, {grow: 0, shrink: 0, basis: 170, align: 3})
+    rootUi.add(rowFont, {grow: 0, shrink: 0, align: 3})
+    // 当前系统缩放（方便用户知道"标准 100%"已经跟着系统放大了 ✓）
+    // ★ 2026-12-25（高分屏适配）：显示缩放走框架密度层（getUIScale），Windows「文本大小」走 getSystemFontScale
+    int sysPct = _int(SDL3.getUIScale() * SDL3.getSystemFontScale() * 100.0 + 0.5)
+    rootUi.add(SDL3.dialogLabel("系统缩放：" + _str(sysPct) + "%（自动跟随；上面选的是相对系统的倍数）", 11),
+               {grow: 0, shrink: 0, align: 0})
+
+    // ---- 系统托盘（★ 2026-12-26；托盘在**启动时**创建 ⇒ 改动重启后生效 ✓）----
+    CheckBox ckTray = SDL3.createCheckBox({text: "启用系统托盘（图标 + 菜单）", checked: cur.trayEnabled, font_size: 13})
+    ckTray.set_tip("启动时创建托盘图标：右键弹菜单（显示主窗口 / 打开下载窗口 / 退出）；改动重启后生效")
+    rootUi.add(ckTray, {grow: 0, shrink: 0, align: 1})
+    CheckBox ckCloseTray = SDL3.createCheckBox({text: "关闭时最小化到托盘（而不退出）", checked: cur.closeToTray, font_size: 13})
+    ckCloseTray.set_tip("点 ✕ 时窗口收进托盘而不是退出程序（需启用托盘；托盘创建失败时自动退回退出）；改动重启后生效")
+    rootUi.add(ckCloseTray, {grow: 0, shrink: 0, align: 1})
+    svUi.set_content(rootUi)
+    pageUi.add(svUi, {grow: 1, shrink: 1, align: 3})
+
+    // ==================== 页 2：缓存 ====================
+    var pageCache = SDL3.createVBox({pad_x: 0, pad_y: 8, spacing: 0})
+    ScrollView svCache = SDL3.createScrollView({w: dw - 32, h: 292, border: false, bar_w: 8.0,
+                                                fit_w: true, fit_h: true, bg_color: #00000000})
+    var rootCache = SDL3.createVBox({x: 0, y: 0, w: dw - 52, h: 1, pad_x: 4, pad_y: 0, spacing: 6})
 
     // ---- 试听（边下边播）缓存目录 ----
-    root.add(SDL3.createLabel({text: "试听缓存目录（边下边播的文件放这里，和手动下载分开）", font_size: 13}),
-             {grow: 0, shrink: 0, align: 0})
+    rootCache.add(SDL3.createLabel({text: "试听缓存目录（边下边播的文件放这里，和手动下载分开）", font_size: 13}),
+                  {grow: 0, shrink: 0, align: 0})
     var rowCache = SDL3.createHBox({h: 32, pad_x: 0, pad_y: 0, spacing: 8})
     string shown = if cur.cachedir != "" then cur.cachedir else defaultCache
     Edit cacheEdit = SDL3.createEdit({text: shown, w: 300, h: 28, font_size: 12,
@@ -189,20 +214,30 @@ func build_body(Window parent, string defaultCache, OverlayDialog ov, func(DlSet
     rowCache.add(defBtn, {grow: 0, shrink: 0, basis: 60, align: 3})
     rowCache.add(openBtn, {grow: 0, shrink: 0, basis: 60, align: 3})
     rowCache.add(clearBtn, {grow: 0, shrink: 0, basis: 60, align: 3})
-    root.add(rowCache, {grow: 0, shrink: 0, align: 3})
+    rootCache.add(rowCache, {grow: 0, shrink: 0, align: 3})
     Label cacheInfo = SDL3.dialogLabel("当前缓存占用：" + strings.fmt_size(cache_size(shown)), 11)
-    root.add(cacheInfo, {grow: 0, shrink: 0, align: 0})
+    rootCache.add(cacheInfo, {grow: 0, shrink: 0, align: 0})
 
     // ---- 说明（存哪儿 / 什么时候生效）----
     //   ⚠ 路径长：系统字体缩放后一行放不下 ⇒ 折行，别被卡片右侧裁掉 ✗
-    root.add(SDL3.createLabel({text: "默认缓存目录：" + defaultCache, font_size: 11,
-                               wrap: true, wrap_w: wrapW}), {grow: 0, shrink: 0, align: 0})
-    root.add(SDL3.createLabel({text: "配置文件：" + cfg.store_path(), font_size: 11,
-                               wrap: true, wrap_w: wrapW}), {grow: 0, shrink: 0, align: 0})
-    Label note = SDL3.dialogLabel("线程数对**下一次**开始下载生效（正在下的那批不动）", 11)
-    root.add(note, {grow: 0, shrink: 0, align: 0})
+    rootCache.add(SDL3.createLabel({text: "默认缓存目录：" + defaultCache, font_size: 11,
+                                    wrap: true, wrap_w: wrapW}), {grow: 0, shrink: 0, align: 0})
+    rootCache.add(SDL3.createLabel({text: "配置文件：" + cfg.store_path(), font_size: 11,
+                                    wrap: true, wrap_w: wrapW}), {grow: 0, shrink: 0, align: 0})
+    svCache.set_content(rootCache)
+    pageCache.add(svCache, {grow: 1, shrink: 1, align: 3})
 
-    // ---- 按钮行（固定在滚动区下方 ✓）----
+    // ==================== TabControl：下载 / 界面 / 缓存 ====================
+    var tabs = SDL3.createTabControl({x: 0, y: 0, w: dw - 32, h: 340, tabs: ["下载", "界面", "缓存"], active: 0,
+                                      show_header: true, border: false, bg_color: #F5F6F8FF})
+    tabs.setPageLayout(0, pageDl)
+    tabs.setPageLayout(1, pageUi)
+    tabs.setPageLayout(2, pageCache)
+
+    // 提示行（全局可见 —— 保存失败/批量改名结果别藏进某个页里看不到 ✗）
+    Label note = SDL3.dialogLabel("线程数对**下一次**开始下载生效（正在下的那批不动）", 11)
+
+    // ---- 按钮行（固定在页签区下方 ✓）----
     Button resetBtn = SDL3.createButton({w: 100, h: 32, text: "恢复默认", type: "dark", font_size: 13})
     Button cancelBtn = SDL3.createButton({w: 90, h: 32, text: "取消", type: "dark", font_size: 13})
     Button okBtn = SDL3.createButton({w: 90, h: 32, text: "保存", type: "primary", font_size: 13})
@@ -315,8 +350,8 @@ func build_body(Window parent, string defaultCache, OverlayDialog ov, func(DlSet
             SDL3.markFrameRedraw()
         }
     })
-    sv.set_content(root)
-    body.add(sv, {grow: 1, shrink: 1, align: 3})
+    body.add(tabs, {grow: 1, shrink: 1, align: 3})
+    body.add(note, {grow: 0, shrink: 0, align: 0})
     body.add(btnRow, {grow: 0, shrink: 0, align: 3})
     return body
 }

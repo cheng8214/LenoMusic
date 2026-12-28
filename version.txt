@@ -1,5 +1,5 @@
 {
-  "version": "0.2.13",
+  "version": "0.2.14",
   "url": "https://github.com/cheng8214/LenoMusic/releases",
-  "note": ""
+  "note": "修复 QQ / 网易云 / 酷狗 音源与搜索；新增设置 Tab 分页、版本号显示与更新提示"
 }

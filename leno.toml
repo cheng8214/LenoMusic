@@ -9,7 +9,7 @@
 
 [package]
 name = "LenoMusic"
-version = "0.2.13"
+version = "0.2.14"
 
 [requires]
 # setAppId/setAppName 自 LenoSDL3 0.2.0 起提供（Linux 任务栏图标与文件名解耦）

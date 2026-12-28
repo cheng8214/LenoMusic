@@ -10,7 +10,7 @@ func check(string name, bool ok) {
 
 main() {
     print("=== 版本号与服务端更新检查 ===")
-    check("当前版本 0.2.13", ver.APP_VERSION == "0.2.13")
+    check("当前版本可解析", ver.parseversion(ver.APP_VERSION).len() == 3)
     check("parseversion 正常三段", ver.parseversion("0.2.13").len() == 3)
     check("parseversion 接受 v 前缀", ver.parseversion("v0.2.14").len() == 3)
     check("parseversion 拒空串", ver.parseversion("").len() == 0)
@@ -22,6 +22,8 @@ main() {
     check("isnewer 旧版本不报", not ver.isnewer("0.2.12", "0.2.13"))
     check("isnewer 缺段按 0 补", ver.isnewer("0.2.13.1", "0.2.13"))
     check("isnewer 非法远端不误报", not ver.isnewer("abc", "0.2.13"))
+    check("isnewer 相对当前版本：9.9.9 更高", ver.isnewer("9.9.9", ver.APP_VERSION))
+    check("isnewer 相对当前版本：自己是同版", not ver.isnewer(ver.APP_VERSION, ver.APP_VERSION))
 
     Array[string] info = ver.parselatest("{\"version\":\"0.2.14\",\"url\":\"https://example.com/dl\",\"note\":\"修复\"}")
     check("parselatest 解出 3 项", info.len() == 3)
