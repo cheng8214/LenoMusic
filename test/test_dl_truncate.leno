@@ -1,0 +1,217 @@
+// test_dl_truncate.leno —— 下载"半截被当成完成"的回归（离线：本机服务端）
+//
+// 背景（2026-12-28，用户实测："部分歌曲下载后播放到一半就播不了 / 下载目录里带 @ 前缀的都放不完"）：
+//   dl_one 旧实现只按 `statusCode` 判成功，不看 curl 的传输结果：
+//     ① 服务端忽略 Range 回整包 200，配着 30s 总时限 ⇒ 大文件/慢链路被中途掐断（curlCode=28），
+//        statusCode 仍是 200、正文只有半截 ⇒ 旧代码直接落盘并 return n ⇒ 半截文件被当"完成"改名 ✗
+//     ② 206 分片请求中途断流（curlCode!=0）且正文为空 ⇒ 旧代码 `if blen == 0 { if got > 0 { return got } }`
+//        把已下的前一半当"下完" ✗
+//   ⇒ 本测试钉住：只要传输没完整，dl_one 绝不能返回 >0 的成功字节数；
+//     分片中途断流要能续传补完，且最终文件逐字节正确。
+//
+// 三组：
+//   ① 正常 206 分片（多片拼接）—— 对照，逐字节核对
+//   ② 200 整包但连接中途掐断（声明 Content-Length=N 只发一半）—— 必须返回 -1，不能当成功
+//   ③ 206 第 2 片中途断流 —— 必须续传补完，最终字节数/内容完全正确
+import threads
+import sockets
+import strings
+import dirs
+import files
+import times
+import "WebNet" as net
+import "../dl_engine.leno" as eng
+
+int PASSED = 0
+int FAILED = 0
+
+func ok(string name, bool cond) {
+    if cond {
+        PASSED = PASSED + 1
+        print("  [ok] " + name)
+    } else {
+        FAILED = FAILED + 1
+        print("  [FAIL] " + name)
+    }
+}
+
+const int BLOCK = 1024
+const int CHUNK_N = 1048576
+const int TOTAL = 1048576 + 524288        // 1.5 MB > CHUNK(1MB) ⇒ 至少 2 片
+
+func body_of(int n): string {
+    Array[int] b = []
+    for n to i { b.add((65 + (i % 26)) % 127) }
+    return strings.from_bytes(b)
+}
+
+func body(): string {
+    return body_of(BLOCK).rep(TOTAL / BLOCK)
+}
+
+// 取请求里的 Range 起点（没有 ⇒ 0）
+func req_start(string req): int {
+    int p = strings.find(req, "Range: bytes=")
+    if p < 0 { return 0 }
+    string rest = req.slice(p + 13, req.len())
+    int dash = strings.find(rest, "-")
+    string head = rest
+    if dash > 0 { head = rest.slice(0, dash - 1) }
+    return _int_or(head.trim(), 0)
+}
+
+func send_206(Socket cli, int start, int end, int total, string full) {
+    int e = end
+    if e > total - 1 { e = total - 1 }
+    string part = strings.byte_slice(full, start, e)
+    string hdr = "HTTP/1.1 206 Partial Content\r\nContent-Type: application/octet-stream\r\n" +
+                 "Accept-Ranges: bytes\r\nContent-Range: bytes " + _str(start) + "-" + _str(e) + "/" + _str(total) + "\r\n" +
+                 "Content-Length: " + _str(part.byte_len()) + "\r\nConnection: close\r\n\r\n"
+    cli.send(hdr + part)
+}
+
+// 服务端 mode：0 = 正常 206；1 = 200 整包但只发一半就断；2 = 第 2 片（start>0）先断流一次
+func server_entry(int port, int mode) {
+    var srv = sockets.listen("127.0.0.1", port)
+    if srv == null { return }
+    string full = body()
+    int seen = 0
+    int n = 0
+    while n < 60 {
+        var cli = srv.accept()
+        if cli == null { break }
+        cli.set_timeout(5000)
+        string req = ""
+        int g = 0
+        while g < 60 {
+            if strings.has(req, "\r\n\r\n") { break }
+            string part = cli.recv(4096)
+            if part == null or part == "" { break }
+            req = req + part
+            g = g + 1
+        }
+        if req == "" {
+            cli.close()
+            n = n + 1
+            continue
+        }
+        if strings.has(req, "/quit") { cli.send("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok"); cli.close(); break }
+        int st = req_start(req)
+        if mode == 1 {
+            // 200 整包，Content-Length 声明满长，但实际只发一半就关连接
+            string hdr = "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: " + _str(TOTAL) + "\r\nConnection: close\r\n\r\n"
+            string half = strings.byte_slice(full, 0, TOTAL / 2 - 1)
+            cli.send(hdr + half)
+            cli.close()
+        } else if mode == 3 and st > 0 and seen == 0 {
+            // 第 2 片：合法的 206 头 + 空正文（旧代码 blen==0 且 got>0 会把已下的部分当"下完" ✗）
+            seen = 1
+            string hdr = "HTTP/1.1 206 Partial Content\r\nContent-Type: application/octet-stream\r\n" +
+                         "Content-Range: bytes " + _str(st) + "-" + _str(st) + "/" + _str(TOTAL) + "\r\n" +
+                         "Content-Length: 0\r\nConnection: close\r\n\r\n"
+            cli.send(hdr)
+            cli.close()
+        } else if mode == 2 and st > 0 and seen == 0 {
+            // 第 2 片：声明完整长度，只发 100 字节就断
+            seen = 1
+            int e = st + CHUNK_N - 1
+            if e > TOTAL - 1 { e = TOTAL - 1 }
+            string hdr = "HTTP/1.1 206 Partial Content\r\nContent-Type: application/octet-stream\r\n" +
+                         "Content-Range: bytes " + _str(st) + "-" + _str(e) + "/" + _str(TOTAL) + "\r\n" +
+                         "Content-Length: " + _str(e - st + 1) + "\r\nConnection: close\r\n\r\n"
+            cli.send(hdr + strings.byte_slice(full, st, st + 99))
+            cli.close()
+        } else {
+            send_206(cli, st, st + CHUNK_N - 1, TOTAL, full)
+            cli.close()
+        }
+        n = n + 1
+    }
+    srv.close()
+}
+
+func wait_up(int port): bool {
+    int t = 0
+    while t < 100 {
+        var p = sockets.connect("127.0.0.1", port)
+        if p != null { p.close(); return true }
+        threads.sleep(50)
+        t = t + 1
+    }
+    return false
+}
+
+func stop_server(int port) {
+    var c = sockets.connect("127.0.0.1", port)
+    if c != null {
+        c.send("GET /quit HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n")
+        c.recv(64)
+        c.close()
+    }
+}
+
+main() {
+    print("=== dl_one 半截下载回归 ===")
+    string outdir = dirs.join(_tmpdir(), "lenomusic_dl_trunc_" + _str(times.ms()))
+    dirs.mkdir_p(outdir)
+    string full = body()
+
+    // ---------- ① 正常 206 分片 ----------
+    int p1 = 39941
+    threads.start(server_entry, p1, 0)
+    if not wait_up(p1) { print("  [FAIL] 服务端①没起来"); FAILED = FAILED + 1 }
+    var c1 = net.createClient()
+    c1.setTimeout(8000)
+    string f1 = dirs.join(outdir, "ok206.bin")
+    int got1 = eng.dl_one(c1, "http://127.0.0.1:" + _str(p1) + "/s", f1, threads.channel(64), 0, threads.channel(4))
+    ok("① 正常 206 分片：返回完整字节数", got1 == TOTAL)
+    ok("① 文件逐字节正确", files.read(f1) == full)
+    c1.close()
+    stop_server(p1)
+
+    // ---------- ② 200 整包中途掐断 ----------
+    int p2 = 39942
+    threads.start(server_entry, p2, 1)
+    if not wait_up(p2) { print("  [FAIL] 服务端②没起来"); FAILED = FAILED + 1 }
+    var c2 = net.createClient()
+    c2.setTimeout(8000)
+    string f2 = dirs.join(outdir, "cut200.bin")
+    int got2 = eng.dl_one(c2, "http://127.0.0.1:" + _str(p2) + "/s", f2, threads.channel(64), 0, threads.channel(4))
+    ok("② 200 中途掐断：不能当成功（返回 -1）", got2 == -1)
+    ok("② 不能留下一个看着是成品的半截文件（不该等于满长）", not files.exists(f2) or files.size(f2) != TOTAL)
+    c2.close()
+    stop_server(p2)
+
+    // ---------- ③ 206 第 2 片中途断流 ----------
+    int p3 = 39943
+    threads.start(server_entry, p3, 2)
+    if not wait_up(p3) { print("  [FAIL] 服务端③没起来"); FAILED = FAILED + 1 }
+    var c3 = net.createClient()
+    c3.setTimeout(8000)
+    string f3 = dirs.join(outdir, "drop206.bin")
+    int got3 = eng.dl_one(c3, "http://127.0.0.1:" + _str(p3) + "/s", f3, threads.channel(64), 0, threads.channel(4))
+    ok("③ 206 断流后续传补完：字节数完整", got3 == TOTAL)
+    ok("③ 206 断流续传后内容逐字节正确", files.exists(f3) and files.read(f3) == full)
+    c3.close()
+    stop_server(p3)
+
+    // ---------- ④ 206 空正文（旧代码 got>0 直接返回 got）----------
+    int p4 = 39944
+    threads.start(server_entry, p4, 3)
+    if not wait_up(p4) { print("  [FAIL] 服务端④没起来"); FAILED = FAILED + 1 }
+    var c4 = net.createClient()
+    c4.setTimeout(8000)
+    string f4 = dirs.join(outdir, "empty206.bin")
+    int got4 = eng.dl_one(c4, "http://127.0.0.1:" + _str(p4) + "/s", f4, threads.channel(64), 0, threads.channel(4))
+    ok("④ 206 空正文：不能把已下的部分当完成（字节数完整）", got4 == TOTAL)
+    ok("④ 206 空正文后重试补完：内容逐字节正确", files.exists(f4) and files.read(f4) == full)
+    c4.close()
+    stop_server(p4)
+
+    try { files.delete(f1) } catch e { print("") }
+    try { files.delete(f2) } catch e { print("") }
+    try { files.delete(f3) } catch e { print("") }
+    try { files.delete(f4) } catch e { print("") }
+
+    print("=== 结果：" + _str(PASSED) + " passed / " + _str(FAILED) + " failed ===")
+}

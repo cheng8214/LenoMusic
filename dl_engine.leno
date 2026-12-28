@@ -583,66 +583,138 @@ export func search_entry(Array[string] srcids, string keyword, int limit, any ch
 //   ⚠ 唯一值得留的知识点：**下载是顺序追加写、文件前缀自洽**，所以"半截文件也能播"——
 //     这正是边下边播能成立的前提（见 dl_one 那边每一片的追加写 ✓）
 
+// "bytes 0-1048575/26012257" 里的**起始偏移**；解析不出来返回 -1
+//   用途：校验 206 的起点确实是我们要的 got —— 服务端/中间缓存无视 Range 从 0 开始回时，
+//   直接追加会把已下内容拼成"重复前缀"（文件能读出前半段、后半段全乱 ⇒ 像损坏 ✓）
+func rangestart(string cr): int {
+    if cr == "" { return -1 }
+    string s = cr.trim()
+    if s.to_lower().starts_with("bytes ") { s = s.slice(6, s.len()).trim() }
+    int dash = strings.find(s, "-")
+    if dash <= 0 { return -1 }
+    string head = s.slice(0, dash - 1).trim()
+    if head == "" { return -1 }
+    for head.byte_len() to i {
+        var b = head.byte(i)
+        if b is int {
+            if b < 48 or b > 57 { return -1 }
+        }
+    }
+    return _int(head)
+}
+
+// 把一片正文落盘：got==0 ⇒ 覆盖写；否则顺序追加（前缀自洽，半截也能播的前提 ✓）
+func write_chunk(string outpath, int got, string raw) {
+    if got <= 0 {
+        files.write(outpath, raw)
+    } else {
+        var f = files.open(outpath, "ab")
+        defer f.close()  // ★ 磁盘满 / 被杀时 write 抛出去也不漏句柄（defer 绑本块 ⇒ 每片都关 ✓）
+        f.write(raw)
+    }
+}
+
 export func dl_one(HttpClient client, string link, string outpath, any ch, int jobIdx, any cmd): int {
     int got = fsize(outpath)          // 本地已有的部分 ⇒ 从这里续传
     int total = -1                    // 远端真实总长（来自 Content-Range），未知 = -1
-    int retries = 0
+    int retries = 0                   // **连续无进展**的失败计数（有字节落盘就清零）
     while true {
         if waitcmd(cmd) == "cancel" { return -2 }
         int end = got + CHUNK - 1
         client.replaceHeaders(["Range: bytes=" + _str(got) + "-" + _str(end)])
         Response r = client.get(link)
-        if r.statusCode == 200 {
-            // 服务端忽略 Range ⇒ 整体覆盖写（一次性，粒度就到不了更细了 —— 但结果正确 ✓）
+        int rc = r.curlCode
+
+        // ---- 200：服务端忽略 Range ⇒ 整包返回 ----
+        //   ⚠★ 2026-12-28（用户实测：下载后播放到一半就停 / @ 半截文件）：只有
+        //   `curlCode == 0` 才说明正文完整。超时(28)/断流(18/56) 时 statusCode 也已经是 200、
+        //   正文却只有半截 —— 旧代码无条件落盘并 return n ⇒ 半截文件被当"完成"改名成正式名 ✗
+        if r.statusCode == 200 and rc == 0 {
             files.write(outpath, r.rawBody())
             int n = fsize(outpath)
             sendmsg(ch, ["progress", _str(jobIdx), _str(n), _str(n), outpath])
             return n
         }
+        // ---- 416：Range 不可满足（请求起点 ≥ 远端总长）----
         if r.statusCode == 416 {
-            // Range 不可满足 ⇒ 本地文件已不低于远端长度 ⇒ 视为已完成（也覆盖"上次下完了"）
-            if got > 0 { return got }
-            retries = retries + 1
-            if retries > 1 { return -1 }
-            continue
-        }
-        if r.statusCode != 206 {
-            // 网络抖动 / 5xx / 被限流：重试几次再放弃
+            int t = totalfromrange(r.getHeader("content-range"))
+            // t 来自 "Content-Range: bytes */N"（totalfromrange 按 "/" 切，兼容这种形态）
+            if got > 0 and (t <= 0 or got == t) { return got }
+            if t > 0 and got > t {
+                // 本地比远端还长 ⇒ 残留/坏文件：清掉重下（否则永远对不上总长）
+                rmquiet(outpath)
+                got = 0
+            }
             retries = retries + 1
             if retries > MAXRETRY { return -1 }
             continue
         }
-        string raw = r.rawBody()
-        int blen = raw.byte_len()
-        if blen == 0 {
-            // 再要也没有了 ⇒ 到底（总长未知时这是唯一的结束判据）
-            if got > 0 { return got }
-            return -1
-        }
-        if got == 0 {
-            files.write(outpath, raw)
-        } else {
-            var f = files.open(outpath, "ab")
-            defer f.close()  // ★ 磁盘满 / 被杀时 write 抛出去也不漏句柄（defer 绑本块 ⇒ 每片都关 ✓）
-            f.write(raw)
-        }
-        got = fsize(outpath)
-        int t = totalfromrange(r.getHeader("content-range"))
-        if t > 0 { total = t }
-        sendmsg(ch, ["progress", _str(jobIdx), _str(got), _str(total), outpath])
-        retries = 0
-        if total > 0 {
-            if got >= total { return got }
-            if blen < CHUNK {
-                // 已知总长却没下满，还提前截断 ⇒ 是断流，重试
+        // ---- 206：分片 ----
+        if r.statusCode == 206 {
+            string raw = r.rawBody()
+            int blen = raw.byte_len()
+            int t = totalfromrange(r.getHeader("content-range"))
+            if t > 0 { total = t }
+            // ★ 网络层出错（超时/断流/重置）：curl 给的正文可能只有半截
+            //   · 收到的字节（且不越过总长）仍可作为前缀续传（顺序追加 ⇒ 前面是好的）
+            //   · 但**绝不**能当成"下完了"：旧代码在 blen==0 且 got>0 时直接 `return got` ✗
+            if rc != 0 {
+                if blen > 0 and (total <= 0 or got + blen <= total) {
+                    write_chunk(outpath, got, raw)
+                    got = fsize(outpath)
+                    sendmsg(ch, ["progress", _str(jobIdx), _str(got), _str(total), outpath])
+                    retries = 0
+                } else if blen > 0 and total > 0 and got < total {
+                    // 越界部分丢掉，只留到总长
+                    int keep = total - got
+                    if keep > 0 {
+                        string part = strings.byte_slice(raw, 0, keep - 1)
+                        write_chunk(outpath, got, part)
+                        got = fsize(outpath)
+                        sendmsg(ch, ["progress", _str(jobIdx), _str(got), _str(total), outpath])
+                        retries = 0
+                    } else {
+                        retries = retries + 1
+                        if retries > MAXRETRY { return -1 }
+                    }
+                } else {
+                    retries = retries + 1
+                    if retries > MAXRETRY { return -1 }
+                }
+                continue
+            }
+            if blen == 0 {
+                // 空正文且 curl 正常：到尾了（416 之外的收尾形态）或服务端给了空包
+                if total > 0 and got >= total { return got }
                 retries = retries + 1
                 if retries > MAXRETRY { return -1 }
                 continue
             }
-        } else {
-            // 总长未知：短包即结束
+            // 校验 206 的起点：不是我们要的 got ⇒ 不追加（否则拼出重复前缀 ⇒ 文件损坏）
+            int rs = rangestart(r.getHeader("content-range"))
+            if rs >= 0 and rs != got {
+                retries = retries + 1
+                if retries > MAXRETRY { return -1 }
+                continue
+            }
+            write_chunk(outpath, got, raw)
+            got = fsize(outpath)
+            sendmsg(ch, ["progress", _str(jobIdx), _str(got), _str(total), outpath])
+            retries = 0
+            if total > 0 {
+                if got >= total { return got }
+                // 没到总长就继续要下一片（服务端限了单次响应长度时短包也是合法的 ——
+                // 只要 got 在涨就不会死循环；不涨才由上面的 retries 兜底）
+                continue
+            }
+            // 总长未知（服务端不给 Content-Range）：短包即结束（正常 EOF）
             if blen < CHUNK { return got }
+            continue
         }
+        // ---- 其它（连接失败 / 5xx / 被限流）：重试几次再放弃 ----
+        retries = retries + 1
+        if retries > MAXRETRY { return -1 }
+        continue
     }
 }
 
@@ -844,7 +916,16 @@ export func dl_entry_shard(Array[srow.SongRow] jobs, string outdir, any ch, any 
             string outpath = outdir + _sep() + "@" + base + "." + realext
             if fsize(outpath) <= 0 and fsize(finalpath) > 0 { outpath = finalpath }
             sendmsg(ch, ["start", _str(i), "0", _str(job.bytes), outpath])
-            int got = Sys.orDefault(func() { return dl_one(client, link, outpath, ch, i, cmd) }, -1)
+            // ★ 2026-12-28：下载期间切"下载超时语义"（取消 30s 总时限 + 低速判死）——
+            //   整包 200 的大文件/慢链路才会下得完；用完立刻恢复（歌词/封面等请求仍要总时限 ✓）
+            client.setDownloadTimeouts(true)
+            int got = -1
+            try {
+                got = dl_one(client, link, outpath, ch, i, cmd)
+            } catch e {
+                got = -1
+            }
+            client.setDownloadTimeouts(false)
             // ★ 2026-12-25（issue #17）：只下载到几十 KB 的"提示音频"（如 15KB 说“该资源暂时无法播放”）
             //   不能当成功落盘 —— 正常歌曲至少几百 KB，按 <32KB 判异常：删文件并报失败，
             //   别让提示音以 `.flac/.mp3` 留在下载目录里 ☠（酷我取链侧已用实测校验拦住，这里再兜一层）
