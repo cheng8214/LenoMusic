@@ -11,6 +11,14 @@ enum ThirdPartyResolver {
         "Content-Type": "application/x-www-form-urlencoded"
     ]
 
+    // QQ 直链聚合（无 cookie 完整 FLAC）
+    static let qqDirectAPI = "http://music.xn--q35am7h.site/"
+    static let qqDirectSource = "QQ音乐"
+
+    // HYW 聚合（酷狗付费曲兜底；key 为上游公开共享卡密）
+    static let hywAPI = "http://103.79.184.97/api/music/url"
+    static let hywKey = "6C1F-53W0-GRKI-EVFG"
+
     private static let lock = NSLock()
     private static var _wyNoFlac = false
     private static var wyNoFlac: Bool {
@@ -180,7 +188,55 @@ enum ThirdPartyResolver {
         return (link, parseSizeText(d.str("size")), d.str("mid"))
     }
 
+    static func qqDirectURL(_ mid: String) -> String {
+        let q = Parsing.buildQuery([
+            "api": "get_song_with_source",
+            "id": mid,
+            "source": qqDirectSource
+        ])
+        return "\(qqDirectAPI)?\(q)"
+    }
+
+    static func parseQQDirect(_ data: Data) -> (url: String, size: Int, ext: String)? {
+        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let arr = root.array("data") else { return nil }
+        for it in arr {
+            guard let d = it as? [String: Any] else { continue }
+            guard d.str("type").lowercased() == "flac" else { continue }
+            let link = d.str("url").trimmingCharacters(in: .whitespacesAndNewlines)
+            guard link.hasPrefix("http") else { continue }
+            let sz = parseSizeText(d.str("size"))
+            return (link, sz, Parsing.extFromURL(link))
+        }
+        return nil
+    }
+
+    static func hywURL(usrc: String, id: String, quality: String) -> String {
+        let q = Parsing.buildQuery([
+            "source": usrc,
+            "songId": id,
+            "quality": quality,
+            "key": hywKey
+        ])
+        return "\(hywAPI)?\(q)"
+    }
+
+    static func parseHYW(_ data: Data) -> (url: String, size: Int)? {
+        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              root.intVal("code", -1) == 200,
+              let d = root.dict("data") else { return nil }
+        let link = d.str("url").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard link.hasPrefix("http") else { return nil }
+        return (link, parseSizeText(d.str("size")))
+    }
+
     static func qqURL(_ mid: String, timeout: TimeInterval = 6) -> ResolvedLink? {
+        // 1. QQ direct aggregator (full FLAC without cookie)
+        let dResp = HTTPClient.syncGet(qqDirectURL(mid), timeout: timeout)
+        if dResp.ok, let p0 = parseQQDirect(dResp.data) {
+            return makePayload(p0.url, size: p0.size)
+        }
+        // 2. vkeys V3
         for q in qqQualities {
             let api = "https://api.vkeys.cn/music/tencent/song/link?mid=\(mid)&quality=\(q)"
             let resp = HTTPClient.syncGet(api, timeout: timeout)
@@ -190,6 +246,7 @@ enum ThirdPartyResolver {
                   link.hasPrefix("http") else { continue }
             return makePayload(link, size: 0)
         }
+        // 3. baka meting
         let baka = "https://api.baka.plus/meting/?server=tencent&type=url&id=\(mid)&br=999000"
         let link2 = HTTPClient.redirectTarget(baka, timeout: timeout)
         if !link2.isEmpty {
@@ -199,12 +256,18 @@ enum ThirdPartyResolver {
     }
 
     static func kugouURL(_ hash: String, timeout: TimeInterval = 6) -> ResolvedLink? {
+        // 1. baka meting
         for br in kugouBrs {
             let baka = "https://api.baka.plus/meting/?server=kugou&type=url&id=\(hash)&br=\(br)"
             let link = HTTPClient.redirectTarget(baka, timeout: timeout)
             if !link.isEmpty {
                 return makePayload(link, size: 0)
             }
+        }
+        // 2. HYW fallback (full 320k mp3 for select paid tracks)
+        let hResp = HTTPClient.syncGet(hywURL(usrc: "kg", id: hash, quality: "flac"), timeout: timeout)
+        if hResp.ok, let p = parseHYW(hResp.data) {
+            return makePayload(p.url, size: p.size)
         }
         return nil
     }

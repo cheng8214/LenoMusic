@@ -6,6 +6,11 @@ struct MainView: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            if let info = appState.availableUpdate, !appState.dismissUpdateBanner {
+                updateBanner(info)
+                Divider()
+            }
+
             // Top controls container
             VStack(spacing: 8) {
                 searchBarRow
@@ -78,6 +83,41 @@ struct MainView: View {
         .sheet(isPresented: $appState.showAboutSheet) {
             AboutView()
         }
+    }
+
+    // MARK: - Update Banner
+
+    private func updateBanner(_ info: AppVersion.UpdateInfo) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: "arrow.down.circle.fill")
+                .foregroundColor(.accentColor)
+            Text("发现新版本 v\(info.version)（当前 v\(AppVersion.current)）")
+                .font(.system(size: 12, weight: .medium))
+            if !info.note.isEmpty {
+                Text(info.note)
+                    .font(.system(size: 11.5))
+                    .foregroundColor(.secondary)
+                    .lineLimit(1)
+            }
+            Spacer()
+            Button("前往下载") {
+                if let url = URL(string: info.url) {
+                    NSWorkspace.shared.open(url)
+                }
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.small)
+            Button(action: { appState.dismissUpdateBanner = true }) {
+                Image(systemName: "xmark")
+                    .font(.system(size: 11))
+                    .foregroundColor(.secondary)
+            }
+            .buttonStyle(.plain)
+            .help("稍后提醒")
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 6)
+        .background(Color.accentColor.opacity(0.08))
     }
 
     // MARK: - Search Row

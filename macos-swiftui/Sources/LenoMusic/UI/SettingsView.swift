@@ -41,128 +41,26 @@ struct SettingsView: View {
 
             Divider()
 
-            ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    HStack {
-                        Text("并行下载线程数（多首歌同时下）")
-                            .font(.system(size: 13))
-                        Spacer()
-                        Stepper(value: $d.workers, in: AppSettings.workersMin...AppSettings.workersMax) {
-                            Text("\(d.workers) 线程")
-                                .font(.system(size: 13, design: .monospaced))
-                                .frame(width: 60, alignment: .trailing)
-                        }
-                    }
-
-                    Divider()
-
-                    Group {
-                        Toggle("默认同时保存歌词（.lrc / .lrcx 逐字旁车）", isOn: $d.lyric)
-                        Toggle("同时下载封面（同名 .jpg）", isOn: $d.cover)
-                        Toggle("把封面与歌词内嵌进音频文件（MP3 ID3v2 / FLAC PICTURE）", isOn: $d.embed)
-                        Toggle("启用系统菜单栏图标（托盘）", isOn: $d.trayEnabled)
-                        Toggle("关闭主窗口时最小化到菜单栏（不退出）", isOn: $d.closeToTray)
-                            .disabled(!d.trayEnabled)
-                        Toggle("打字即搜（停手 600ms 自动搜索，默认关）", isOn: $d.instantSearch)
-                    }
-                    .font(.system(size: 13))
-
-                    Divider()
-
-                    HStack {
-                        Text("下载文件名顺序")
-                            .font(.system(size: 13))
-                        Spacer()
-                        Picker("", selection: $d.nameOrder) {
-                            ForEach(NameOrder.allCases, id: \.self) { o in
-                                Text(o.displayName).tag(o)
-                            }
-                        }
-                        .labelsHidden()
-                        .frame(width: 150)
-
-                        Button("批量改名…") {
-                            let res = HistoryStore.renameFiles(order: d.nameOrder)
-                            appState.downloader.reloadHistory()
-                            appState.downloader.reloadDownloadedFiles(in: appState.settings.effectiveOutDir)
-                            appState.player.refreshLocals(settings: appState.settings)
-                            d.noteText = "批量改名完成：成功 \(res.renamed) 个，跳过 \(res.skipped) 个"
-                        }
-                    }
-
-                    HStack {
-                        Text("界面字号")
-                            .font(.system(size: 13))
-                        Spacer()
-                        Picker("", selection: $d.fontScale) {
-                            Text("小（90%）").tag(90)
-                            Text("标准（100%）").tag(100)
-                            Text("大（115%）").tag(115)
-                        }
-                        .labelsHidden()
-                        .frame(width: 150)
-                    }
-
-                    HStack {
-                        Text("歌词保存方式")
-                            .font(.system(size: 13))
-                        Spacer()
-                        Picker("", selection: $d.lyricMode) {
-                            ForEach(LyricMode.allCases, id: \.self) { m in
-                                Text(m.displayName).tag(m)
-                            }
-                        }
-                        .labelsHidden()
-                        .frame(width: 190)
-                    }
-
-                    Divider()
-
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("试听缓存目录（边下边播的文件放这里，和手动下载分开）")
-                            .font(.system(size: 13))
-                        HStack(spacing: 8) {
-                            TextField("默认跟随输出目录下的 试听缓存", text: $d.cacheDir)
-                                .textFieldStyle(.roundedBorder)
-                                .font(.system(size: 12))
-                            Button("选择…") {
-                                let panel = NSOpenPanel()
-                                panel.canChooseDirectories = true
-                                panel.canChooseFiles = false
-                                panel.canCreateDirectories = true
-                                if panel.runModal() == .OK, let url = panel.url {
-                                    d.cacheDir = url.path
-                                    refreshCacheSize()
-                                }
-                            }
-                            Button("默认") {
-                                d.cacheDir = ""
-                                refreshCacheSize()
-                            }
-                            Button("打开") {
-                                DownloadManager.openFolder(effectiveCache)
-                            }
-                            Button("清空") {
-                                confirmClearCache()
-                            }
-                        }
-                        Text("当前缓存占用：\(d.cacheBytes > 0 ? Parsing.formatSize(d.cacheBytes) : "0 B")")
-                            .font(.system(size: 11))
-                            .foregroundColor(.secondary)
-                    }
-
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("默认下载目录：\(appState.settings.effectiveOutDir)")
-                        Text("配置文件：\(SettingsStore.storePath)")
-                        Text(d.noteText)
-                            .foregroundColor(.accentColor)
-                    }
-                    .font(.system(size: 11))
-                    .foregroundColor(.secondary)
-                    .padding(.top, 4)
-                }
-                .padding(20)
+            TabView {
+                downloadTab
+                    .tabItem { Text("下载") }
+                interfaceTab
+                    .tabItem { Text("界面") }
+                cacheTab
+                    .tabItem { Text("缓存") }
             }
+            .padding(.horizontal, 16)
+            .padding(.top, 10)
+
+            HStack {
+                Text(d.noteText)
+                    .font(.system(size: 11))
+                    .foregroundColor(.accentColor)
+                    .lineLimit(1)
+                Spacer()
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 6)
 
             Divider()
 
@@ -195,7 +93,7 @@ struct SettingsView: View {
             .padding(.horizontal, 20)
             .padding(.vertical, 12)
         }
-        .frame(width: 580, height: 520)
+        .frame(width: 600, height: 460)
         .onAppear {
             let s = appState.settings
             d.workers = s.workers
@@ -210,6 +108,151 @@ struct SettingsView: View {
             d.lyricMode = s.lyricModeEnum
             d.cacheDir = s.cachedir
             refreshCacheSize()
+        }
+    }
+
+    private var downloadTab: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack {
+                    Text("并行下载线程数（多首歌同时下）")
+                        .font(.system(size: 13))
+                    Spacer()
+                    Stepper(value: $d.workers, in: AppSettings.workersMin...AppSettings.workersMax) {
+                        Text("\(d.workers) 线程")
+                            .font(.system(size: 13, design: .monospaced))
+                            .frame(width: 64, alignment: .trailing)
+                    }
+                }
+
+                Divider()
+
+                Grid(alignment: .leading, horizontalSpacing: 18, verticalSpacing: 10) {
+                    GridRow {
+                        Toggle("默认同时保存歌词（.lrc）", isOn: $d.lyric)
+                        Toggle("打字即搜（停手 600ms）", isOn: $d.instantSearch)
+                    }
+                    GridRow {
+                        Toggle("同时下载封面（同名 .jpg）", isOn: $d.cover)
+                        Toggle("内嵌封面与歌词（ID3/FLAC）", isOn: $d.embed)
+                    }
+                }
+                .font(.system(size: 13))
+
+                Divider()
+
+                HStack {
+                    Text("下载文件名顺序")
+                        .font(.system(size: 13))
+                    Spacer()
+                    Picker("", selection: $d.nameOrder) {
+                        ForEach(NameOrder.allCases, id: \.self) { o in
+                            Text(o.displayName).tag(o)
+                        }
+                    }
+                    .labelsHidden()
+                    .frame(width: 150)
+
+                    Button("批量改名…") {
+                        let res = HistoryStore.renameFiles(order: d.nameOrder)
+                        appState.downloader.reloadHistory()
+                        appState.downloader.reloadDownloadedFiles(in: appState.settings.effectiveOutDir)
+                        appState.player.refreshLocals(settings: appState.settings)
+                        d.noteText = "批量改名完成：成功 \(res.renamed) 个，跳过 \(res.skipped) 个"
+                    }
+                }
+
+                HStack {
+                    Text("歌词保存方式")
+                        .font(.system(size: 13))
+                    Spacer()
+                    Picker("", selection: $d.lyricMode) {
+                        ForEach(LyricMode.allCases, id: \.self) { m in
+                            Text(m.displayName).tag(m)
+                        }
+                    }
+                    .labelsHidden()
+                    .frame(width: 210)
+                }
+            }
+            .padding(16)
+        }
+    }
+
+    private var interfaceTab: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack {
+                    Text("界面字号")
+                        .font(.system(size: 13))
+                    Spacer()
+                    Picker("", selection: $d.fontScale) {
+                        Text("小（90%）").tag(90)
+                        Text("标准（100%）").tag(100)
+                        Text("大（115%）").tag(115)
+                    }
+                    .labelsHidden()
+                    .frame(width: 150)
+                }
+
+                Divider()
+
+                Toggle("启用系统菜单栏图标（托盘）", isOn: $d.trayEnabled)
+                    .font(.system(size: 13))
+                Toggle("关闭主窗口时最小化到菜单栏（不退出）", isOn: $d.closeToTray)
+                    .font(.system(size: 13))
+                    .disabled(!d.trayEnabled)
+            }
+            .padding(16)
+        }
+    }
+
+    private var cacheTab: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("试听缓存目录（边下边播的文件放这里，和手动下载分开）")
+                    .font(.system(size: 13))
+                HStack(spacing: 8) {
+                    TextField("默认跟随输出目录下的 试听缓存", text: $d.cacheDir)
+                        .textFieldStyle(.roundedBorder)
+                        .font(.system(size: 12))
+                    Button("选择…") {
+                        let panel = NSOpenPanel()
+                        panel.canChooseDirectories = true
+                        panel.canChooseFiles = false
+                        panel.canCreateDirectories = true
+                        if panel.runModal() == .OK, let url = panel.url {
+                            d.cacheDir = url.path
+                            refreshCacheSize()
+                        }
+                    }
+                    Button("默认") {
+                        d.cacheDir = ""
+                        refreshCacheSize()
+                    }
+                    Button("打开") {
+                        DownloadManager.openFolder(effectiveCache)
+                    }
+                    Button("清空") {
+                        confirmClearCache()
+                    }
+                }
+                Text("当前缓存占用：\(d.cacheBytes > 0 ? Parsing.formatSize(d.cacheBytes) : "0 B")")
+                    .font(.system(size: 11.5))
+                    .foregroundColor(.secondary)
+
+                Divider()
+
+                VStack(alignment: .leading, spacing: 5) {
+                    Text("默认下载目录：\(appState.settings.effectiveOutDir)")
+                    Text("默认缓存目录：\(appState.settings.defaultCacheDir)")
+                    Text("配置文件：\(SettingsStore.storePath)")
+                }
+                .font(.system(size: 11))
+                .foregroundColor(.secondary)
+                .textSelection(.enabled)
+            }
+            .padding(16)
         }
     }
 

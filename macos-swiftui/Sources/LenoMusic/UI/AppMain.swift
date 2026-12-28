@@ -68,7 +68,7 @@ struct LenoMusicApp: App {
     @StateObject private var appState = AppState()
 
     var body: some Scene {
-        Window("Leno 音乐下载器", id: "main") {
+        Window("Leno 音乐下载器 v\(AppVersion.current)", id: "main") {
             MainView(appState: appState)
                 .onAppear {
                     delegate.appState = appState

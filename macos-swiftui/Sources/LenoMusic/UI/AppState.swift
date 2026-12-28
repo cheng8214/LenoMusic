@@ -25,6 +25,8 @@ final class AppState: ObservableObject {
     @Published var statusText: String = "就绪 — 输入关键词并按回车搜索（双击歌曲可边下边播）"
     @Published var hiddenNoLink: Int = 0
     @Published var hiddenTrial: Int = 0
+    @Published var availableUpdate: AppVersion.UpdateInfo?
+    @Published var dismissUpdateBanner: Bool = false
 
     // Sheets / overlays
     @Published var showDownloadsWindow: Bool = false
@@ -79,6 +81,19 @@ final class AppState: ObservableObject {
         // Initial local folder scan for player bar
         player.rescanLocalFolder(dir: loaded.effectiveOutDir, order: loaded.nameOrderEnum)
         downloader.reloadDownloadedFiles(in: loaded.effectiveOutDir)
+
+        // Background version check (silent on failure)
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            guard let info = AppVersion.checkForUpdate() else { return }
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.availableUpdate = info
+                self.statusText = "发现新版本 v\(info.version)（当前 v\(AppVersion.current)）"
+                if let win = NSApp.windows.first(where: { !($0 is NSPanel) }) {
+                    win.title = "Leno 音乐下载器 v\(AppVersion.current) · 新版本 v\(info.version)"
+                }
+            }
+        }
     }
 
     // MARK: - Computed Lists

@@ -32,7 +32,7 @@ struct AboutView: View {
                         VStack(alignment: .leading, spacing: 3) {
                             Text("LenoMusic for macOS")
                                 .font(.system(size: 20, weight: .bold))
-                            Text("v0.2.13 · 原生 SwiftUI / AppKit / AVFoundation · Apache-2.0")
+                            Text("v\(AppVersion.current) · 原生 SwiftUI / AppKit / AVFoundation · Apache-2.0")
                                 .font(.system(size: 11.5))
                                 .foregroundColor(.secondary)
                         }
@@ -43,7 +43,7 @@ struct AboutView: View {
                     Group {
                         Text("功能说明")
                             .font(.system(size: 13, weight: .semibold))
-                        Text("基于 cheng8214/LenoMusic v0.2.13 制作的纯原生 macOS（Apple Silicon arm64）版本，无需任何外部运行时。完整移植酷我 / 网易云 / 酷狗 / QQ音乐 / 音乐库五音源搜索、全部签名加密算法、Range 分片断点续传并行下载、边下边播、逐字歌词 / 桌面悬浮歌词、下载管理（任务 / 历史 / 已下载）、封面与标签内嵌及菜单栏图标。")
+                        Text("基于 cheng8214/LenoMusic v\(AppVersion.current) 制作的纯原生 macOS（Apple Silicon arm64）版本，无需任何外部运行时。完整移植酷我 / 网易云 / 酷狗 / QQ音乐 / 音乐库五音源搜索、全部签名加密算法、Range 分片断点续传并行下载、边下边播、逐字歌词 / 桌面悬浮歌词、下载管理（任务 / 历史 / 已下载）、封面与标签内嵌及菜单栏图标。")
                             .font(.system(size: 12))
                             .foregroundColor(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -56,8 +56,8 @@ struct AboutView: View {
                             .font(.system(size: 13, weight: .semibold))
                         VStack(alignment: .leading, spacing: 4) {
                             Text("· LenoMusic / LenoLang —— 原版项目与设计（cheng8214，Apache-2.0 / MIT）")
-                            Text("· 群友「小半头砖」二创项目 LenoMusic-main —— 第三方聚合通路移植来源")
                             Text("· 酷我 / 网易云 / QQ音乐 / 酷狗 / 音乐库 公开接口与聚合接口")
+                            Text("· 代码与功能贡献：tinystorm（PR #31）、zimocode（PR #21/#27、Issue #18）、yxp1257（PR #26）")
                         }
                         .font(.system(size: 12))
                         .foregroundColor(.secondary)
@@ -81,6 +81,7 @@ struct AboutView: View {
 
                     VStack(alignment: .leading, spacing: 6) {
                         Link("原版仓库：github.com/cheng8214/LenoMusic", destination: URL(string: "https://github.com/cheng8214/LenoMusic")!)
+                        Link("发布页面：github.com/cheng8214/LenoMusic/releases", destination: URL(string: AppVersion.downloadURL)!)
                         Link("LenoLang：github.com/cheng8214/LenoLang", destination: URL(string: "https://github.com/cheng8214/LenoLang")!)
                     }
                     .font(.system(size: 12))
