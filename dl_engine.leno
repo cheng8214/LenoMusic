@@ -459,10 +459,12 @@ export func probe_rows_budget(Array[Array[string]] rows, int budget): Array[Arra
     while i < rows.len() {
         if budget > 0 and _int(times.ms()) - t0 > budget { break }     // 预算用完 ⇒ 剩下的不探了
         Array[string] row = rows[i]
+        string src = srcid(row)
         // ★ 2026-10-20：**已经有格式+体积**的行不必再探 —— 搜索接口常已给全（酷我尤其如此），
         //   直链可以等下载时再取（`songurl` 会现取 ✓）⇒ 阶段 B 直接跳过，省掉大量请求 ✓
-        if has_size(row) { i = i + 1; continue }
-        string src = srcid(row)
+        // ★ 2026-12-28 例外：网易官方未登录只给 320k mp3（见 netease_core 头部 ③），
+        //   ⇒ 它的行即使已有 mp3 体积也要探一次第三方，把无损 flac 升上去 ✓
+        if has_size(row) and src != "netease" { i = i + 1; continue }
         // 同一片里的行往往同源 ⇒ 只在**换源**时重置头表（重置是整表替换，不必每行都来一遍 ✓）
         if src != cur {
             if src == "netease" or src == "qq" or src == "kugou" or src == "yinyueku" {

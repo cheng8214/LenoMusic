@@ -188,8 +188,17 @@ export func searchrows(HttpClient client, string keyword, int limit): Array[Arra
 export func proberow(HttpClient client, Array[string] row) {
     Array[string] tp = thirdparty.resolve(client, "netease", srow.rowid(row))
     if tp.len() < 3 { return }
-    srow.setext(row, tp[1])                  // ext 按**直链后缀**（flac / 兜底的 mp3 ✓）
     int tb = _int_or(tp[2], 0)
+    string ext = tp[1]                       // ext 按**直链后缀**（flac / 兜底的 mp3 ✓）
+    // ★ 2026-12-28：本行已有官方 mp3 体积时，只有"升到 flac"或"体积更大"才覆盖，
+    //   避免第三方回 exhigh mp3 时把官方 320k 的体积写小/写错 ✗
+    int cur = srow.rowbytes(row)
+    string curext = srow.rowext(row)
+    if cur > 0 and curext != "" {
+        bool upgrade = ext == "flac" and curext != "flac"
+        if not upgrade and tb <= cur { return }
+    }
+    srow.setext(row, ext)
     if tb > 0 {
         srow.setsizetext(row, fmtsize(tb))
         srow.setbytes(row, tb)

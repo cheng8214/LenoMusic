@@ -55,6 +55,11 @@ const RAW_V2_CHOOSE_TRIAL = "{\"code\":200,\"data\":{\"mid\":\"0039MnYb0qxYhV\",
     "\"quality\":\"音乐试听\",\"size\":\"0.92MB\",\"kbps\":\"28kbps\"," +
     "\"url\":\"http://ws.stream.qqmusic.qq.com/RS020039MnYb0qxYhV.mp3?guid=api.vkeys.cn&vkey=ABC\"}}"
 
+// ⑩ jfjt 网易无损（2026-12-28 实测：id=2668397359，jyeffect 75.62MB 真 FLAC ✓）
+const RAW_JFJT_OK = "{\"status\":200,\"success\":true,\"data\":{\"id\":\"2668397359\"," +
+    "\"level\":\"jyeffect\",\"size\":\"75.62MB\"," +
+    "\"url\":\"http://m801.music.126.net/20261228202005/ad5d301afc5637d8611a339beada0c5f/jdymusic/obj/wo3DlMOGwrbDjj7DisKw/58225528016.flac?vuutv=ABC\"}}"
+
 int passed = 0
 int failed = 0
 
@@ -99,6 +104,8 @@ main() {
     checkeq("落月 V2 点歌整串",
         tp.vkeyschooseurl("晴天 周杰伦", 10),
         "https://api.vkeys.cn/v2/music/tencent?word=%E6%99%B4%E5%A4%A9%20%E5%91%A8%E6%9D%B0%E4%BC%A6&choose=1&quality=10")
+    checkeq("jfjt 请求整串", tp.jfjtform("2668397359", "jymaster"), "url=2668397359&level=jymaster&type=json")
+    checkeq("jfjt Referer（不带就 401）", tp.JFJT_REFERER, "Referer: https://dm.jfjt.cc/")
     check("三个接口都在 https 上（除 QQ 直链本身是 http）",
         strings.starts_with(tp.qinglvaiurl("1", "hires"), "https://") and strings.starts_with(tp.bakametingurl("kugou", "1", "2000"), "https://"))
 
@@ -153,6 +160,17 @@ main() {
     check("V2 异常码 -> 空数组", tp.parsevkeyssearch("{\"code\":503,\"data\":[]}").len() == 0)
     check("V2 非 JSON -> 空数组", tp.parsevkeyssearch("<html>503</html>").len() == 0)
     check("V2 点歌试听片段 -> 拒收", tp.parsevkeyschoose(RAW_V2_CHOOSE_TRIAL).len() == 0)
+
+    // ---- ⑦ jfjt 网易无损解析（2026-12-28 新增）----
+    Array[string] jf = tp.parsejfjt(RAW_JFJT_OK)
+    check("jfjt 解出 3 项", jf.len() == 3)
+    if jf.len() == 3 {
+        check("  直链是 flac", kuwo.extfromurl(jf[0]) == "flac")
+        checkeq("  体积 75.62MB -> 字节数", jf[1], "79293317")
+        checkeq("  实际档位 jyeffect", jf[2], "jyeffect")
+    }
+    check("jfjt 非 200 -> 空数组", tp.parsejfjt("{\"status\":401,\"message\":\"未授权\"}").len() == 0)
+    check("jfjt 空 url -> 空数组", tp.parsejfjt("{\"status\":200,\"data\":{\"url\":\"\"}}").len() == 0)
 
     print("")
     print("通过 " + _str(passed) + " 项，失败 " + _str(failed) + " 项")

@@ -19,6 +19,9 @@
 //         quality：14=臻品母带2.0 / 13=全景声 / 12=杜比 / 11=Hi-Res / 10=SQ无损 / 9=HQ增强
 //         兜底：api.baka.plus/meting（server=tencent，302 ⇒ CDN 直链）
 //   酷狗：api.baka.plus/meting（server=kugou，302）—— 上游 `_parsewithbakaapi` 用的就是这个端点
+// ★ 2026-12-28 网易无损源更新：qinglvai 已下线（自签证书 + nginx 404）⇒ 补 jfjt
+//   （`dm.jfjt.cc/Song_V1`，POST form，必须带 `Referer: https://dm.jfjt.cc/` 否则 401 ✗）
+//   实测真 FLAC（魔数 fLaC、75.62 MB / 79,288,122 B），~0.6s、免登录免密钥 ✓
 //   酷我：**不在本文件**（kuwo_core.thirdpartyurl 已有 nxinxz → haitangw 兜底 ✓ 不动它）
 //
 // ★ 对外只有一个出口 `resolve(client, src, songid)` → [直链, ext, 字节数]；拿不到 ⇒ []
@@ -76,6 +79,13 @@ export func vkeyschooseurl(string word, int quality): string {
 // haitangw 的网易通路（`music/wy.php`）；酷我那支（`music/kw.php`）在 kuwo_core 里**已存在**，不动它 ✓
 export func haitangwwyurl(string songid, string level): string {
     return "https://musicapi.haitangw.net/music/wy.php?id=" + songid + "&level=" + level + "&type=json"
+}
+
+// jfjt 网易无损解析（POST form；Referer 必须与 host 一致，见文件头 ✓）
+export const JFJT_API = "https://dm.jfjt.cc/Song_V1"
+export const JFJT_REFERER = "Referer: https://dm.jfjt.cc/"
+export func jfjtform(string songid, string level): string {
+    return "url=" + songid + "&level=" + level + "&type=json"
 }
 
 export func useragent(): string { return UA }
@@ -218,6 +228,23 @@ export func parsehaitangw(string body): string {
     return link
 }
 
+// jfjt → [直链, 字节数文本, 实际档位]；拿不到 ⇒ []（**纯函数** ⇒ 可离线金标回归 ✓）
+//   形状：{"status":200,"data":{"level":"jyeffect","size":"75.62MB","url":"http://m801.music.126.net/...flac?..."}}
+export func parsejfjt(string body): Array[string] {
+    var root = jsons.decode(body) as Dict[string, any]
+    if root == null { return [] }
+    if jsons.get_int(root, "status", -1) != 200 { return [] }
+    var d = root["data"] as Dict[string, any]
+    if d == null { return [] }
+    string link = jsons.get_str(d, "url", "").trim()
+    if not link.starts_with("http") { return [] }
+    Array[string] out = []
+    out.add(link)
+    out.add(_str(vkeyssizebytes(jsons.get_str(d, "size", ""))))
+    out.add(jsons.get_str(d, "level", ""))
+    return out
+}
+
 // 落月 V2 列表模式 → 标准歌曲行（**纯函数** ⇒ 离线金标回归 ✓ 见 test/test_thirdparty.leno）
 //   · id = `<mid>#<档位>`：免费曲给 M800（320k mp3），付费曲留空档 ⇒ 交阶段 B 补直链/体积 ✓
 //   · `interval` 是 `"4分29秒"` 这种中文串 ⇒ 转成秒（行契约 F_DURATION 要秒数 ✓）
@@ -326,11 +353,32 @@ export func parsevkeyschoose(string body): Array[string] {
 //     两种都正确（省掉的是"用尽之后还逐首去撞"的那一串无用请求 ✓）
 var wynoflac = false
 
-// 网易：qinglvai（真 flac）→ haitangw（320k mp3 兜底）
+// 网易：jfjt（真 flac，主通路）→ qinglvai（若恢复）→ haitangw（320k mp3 兜底）
 //   id 用**数字 songid**（不是原唱/翻唱之分，接口只认 id ✓）
+//   ★ 2026-12-28：qinglvai 已下线（自签证书 + 404）⇒ jfjt 顶上；因 jfjt 要自己的 Referer，
+//     临时换头并在退出时恢复（defer ✓），不污染调用方共享的网易头表 ✓
+func jfjturl(HttpClient client, string songid): Array[string] {
+    Array[string] bak = client.headers()
+    client.replaceHeaders([JFJT_REFERER, "Content-Type: application/x-www-form-urlencoded"])
+    defer client.replaceHeaders(bak)
+    try {
+        Response resp = client.post(JFJT_API, jfjtform(songid, "jymaster"))
+        if not resp.ok() { return [] }
+        Array[string] p = parsejfjt(resp.body)
+        if p.len() < 3 { return [] }
+        return payload(client, p[0], _int_or(p[1], 0))
+    } catch e {
+        return []
+    }
+}
+
 export func neteaseurl(HttpClient client, string songid): Array[string] {
+    // ① jfjt：免登录免配额，实测真 FLAC（jyeffect 75–99 MB），也自动降档到该曲最高可用档 ✓
+    Array[string] jf = jfjturl(client, songid)
+    if jf.len() == 3 { return jf }
+    // ② qinglvai（已下线，留作恢复时用；游客每日 3 首配额 ⇒ 用尽后记忆住 ✓）
     for NETEASE_LEVELS to lv {
-        if wynoflac { break }              // 配额已用尽 ⇒ 直接走下面那条 mp3 兜底 ✓
+        if wynoflac { break }
         string api = qinglvaiurl(songid, lv)
         Response resp = client.get(api)
         if not resp.ok() { continue }
@@ -344,7 +392,7 @@ export func neteaseurl(HttpClient client, string songid): Array[string] {
         if p[2] != "0" { continue }        // 其余业务码（如 40012 该档不支持）⇒ 换下一档 ✓
         return payload(client, p[0], _int_or(p[1], 0))
     }
-    // mp3 兜底（**会降档** ⇒ ext 按直链后缀如实回填 ✓）
+    // ③ mp3 兜底（**会降档** ⇒ ext 按直链后缀如实回填 ✓）
     Response h = client.get(haitangwwyurl(songid, "jymaster"))
     if h.ok() {
         string link = parsehaitangw(h.body)
