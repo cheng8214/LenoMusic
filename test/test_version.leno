@@ -32,6 +32,7 @@ main() {
     }
     Array[string] def = ver.parselatest("{\"version\":\"0.2.14\"}")
     check("缺 url ⇒ 回落发版页", def.len() == 3 and def[1] == ver.DOWNLOAD_URL)
+    check("更新跳转不走 gitee（GitHub / 官网）", not ver.DOWNLOAD_URL.has("gitee"))
     check("无 version ⇒ 空数组", ver.parselatest("{}").len() == 0)
     check("非 JSON ⇒ 空数组", ver.parselatest("<html>").len() == 0)
 

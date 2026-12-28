@@ -17,7 +17,8 @@ export const Array[string] VERSION_URLS = [
     "https://gitee.com/cheng8214/LenoMusic/raw/main/version.txt",
     "https://raw.githubusercontent.com/cheng8214/LenoMusic/main/version.txt"
 ]
-export const DOWNLOAD_URL = "https://gitee.com/cheng8214/LenoMusic/releases"
+// 更新提示「前往下载」的跳转目标：用户口径 = 跳 GitHub / 官网，不用 gitee ✓
+export const DOWNLOAD_URL = "https://github.com/cheng8214/LenoMusic/releases"
 
 // "0.2.13" → [0, 2, 13]；空/非法 ⇒ []（不抛异常 ✓）
 export func parseversion(string s): Array[int] {
