@@ -60,6 +60,13 @@ const RAW_JFJT_OK = "{\"status\":200,\"success\":true,\"data\":{\"id\":\"2668397
     "\"level\":\"jyeffect\",\"size\":\"75.62MB\"," +
     "\"url\":\"http://m801.music.126.net/20261228202005/ad5d301afc5637d8611a339beada0c5f/jdymusic/obj/wo3DlMOGwrbDjj7DisKw/58225528016.flac?vuutv=ABC\"}}"
 
+// ⑪ QQ 直链聚合（2026-12-28 实测：晴天 0039MnYb0qxYhV，付费曲完整 FLAC 52.83MB ✓）
+const RAW_QQDIRECT = "{\"data\":[{\"url\":\"http://isure6.stream.qqmusic.qq.com/F000003Qui1q2u1Zho.flac?guid=1&vkey=ABC\",\"ts\":\"SQ超品音质\",\"size\":\"52.83MB\",\"type\":\"flac\"}," +
+    "{\"url\":\"http://isure6.stream.qqmusic.qq.com/C600003Qui1q2u1Zho.m4a?guid=1\",\"size\":\"9.5MB\",\"type\":\"m4a\"}]}"
+
+// ⑫ HYW 酷狗聚合（2026-12-28 实测：晴天 b3a5...，付费曲完整 320k mp3 10.79MB ✓）
+const RAW_HYW = "{\"actualQuality\":\"320k\",\"code\":200,\"data\":{\"url\":\"https://fsdg360.hw.kugou.com/202612281915/xxx/qu320.mp3\",\"quality\":\"flac\"}}"
+
 int passed = 0
 int failed = 0
 
@@ -171,6 +178,27 @@ main() {
     }
     check("jfjt 非 200 -> 空数组", tp.parsejfjt("{\"status\":401,\"message\":\"未授权\"}").len() == 0)
     check("jfjt 空 url -> 空数组", tp.parsejfjt("{\"status\":200,\"data\":{\"url\":\"\"}}").len() == 0)
+
+    // ---- ⑧ QQ 直链聚合 + HYW 酷狗兜底（2026-12-28 新增）----
+    checkeq("QQ 直链聚合整串", tp.qqdirecturl("0039MnYb0qxYhV"),
+        "http://music.xn--q35am7h.site/?api=get_song_with_source&id=0039MnYb0qxYhV&source=QQ%E9%9F%B3%E4%B9%90")
+    checkeq("HYW 酷狗整串", tp.hywurl("kg", "b3a52a7a958bf0aed0ebfba2e9a818b7", "flac"),
+        "http://103.79.184.97/api/music/url?source=kg&songId=b3a52a7a958bf0aed0ebfba2e9a818b7&quality=flac&key=6C1F-53W0-GRKI-EVFG")
+    Array[string] qd = tp.parseqqdirect(RAW_QQDIRECT)
+    check("QQ 直链聚合挑出 flac 档", qd.len() == 3)
+    if qd.len() == 3 {
+        check("  直链是 flac", kuwo.extfromurl(qd[0]) == "flac")
+        check("  体积 52.83MB 解析为正字节数", _int_or(qd[1], 0) > 50000000)
+        checkeq("  扩展名 flac", qd[2], "flac")
+    }
+    check("QQ 直链聚合无 data -> 空数组", tp.parseqqdirect("{\"data\":[]}").len() == 0)
+    Array[string] hy = tp.parsehyw(RAW_HYW)
+    check("HYW 解出 2 项", hy.len() == 2)
+    if hy.len() == 2 {
+        check("  HYW 直链是 mp3", kuwo.extfromurl(hy[0]) == "mp3")
+        checkeq("  HYW 无 size 字段 -> 0（交给 HEAD 探）", hy[1], "0")
+    }
+    check("HYW 非 200 -> 空数组", tp.parsehyw("{\"code\":500}").len() == 0)
 
     print("")
     print("通过 " + _str(passed) + " 项，失败 " + _str(failed) + " 项")

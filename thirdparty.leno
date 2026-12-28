@@ -19,6 +19,11 @@
 //         quality：14=臻品母带2.0 / 13=全景声 / 12=杜比 / 11=Hi-Res / 10=SQ无损 / 9=HQ增强
 //         兜底：api.baka.plus/meting（server=tencent，302 ⇒ CDN 直链）
 //   酷狗：api.baka.plus/meting（server=kugou，302）—— 上游 `_parsewithbakaapi` 用的就是这个端点
+// ★ 2026-12-28 QQ / 酷狗第三方兜底更新（对公开聚合音源脚本实测后接入）：
+//   · QQ 直链：`music.xn--q35am7h.site/?api=get_song_with_source&id=<mid>&source=QQ音乐`
+//     免登录、免 cookie ⇒ data[] 里 type=flac 是完整 FLAC（实测 4/4 热门付费曲，fLaC + 24~55 MB ✓）
+//   · 酷狗 HYW：`103.79.184.97/api/music/url?source=kg&songId=<hash>&quality=flac&key=<公开共享卡密>`
+//     公开共享卡密（来自 LX-source 合并源）⇒ 部分热门付费曲给完整 320k mp3（实测 1/6，晴天 10.79 MB ✓）
 // ★ 2026-12-28 网易无损源更新：qinglvai 已下线（自签证书 + nginx 404）⇒ 补 jfjt
 //   （`dm.jfjt.cc/Song_V1`，POST form，必须带 `Referer: https://dm.jfjt.cc/` 否则 401 ✗）
 //   实测真 FLAC（魔数 fLaC、75.62 MB / 79,288,122 B），~0.6s、免登录免密钥 ✓
@@ -79,6 +84,22 @@ export func vkeyschooseurl(string word, int quality): string {
 // haitangw 的网易通路（`music/wy.php`）；酷我那支（`music/kw.php`）在 kuwo_core 里**已存在**，不动它 ✓
 export func haitangwwyurl(string songid, string level): string {
     return "https://musicapi.haitangw.net/music/wy.php?id=" + songid + "&level=" + level + "&type=json"
+}
+
+// QQ 直链聚合（无 cookie 出完整 FLAC；见文件头 ✓）
+const QQDIRECT_API = "http://music.xn--q35am7h.site/"
+const QQDIRECT_SOURCE = "QQ音乐"
+export func qqdirecturl(string mid): string {
+    return QQDIRECT_API + "?api=get_song_with_source&id=" + net.urlEncode(mid)
+           + "&source=" + net.urlEncode(QQDIRECT_SOURCE)
+}
+
+// HYW 聚合（酷狗付费曲兜底；key 为上游公开共享卡密 ✓）
+const HYW_API = "http://103.79.184.97/api/music/url"
+const HYW_KEY = "6C1F-53W0-GRKI-EVFG"
+export func hywurl(string usrc, string id, string quality): string {
+    return HYW_API + "?source=" + usrc + "&songId=" + net.urlEncode(id)
+           + "&quality=" + quality + "&key=" + HYW_KEY
 }
 
 // jfjt 网易无损解析（POST form；Referer 必须与 host 一致，见文件头 ✓）
@@ -226,6 +247,42 @@ export func parsehaitangw(string body): string {
     string link = jsons.get_str(jsons.get_obj(root, "data"), "url", "")
     if not link.starts_with("http") { return "" }
     return link
+}
+
+// QQ 直链聚合 → [直链, 字节数文本, 扩展名]；没给 flac ⇒ []（**纯函数** ⇒ 可离线金标回归 ✓）
+//   形状：{"data":[{"url":"http://isure6.stream.qqmusic.qq.com/F000...flac?...","size":"52.83MB","type":"flac"}]}
+export func parseqqdirect(string body): Array[string] {
+    var root = jsons.decode(body) as Dict[string, any]
+    if root == null { return [] }
+    var arr = root["data"] as Array
+    if arr == null { return [] }
+    for arr to it {
+        var d = it as Dict[string, any]
+        if d == null { continue }
+        if jsons.get_str(d, "type", "").to_lower() != "flac" { continue }
+        string link = jsons.get_str(d, "url", "").trim()
+        if not link.starts_with("http") { continue }
+        Array[string] out = []
+        out.add(link)
+        out.add(_str(vkeyssizebytes(jsons.get_str(d, "size", ""))))
+        out.add(kuwo.extfromurl(link))
+        return out
+    }
+    return []
+}
+
+// HYW 聚合 → [直链, 字节数文本]；拿不到 ⇒ []（**纯函数** ⇒ 可离线金标回归 ✓）
+//   形状：{"code":200,"actualQuality":"320k","data":{"url":"https://fsdg360.hw.kugou.com/...mp3"}}
+export func parsehyw(string body): Array[string] {
+    var root = jsons.decode(body) as Dict[string, any]
+    if root == null { return [] }
+    if jsons.get_int(root, "code", -1) != 200 { return [] }
+    string link = jsons.get_str(jsons.get_obj(root, "data"), "url", "").trim()
+    if not link.starts_with("http") { return [] }
+    Array[string] out = []
+    out.add(link)
+    out.add(_str(vkeyssizebytes(jsons.get_str(jsons.get_obj(root, "data"), "size", ""))))
+    return out
 }
 
 // jfjt → [直链, 字节数文本, 实际档位]；拿不到 ⇒ []（**纯函数** ⇒ 可离线金标回归 ✓）
@@ -401,9 +458,20 @@ export func neteaseurl(HttpClient client, string songid): Array[string] {
     return []
 }
 
-// QQ：vkeys（臻品母带 → HQ 逐级降）→ baka meting 兜底
+// QQ：QQ 直链聚合（无 cookie 完整 FLAC）→ vkeys（臻品母带 → HQ 逐级降）→ baka meting 兜底
 //   mid 用 **songmid**（专辑 mid / media_mid 都不行 —— 见 qq_core 头部 ✓）
 export func qqurl(HttpClient client, string mid): Array[string] {
+    // ① QQ 直链聚合（实测付费热门曲 4/4 给完整 FLAC；当前 vkeys V3 常风控、baka 常 503 ✓）
+    try {
+        Response r0 = client.get(qqdirecturl(mid))
+        if r0.ok() {
+            Array[string] p0 = parseqqdirect(r0.body)
+            if p0.len() == 3 { return payload(client, p0[0], _int_or(p0[1], 0)) }
+        }
+    } catch e {
+        print("[thirdparty] QQ 直链聚合请求失败，回退 vkeys/baka\n")
+    }
+    // ② vkeys V3
     for QQ_QUALITIES to q {
         string api = vkeysurl(mid, q)
         Response resp = client.get(api)
@@ -411,12 +479,13 @@ export func qqurl(HttpClient client, string mid): Array[string] {
         string link = parsevkeys(resp.body)
         if link != "" { return payload(client, link, 0) }
     }
+    // ③ baka meting
     string link2 = redirecttarget(client, bakametingurl("tencent", mid, "999000"))
     if link2 != "" { return payload(client, link2, 0) }
     return []
 }
 
-// 酷狗：baka meting（上游 `_parsewithbakaapi` 同款端点 ✓）
+// 酷狗：baka meting → HYW 聚合兜底（上游 `_parsewithbakaapi` 同款端点 ✓）
 //   hash **大小写敏感**，原样传（见 kugou_core 头部 ✓）
 //   ★ br 要**多试几个**：实测同一个 hash，`br=2000` 会回 502（该档没有）、`br=999000` 却正常 302 ✓
 //     ⇒ 逐个降档试（与上游"逐档降"是同一个思路 ✓）
@@ -424,6 +493,16 @@ export func kugouurl(HttpClient client, string hash): Array[string] {
     for KUGOU_BRS to br {
         string link = redirecttarget(client, bakametingurl("kugou", hash, br))
         if link != "" { return payload(client, link, 0) }
+    }
+    // ★ 2026-12-28：baka 503 时问 HYW（部分热门付费曲给完整 320k mp3 ✓）
+    try {
+        Response r = client.get(hywurl("kg", hash, "flac"))
+        if r.ok() {
+            Array[string] p = parsehyw(r.body)
+            if p.len() == 2 { return payload(client, p[0], _int_or(p[1], 0)) }
+        }
+    } catch e {
+        print("[thirdparty] 酷狗 HYW 请求失败，保持原样\n")
     }
     return []
 }
