@@ -88,6 +88,9 @@ export struct DlSettings {
     //   ⚠ 两个都默认开；托盘创建失败时 closeToTray 自动失效（没入口恢复 ⇒ 不拦关闭 ✓ 见 musicdl_gui）
     bool trayEnabled = true
     bool closeToTray = true
+    // ★ 2026-12-28：输入文字自动搜索（打字即搜）—— **默认关**（用户反馈：边打边搜太吵）
+    //   开 ⇒ 停手 600ms 自动起搜；关 ⇒ 只按「搜索」按钮或回车起搜 ✓
+    bool instantSearch = false
 }
 
 // 界面字号钳位（脏值回落 100 ✓）
@@ -242,6 +245,8 @@ export func load(): DlSettings {
         // ★ 2026-12-26：托盘两项（缺键 ⇒ 保持默认：都开 ✓ 老配置照常能读）
         if m.has("trayEnabled") { s.trayEnabled = jsons.get_bool(m, "trayEnabled", s.trayEnabled) }
         if m.has("closeToTray") { s.closeToTray = jsons.get_bool(m, "closeToTray", s.closeToTray) }
+        // ★ 2026-12-28：缺键 ⇒ 保持默认关（老配置文件照常能读 ✓）
+        if m.has("instantSearch") { s.instantSearch = jsons.get_bool(m, "instantSearch", s.instantSearch) }
     }
     return s
 }
@@ -274,7 +279,8 @@ export func save(DlSettings s): bool {
                                         fontscale: clamp_fontscale(s.fontscale),
                                         lyricmode: clamp_lyricmode(s.lyricmode),
                                         cover: s.cover, embed: s.embed,
-                                        trayEnabled: s.trayEnabled, closeToTray: s.closeToTray})
+                                        trayEnabled: s.trayEnabled, closeToTray: s.closeToTray,
+                                        instantSearch: s.instantSearch})
     } catch e {
         return false
     }

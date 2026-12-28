@@ -830,6 +830,7 @@ struct MusicDlApp {
             //   回头看主窗口**还勾着** ✗（用户实测就是这条 ✓）
             //   ⚠ `set_checked` 是纯赋值（不触发 on_change ✓ 见 sdl_checkbox）⇒ 不会反向写盘循环 ✓
             lyricBox.set_checked(cfg.lyric)
+            if page is SearchPage => sp { sp.set_instant_search(cfg.instantSearch) }
             string extra = if cfg.lyric then "，默认带歌词" else ""
             stateLbl.set_text("设置已保存：并行 " + _str(cfg.workers) + " 线程" + extra
                               + "；试听缓存：" + cache_dir_now())
@@ -941,6 +942,7 @@ struct MusicDlApp {
             spg0.set_limit(cfg.limit)                       // 每源条数（读盘时已钳到 LIMIT_MIN..MAX ✓）
             spg0.set_fmt_pref(cfg.fmt)                      // 格式偏好（下拉要等搜完才填 ⇒ 先记着 ✓）
             spg0.set_sources(cfg.sources, cfg.sourcesSet)    // 音源勾选记忆 ✓
+            spg0.set_instant_search(cfg.instantSearch)       // 打字即搜开关（默认关 ✓ 2026-12-28）
             // 两个线程入口：本文件统一持有（组织方式，非语言限制）⇒ 当值交给它 ✓
             spg0.set_workers(search_src_worker, probe_worker)
             // ---- 7 个回调（"要宿主出手"的那几件事 ✓ 见 search_page 文件头）----

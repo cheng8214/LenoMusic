@@ -159,6 +159,17 @@ main() {
     assert_eq(covb.cover, false)
     assert_eq(covb.embed, true)
 
+    // ---- 打字即搜（★ 2026-12-28；默认关）----
+    DlSettings inst0 = new DlSettings()
+    assert_eq(inst0.instantSearch, false)
+    DlSettings inst1 = new DlSettings()
+    inst1.instantSearch = true
+    assert_eq(cfg.save(inst1), true)
+    assert_eq(cfg.load().instantSearch, true)
+    DlSettings inst2 = new DlSettings()
+    assert_eq(cfg.save(inst2), true)
+    assert_eq(cfg.load().instantSearch, false)     // 老配置缺键 / 关掉 ⇒ 默认关 ✓
+
     // 还原用户原来的设置（字段级 ✓；因为不补写 sources 键，默认行为也不会被改掉 ✓）
     cfg.save(keep)
     DlSettings fin = cfg.load()

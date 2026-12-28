@@ -154,6 +154,8 @@ export struct SearchPage {
     int busyPhase = 0                 // 进度条脉冲相位（"忙"指示）
     // ★ 打字即搜（防抖）：输入变化先记下关键词与时刻，停手 600ms 后自动起搜；
     //   搜索进行中改了词也不丢——等这轮结束，tick 里会接着搜新词。
+    bool instantEnabled = false       // 打字即搜开关（★ 2026-12-28 设置项，默认关 ⇒ 只按回车/按钮搜 ✓）
+    bool instantUiReady = false       // make_search_row / make_table 都建好了 ⇒ 可实时改提示文案 ✓
     string instantKw = ""             // 待自动搜索的关键词（"" = 无待搜）
     int instantAt = 0                 // 最后一次输入变化的时刻 ms
     string lastSearchedKw = ""        // 上一轮实际搜过的词（同词不重复搜）
@@ -189,6 +191,18 @@ export struct SearchPage {
     func set_limit(int v) { wantLimit = v }
     func set_fmt_pref(string v) { wantFmt = v }
     func set_sources(Array[string] picked, bool saved) { wantSources = picked; wantSourcesSet = saved }
+    // 打字即搜开关（设置保存后立刻生效；关时清掉待搜词，避免关掉后还补搜一次 ✗）
+    func set_instant_search(bool v) {
+        instantEnabled = v
+        if not v { instantKw = "" }
+        if instantUiReady { apply_instant_ui() }
+    }
+    pri func apply_instant_ui() {
+        keywordEdit.set_placeholder(if instantEnabled then "输入歌名 / 歌手，打字即搜（如：周杰伦 晴天）"
+                                                       else "输入歌名 / 歌手，按回车或点搜索（如：周杰伦 晴天）")
+        table.set_empty_text(if instantEnabled then "还没有结果 —— 在上面输入歌名 / 歌手，打字即搜"
+                                               else "还没有结果 —— 输入歌名 / 歌手后按回车或点「搜索」")
+    }
     pri func notify_dirty() { if dirty != null { dirty() } }
 
     // ---- 给宿主的只读口（ctx_* / 下载判定 / 自检都从这儿取 ✓ 别让宿主直摸字段 ✗）----
@@ -814,7 +828,7 @@ export struct SearchPage {
 
     // 打字即搜的防抖判定（120ms 一拍）：停手满 600ms、词非空、与上轮不同、且不在搜索中才起搜
     pri func poll_instant() {
-        if instantKw == "" or searching { return }
+        if not instantEnabled or instantKw == "" or searching { return }
         if _int(times.ms()) - instantAt < 600 { return }
         string kw = instantKw
         instantKw = ""
@@ -908,13 +922,16 @@ export struct SearchPage {
         row1.add(logo, {grow: 0, shrink: 0, basis: 28, align: 1})
         keywordEdit = SDL3.createEdit({
             text: "", w: 380, h: 34, font_size: 15,
-            placeholder: "输入歌名 / 歌手，打字即搜（如：周杰伦 晴天）"
+            placeholder: if instantEnabled then "输入歌名 / 歌手，打字即搜（如：周杰伦 晴天）"
+                                          else "输入歌名 / 歌手，按回车或点搜索（如：周杰伦 晴天）"
         })
         keywordEdit.on_enter(func() { on_search() })
-        // ★ 打字即搜：每次输入变化都刷新防抖计时（tick 里停手 600ms 后自动搜）；
+        // ★ 打字即搜（★ 2026-12-28 可关，默认关）：开关开时，每次输入变化刷新防抖计时
+        //   （tick 里停手 600ms 后自动搜）；关时直接返回，只按回车/按钮起搜 ✓
         //   删空只取消待搜、不清现有结果（方便改词重打）。set_text 不触发 on_change，
         //   程序化填词（右键"搜索这首歌"/自检）不会误触发。
         keywordEdit.on_change(func() {
+            if not instantEnabled { return }
             string kw = keywordEdit.get_text().trim()
             if kw == "" { instantKw = "" }
             else { instantKw = kw; instantAt = _int(times.ms()) }
@@ -1115,7 +1132,8 @@ export struct SearchPage {
             //   播放/右键/勾选/下载全走这层，不会再"点 A 放 B" ✓（见 search_page 各访问器 ✓）
             sortable: true, zebra: true, item_h: 28, header_h: 32, font_size: 14,
             multi_select: true,
-            empty_text: "还没有结果 —— 在上面输入歌名 / 歌手，打字即搜"
+            empty_text: if instantEnabled then "还没有结果 —— 在上面输入歌名 / 歌手，打字即搜"
+                                         else "还没有结果 —— 输入歌名 / 歌手后按回车或点「搜索」"
         })
         table.on_check(func(int col, Array[int] checked) { update_count() })
         table.on_select(func(int row) { dlSelBtn.set_enabled(row >= 0) })
@@ -1133,6 +1151,7 @@ export struct SearchPage {
         // ★ 2026-12-01：菜单图标是**彩色** PNG ⇒ 关掉"跟随文字色"（框架默认乘 txtColor，
         //   浅色主题下会把蓝/红/黄图标全乘成黑块 ✗ 见 sdl_menu 的 iconFollowText 注释）
         table.get_context_menu().set_icon_follow_text(false)
+        instantUiReady = true
         return table
     }
 
@@ -1147,7 +1166,7 @@ export struct SearchPage {
 }
 
 // 工厂：建页（**不**替宿主摆布局 —— 四行一表由宿主按原顺序摆进 page0 ✓ 见文件头）
-//   ⚠ 建完先调 `set_limit / set_fmt_pref / set_sources`（套初值 ✓）**再**调 make_* ✓
+//   ⚠ 建完先调 `set_limit / set_fmt_pref / set_sources / set_instant_search`（套初值 ✓）**再**调 make_* ✓
 //   ⚠ `set_workers` 也别忘了 —— 少装会在起搜那一刻报 "threads.start() requires a function argument"
 export func create_search_page(string imgIcon, CheckBox lyric, ProgressBar busy): SearchPage {
     SearchPage p = new SearchPage()

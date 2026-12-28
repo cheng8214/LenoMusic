@@ -32,6 +32,7 @@ import jsons
 import strings
 import "WebNet" as net
 import "./kuwo_core.leno" as kuwo     // 复用 extfromurl（直链后缀 → 扩展名；一处定义 ✓）
+import "./songrow.leno" as srow       // 行契约（落月 V2 搜索直接产出标准行 ✓）
 
 use net.(Response, HttpClient)
 
@@ -56,6 +57,20 @@ export func vkeysurl(string mid, int quality): string {
 
 export func bakametingurl(string server, string id, string br): string {
     return "https://api.baka.plus/meting/?server=" + server + "&type=url&id=" + id + "&br=" + br
+}
+
+// ★ 2026-12-28：落月 API **V2** 的 QQ 搜索 / 点歌（与上面 V3 的 song/link 是不同服务器路径）
+//   V3 的 `song/link` 现常回 `110001 cookie异常：账号被风控无法获取`，baka 也常 503 ✗
+//   而 V2 `/v2/music/tencent?word=…` 实测 4/4 快速成功、不受 QQ 官方 IP 限流 ⇒
+//   作为 QQ 搜索兜底（见 qq_core.searchrows）+ 直链补体积的最后手段（见 qq_core.proberow ✓）
+//   · 列表模式：word / num / page ⇒ data[] 含 mid / song / singer / album / cover / pay / interval
+//   · 点歌模式：word + choose=1 + quality ⇒ data 单个对象，含 url / size / kbps / quality
+export func vkeyssearchurl(string word, int num): string {
+    return "https://api.vkeys.cn/v2/music/tencent?word=" + net.urlEncode(word) + "&num=" + _str(num)
+}
+
+export func vkeyschooseurl(string word, int quality): string {
+    return "https://api.vkeys.cn/v2/music/tencent?word=" + net.urlEncode(word) + "&choose=1&quality=" + _str(quality)
 }
 
 // haitangw 的网易通路（`music/wy.php`）；酷我那支（`music/kw.php`）在 kuwo_core 里**已存在**，不动它 ✓
@@ -127,8 +142,8 @@ export func remotelen(HttpClient client, string url): int {
     return n
 }
 
-// 收尾：补齐体积，吐 [直链, ext, 字节数]
-func payload(HttpClient client, string link, int size): Array[string] {
+// 收尾：补齐体积，吐 [直链, ext, 字节数]（导出给 qq_core 的官方直链兜底复用 ✓）
+export func payload(HttpClient client, string link, int size): Array[string] {
     if size <= 0 { size = remotelen(client, link) }
     Array[string] out = []
     out.add(link)
@@ -201,6 +216,106 @@ export func parsehaitangw(string body): string {
     string link = jsons.get_str(jsons.get_obj(root, "data"), "url", "")
     if not link.starts_with("http") { return "" }
     return link
+}
+
+// 落月 V2 列表模式 → 标准歌曲行（**纯函数** ⇒ 离线金标回归 ✓ 见 test/test_thirdparty.leno）
+//   · id = `<mid>#<档位>`：免费曲给 M800（320k mp3），付费曲留空档 ⇒ 交阶段 B 补直链/体积 ✓
+//   · `interval` 是 `"4分29秒"` 这种中文串 ⇒ 转成秒（行契约 F_DURATION 要秒数 ✓）
+//   · 体积**不伪造**：V2 列表不返回大小 ⇒ 一律空，靠阶段 B 的 official vkey / 点歌模式补 ✓
+func vkeysduration(string s): int {
+    string t = s.trim()
+    if t == "" { return 0 }
+    int m = t.find("分")
+    if m >= 0 {
+        int mins = _int_or(t.slice(0, m - 1).trim(), 0)
+        string sec = t.slice(m + 1, t.len() - 1).replace("秒", "").trim()
+        return mins * 60 + _int_or(sec, 0)
+    }
+    int c = t.find(":")
+    if c >= 0 {
+        return _int_or(t.slice(0, c - 1).trim(), 0) * 60 + _int_or(t.slice(c + 1, t.len() - 1).trim(), 0)
+    }
+    return _int_or(t, 0)
+}
+
+export func parsevkeyssearch(string body): Array[Array[string]] {
+    Array[Array[string]] rows = []
+    var root = jsons.decode(body) as Dict[string, any]
+    if root == null { return rows }
+    if jsons.get_int(root, "code", -1) != 200 { return rows }
+    var arr = root["data"] as Array
+    if arr == null { return rows }
+    for arr to it {
+        var s = it as Dict[string, any]
+        if s == null { continue }
+        string mid = jsons.get_str(s, "mid", "")
+        if mid == "" { continue }
+        string artist = jsons.get_str(s, "singer", "")
+        var sl = s["singer_list"] as Array
+        if sl != null and sl.len() > 0 {
+            string joined = ""
+            for sl to a {
+                var ad = a as Dict[string, any]
+                if ad == null { continue }
+                string one = jsons.get_str(ad, "name", "")
+                if one == "" { continue }
+                if joined != "" { joined = joined + "/" }
+                joined = joined + one
+            }
+            if joined != "" { artist = joined }
+        }
+        // 付费曲不给档位/体积（与 QQ 官方口径一致：没体积的行会被 keep_downloadable 滤掉 ✓）
+        string prefix = ""
+        string ext = ""
+        if jsons.get_str(s, "pay", "") == "免费" {
+            prefix = "M800"
+            ext = "mp3"
+        }
+        Array[string] row = []
+        srow.setid(row, mid + "#" + prefix)
+        srow.setname(row, jsons.get_str(s, "song", ""))
+        srow.setartist(row, artist)
+        srow.setalbum(row, jsons.get_str(s, "album", ""))
+        srow.setduration(row, _str(vkeysduration(jsons.get_str(s, "interval", ""))))
+        srow.setext(row, ext)
+        srow.setsizetext(row, "")
+        srow.setbytes(row, 0)
+        srow.setsrc(row, "qq")
+        srow.seturl(row, "")
+        srow.setcover(row, jsons.get_str(s, "cover", ""))
+        rows.add(row)
+    }
+    return rows
+}
+
+// 落月 V2 点歌模式 → [直链, 字节数文本, 音质标签, mid]；拿不到 ⇒ []
+//   ⚠ 付费曲只给 30s 试听（quality="音乐试听"、size="0.92MB"）⇒ 直接拒收，别当完整歌 ✓
+//   ⚠ 带 mid 是为了让调用方核对"点到的确实是这一首"（避免按歌名匹配到别的版本 ✗）
+func vkeyssizebytes(string s): int {
+    string t = s.trim().to_lower().replace("mb", "").replace("kb", "").replace("gb", "").trim()
+    int n = _int_or(t.replace(".", ""), 0)
+    if n <= 0 { return 0 }
+    if s.trim().to_lower().has("gb") { return n * 1073741824 / 100 }
+    if s.trim().to_lower().has("mb") { return n * 1048576 / 100 }
+    if s.trim().to_lower().has("kb") { return n * 1024 / 100 }
+    return n
+}
+
+export func parsevkeyschoose(string body): Array[string] {
+    var root = jsons.decode(body) as Dict[string, any]
+    if root == null { return [] }
+    if jsons.get_int(root, "code", -1) != 200 { return [] }
+    var d = root["data"] as Dict[string, any]
+    if d == null { return [] }
+    string link = jsons.get_str(d, "url", "").trim()
+    string quality = jsons.get_str(d, "quality", "")
+    if not link.starts_with("http") or quality == "音乐试听" { return [] }
+    Array[string] out = []
+    out.add(link)
+    out.add(_str(vkeyssizebytes(jsons.get_str(d, "size", ""))))
+    out.add(quality)
+    out.add(jsons.get_str(d, "mid", ""))
+    return out
 }
 
 // ==================== 各音源 ====================

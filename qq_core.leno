@@ -20,9 +20,14 @@
 //      ⇒ 不额外发请求就能把列表体积与"能不能下"填满 ✓
 //   ⑥ 免登录时**无损档基本拿不到**（实测：同一首免费曲 F000 的 purl 为空、M800 正常回链 ✓）
 //      ⇒ getdirecturl 里做了**逐级回落**（flac → 320k → 128k），宁可下到 mp3 也不"点了失败" ✓
-//   ⑦ QIMEI 注册被服务端拒（`-30000 接口鉴权失败`，见 qq_crypto.leno）⇒ 用公开兜底值；
-//      该值会被**短时限流**（此时响应变成 2.3 KB 空壳、内层 code=2001）⇒ 4 次指数退避重试 ✓
-//      ⚠ 注意：连着搜多个音源时 QQ 最容易被限流；重试已能兜住大部分，但短时间内反复搜仍可能空 ✓
+//   ⑦ ★ 2026-12-28 根因修复：QIMEI 注册头签名多拼了一次 appid + 设备指纹版本过旧 ⇒
+//      注册一直被拒（`-30000` / 内层 `-1`）⇒ 只能用多人共用的 FALLBACK_Q36 ⇒ 搜索长期 0 条 ✗
+//      修好 qq_crypto 后注册实测成功（返回真 q36，搜索立刻回 42 KB 真结果）✓
+//      但**匿名搜索仍按出口 IP 限流**（内层 `code=2001`，实测窗口约 60~120s）⇒
+//      撞 2001 时**立刻切落月 V2**（`api.vkeys.cn/v2/music/tencent`，另一服务器不受限流），
+//      V2 也挂才做长退避 + 刷新 q36；GUI 阶段 A 边搜边显示，其它音源照常先出结果 ✓
+//   ⑨ ★ 2026-12-28 直链三级兜底：第三方（vkeys V3/baka，现常风控 503）→
+//      官方 vkey + HEAD 探体积（修好 q36 后免费曲稳定）→ 落月 V2 点歌（核对 mid、拒试听片段）✓
 //   ⑧ **无损只能走第三方聚合接口**（2026-10-08 用户实测上游 musicdl 后定的口径）：
 //      免登录时官方 F000 的 purl 一律为空 ⇒ flac 全部来自 thirdparty.leno
 //      （上游实测 QQ flac 178 MB / ≈5.3 Mbps，比标准无损还高一档 —— 用 vkeys `quality=14`
@@ -61,6 +66,8 @@ const GUID = "1000000000"
 //   thread_local var（2026-11-15 起的语言特性）正好符合本缓存的语义：每线程只注册一次、
 //   值只在本线程用，既不跨堆，也不会多线程互相覆盖 ✓
 thread_local var cachedq36 = ""
+// 最近一次搜索响应的内层 code（2001 = IP 限流 ⇒ searchrows 要走长退避 ✓）
+thread_local var lastcode = 0
 
 export func useragent(): string { return UA }
 
@@ -157,6 +164,7 @@ export func songmidof(string songid): string {
 // 真发一次搜索；失败或空结果 ⇒ 空数组
 func searchonce(HttpClient client, string keyword, int limit): Array[Array[string]] {
     Array[Array[string]] rows = []
+    lastcode = 0
     // ★ 2026-11-09：`query` 改用 `jsons.encode`（原先的手写 `jsonescape` 不转义换行/制表符）
     string payload = "{\"searchid\":\"" + searchid() + "\",\"query\":" + jsons.encode(keyword) + ",\"search_type\":0,\"num_per_page\":" + _str(limit) + ",\"page_num\":1,\"highlight\":1,\"grp\":1}"
     string body = "{\"comm\":" + comm("11") + ",\"" + MOD_SEARCH + "." + METH_SEARCH + "\":{\"module\":\"" + MOD_SEARCH + "\",\"method\":\"" + METH_SEARCH + "\",\"param\":" + payload + "}}"
@@ -168,6 +176,8 @@ func searchonce(HttpClient client, string keyword, int limit): Array[Array[strin
     if mod == null { return rows }
     var data = mod["data"] as Dict[string, any]
     if data == null { return rows }
+    lastcode = jsons.get_int(data, "code", 0)
+    if lastcode != 0 { return rows }
     var b = data["body"] as Dict[string, any]
     if b == null { return rows }
     var items = b["item_song"]
@@ -243,13 +253,63 @@ func searchonce(HttpClient client, string keyword, int limit): Array[Array[strin
     return rows
 }
 
-// 对**一行**补第三方聚合直链（原地改 ext / 体积 / 直链）；拿不到就保持原样 ✓
+// 对**一行**补直链/体积（原地改 ext / 体积 / 直链）；拿不到就保持原样 ✓
 //   为什么从 searchrows 里拧出来：10 条结果要串 10~20 次请求（实测 ≈ 7 s）✗
 //   ⇒ 交给 dl_engine.probe_rows 分片**并行**跑 ✓
-//   第三方只认 **songmid**（复合 id 的前半段）✓；拿不到就保持官方结果（免费曲的 M800/M500 照旧可下 ✓）
+//   ★ 2026-12-28 三级兜底（原第三方两条通路现常 503 / 风控，单靠它会把 QQ 全部滤空 ✗）：
+//     ① 第三方聚合（vkeys V3 / baka —— 能给臻品母带，恢复时优先用 ✓）
+//     ② 官方 vkey（修好 QIMEI36 后免费曲稳定回链）+ HEAD 探真实体积 ✓
+//     ③ 落月 V2 点歌模式（按 歌名+歌手 反查，核对 mid 一致、拒收"音乐试听"片段 ✓）
 export func proberow(HttpClient client, Array[string] row) {
-    Array[string] tp = thirdparty.resolve(client, "qq", parseid(srow.rowid(row))[0])
-    if tp.len() < 3 { return }
+    string songid = srow.rowid(row)
+    string mid = parseid(songid)[0]
+    Array[string] tp = thirdparty.resolve(client, "qq", mid)
+    if tp.len() >= 3 {
+        applythirdparty(row, tp)
+        return
+    }
+    // ② 官方 vkey + HEAD 探体积
+    string link = getdirecturl(client, songid)
+    if link != "" {
+        Array[string] p = thirdparty.payload(client, link, 0)
+        int sz = _int_or(p[2], 0)
+        if sz > 0 {
+            srow.setext(row, p[1])
+            srow.setsizetext(row, strings.fmt_size(sz))
+            srow.setbytes(row, sz)
+            srow.seturl(row, link)
+            return
+        }
+    }
+    // ③ 落月 V2 点歌（独立客户端，不碰调用方的 QQ 头表）
+    string word = srow.rowname(row)
+    string artist = srow.rowartist(row)
+    if artist != "" { word = word + " " + artist }
+    if word.trim() == "" or mid == "" { return }
+    HttpClient c = net.createClient()
+    defer c.close()
+    if not c.isOk() { return }
+    c.setUserAgent(UA)
+    c.setTimeout(12000)
+    c.setSSLVerify(false, false)
+    try {
+        Response resp = c.get(thirdparty.vkeyschooseurl(word, 10))
+        if not resp.ok() { return }
+        Array[string] ch = thirdparty.parsevkeyschoose(resp.body)
+        if ch.len() < 4 or ch[3] != mid { return }  // 点到别的版本 ⇒ 不冒充 ✗
+        Array[string] p2 = thirdparty.payload(c, ch[0], _int_or(ch[1], 0))
+        int sz2 = _int_or(p2[2], 0)
+        if sz2 <= 0 { return }
+        srow.setext(row, p2[1])
+        srow.setsizetext(row, strings.fmt_size(sz2))
+        srow.setbytes(row, sz2)
+        srow.seturl(row, p2[0])
+    } catch e {
+        print("[qq] V2 点歌补链失败: " + _str(e) + "\n")
+    }
+}
+
+func applythirdparty(Array[string] row, Array[string] tp) {
     string oldext = srow.rowext(row)
     string ext = tp[1]
     int tb = _int_or(tp[2], 0)
@@ -266,21 +326,56 @@ export func proberow(HttpClient client, Array[string] row) {
     srow.seturl(row, tp[0])
 }
 
-// 搜索（带重试）：公开兜底 q36 会被限流 ⇒ 偶发返回空壳
-//   ⇒ 最多 4 次、**指数退避**（300/600/1200ms）；实测"四源连着搜"时正是这种抖动 ✓
+// 落月 V2 兜底搜索（独立客户端，不碰调用方的 QQ 头表）—— 走 `api.vkeys.cn`，
+//   与 `u.y.qq.com` 不同服务器 ⇒ 官方 2001 限流时仍能立刻出结果 ✓
+export func vkeysrows(string keyword, int limit): Array[Array[string]] {
+    HttpClient c = net.createClient()
+    defer c.close()
+    if not c.isOk() { return [] }
+    c.setUserAgent(UA)
+    c.setTimeout(15000)
+    c.setSSLVerify(false, false)
+    try {
+        Response resp = c.get(thirdparty.vkeyssearchurl(keyword, limit))
+        if not resp.ok() { return [] }
+        return thirdparty.parsevkeyssearch(resp.body)
+    } catch e {
+        print("[qq] 落月 V2 搜索失败: " + _str(e) + "\n")
+        return []
+    }
+}
+
+// 搜索（带限流重试 + 落月 V2 兜底）：匿名 QQ 搜索按出口 IP 限流（内层 2001 或 code=0 空壳，
+//   窗口约 60~120s）⇒ 官方**首次空结果**就立刻切落月 V2（~0.5s 出结果，不用干等）；
+//   V2 也失败才走长退避（2/4/8/16/30/30/30s）+ 刷新 q36 重试官方 ✓
 export func searchrows(HttpClient client, string keyword, int limit): Array[Array[string]] {
     int i = 0
-    int wait = 300
-    while i < 4 {
+    int wait = 2000
+    bool triedVkeys = false
+    while i < 8 {
         Array[Array[string]] rows = searchonce(client, keyword, limit)
         if rows.len() > 0 { return rows }
+        // 官方**第一次**没出结果就问落月 V2（不限 2001：限流时有时回 code=0 空壳 ✓）
+        //   V2 只要 ~0.5s ⇒ 用户不会为了等 QQ 限流窗口干等两分钟 ✗
+        if not triedVkeys {
+            triedVkeys = true
+            Array[Array[string]] fb = vkeysrows(keyword, limit)
+            if fb.len() > 0 { return fb }
+        }
         i = i + 1
-        if i < 4 {
+        if i < 8 {
+            if lastcode == 2001 {
+                // 限流窗口内重注册一次 q36，再等退避
+                cachedq36 = ""
+                try { q36() } catch e { print("[qq] 刷新 QIMEI36 失败，保持原值继续退避\n") }
+            }
             sleep(wait)
             wait = wait * 2
+            if wait > 30000 { wait = 30000 }
         }
     }
-    return []
+    // 官方一轮都没成 ⇒ 最后再问一次落月 V2（覆盖非 2001 的空壳/网络抖动 ✓）
+    return vkeysrows(keyword, limit)
 }
 
 // ==================== ② 取直链 ====================

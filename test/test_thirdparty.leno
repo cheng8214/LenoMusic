@@ -40,6 +40,21 @@ const RAW_HAITANGW_NONE = "{\"code\":200,\"msg\":\"解析成功\",\"data\":{\"ur
 // ⑦ haitangw 出错（酷狗那支 kg.php 实测就会这么回）
 const RAW_HAITANGW_ERR = "{\"code\":201,\"msg\":\"error\"}"
 
+// ⑧ 落月 V2 QQ 列表搜索（2026-12-28 实测：第 1 首付费、第 2 首免费；interval 是中文串）
+const RAW_V2_SEARCH = "{\"code\":200,\"data\":[{\"id\":97773,\"mid\":\"0039MnYb0qxYhV\",\"song\":\"晴天\"," +
+    "\"album\":\"叶惠美\",\"singer\":\"周杰伦\",\"singer_list\":[{\"name\":\"周杰伦\"}]," +
+    "\"cover\":\"https://y.qq.com/music/photo_new/T002R800x800M000000MkMni19ClKG.jpg\"," +
+    "\"pay\":\"付费\",\"interval\":\"4分29秒\",\"quality\":\"臻品母带2.0\"}," +
+    "{\"id\":548046023,\"mid\":\"0042rlGx2WHBrG\",\"song\":\"晴天 (深情版)\"," +
+    "\"album\":\"晴天 (深情版)\",\"singer\":\"Lucky小爱\",\"singer_list\":[{\"name\":\"Lucky小爱\"}]," +
+    "\"cover\":\"https://y.qq.com/music/photo_new/T002R800x800M000004QUu810PIQis.jpg\"," +
+    "\"pay\":\"免费\",\"interval\":\"4分38秒\"}]}"
+
+// ⑨ 落月 V2 点歌模式：付费曲只给 30s 试听 ⇒ 必须拒收
+const RAW_V2_CHOOSE_TRIAL = "{\"code\":200,\"data\":{\"mid\":\"0039MnYb0qxYhV\",\"song\":\"晴天\"," +
+    "\"quality\":\"音乐试听\",\"size\":\"0.92MB\",\"kbps\":\"28kbps\"," +
+    "\"url\":\"http://ws.stream.qqmusic.qq.com/RS020039MnYb0qxYhV.mp3?guid=api.vkeys.cn&vkey=ABC\"}}"
+
 int passed = 0
 int failed = 0
 
@@ -78,6 +93,12 @@ main() {
     checkeq("haitangw 网易整串",
         tp.haitangwwyurl("2668397359", "jymaster"),
         "https://musicapi.haitangw.net/music/wy.php?id=2668397359&level=jymaster&type=json")
+    checkeq("落月 V2 搜索整串（中文走 URL 编码）",
+        tp.vkeyssearchurl("晴天", 10),
+        "https://api.vkeys.cn/v2/music/tencent?word=%E6%99%B4%E5%A4%A9&num=10")
+    checkeq("落月 V2 点歌整串",
+        tp.vkeyschooseurl("晴天 周杰伦", 10),
+        "https://api.vkeys.cn/v2/music/tencent?word=%E6%99%B4%E5%A4%A9%20%E5%91%A8%E6%9D%B0%E4%BC%A6&choose=1&quality=10")
     check("三个接口都在 https 上（除 QQ 直链本身是 http）",
         strings.starts_with(tp.qinglvaiurl("1", "hires"), "https://") and strings.starts_with(tp.bakametingurl("kugou", "1", "2000"), "https://"))
 
@@ -115,6 +136,23 @@ main() {
     check("haitangw **降档**如实回填成 mp3（不信 quality 标签）", kuwo.extfromurl(ht) == "mp3")
     checkeq("haitangw 的 \"None\" 占位 -> 空串（不能当下得了）", tp.parsehaitangw(RAW_HAITANGW_NONE), "")
     checkeq("haitangw 出错码 -> 空串", tp.parsehaitangw(RAW_HAITANGW_ERR), "")
+
+    // ---- ⑥ 落月 V2 QQ 兜底搜索 + 点歌（2026-12-28 新增）----
+    Array[Array[string]] v2 = tp.parsevkeyssearch(RAW_V2_SEARCH)
+    check("V2 列表解出 2 行", v2.len() == 2)
+    if v2.len() == 2 {
+        checkeq("付费曲不给档位（不冒充可下）", v2[0][0], "0039MnYb0qxYhV#")
+        checkeq("免费曲给 M800 档", v2[1][0], "0042rlGx2WHBrG#M800")
+        checkeq("中文时长 '4分29秒' -> 269 秒", v2[0][4], "269")
+        checkeq("中文时长 '4分38秒' -> 278 秒", v2[1][4], "278")
+        checkeq("音源标记写 qq（复用官方取链/歌词）", v2[0][8], "qq")
+        checkeq("封面 URL 原样带回", v2[0][10],
+            "https://y.qq.com/music/photo_new/T002R800x800M000000MkMni19ClKG.jpg")
+        check("V2 列表不伪造体积", v2[0][6] == "" and v2[0][7] == "0")
+    }
+    check("V2 异常码 -> 空数组", tp.parsevkeyssearch("{\"code\":503,\"data\":[]}").len() == 0)
+    check("V2 非 JSON -> 空数组", tp.parsevkeyssearch("<html>503</html>").len() == 0)
+    check("V2 点歌试听片段 -> 拒收", tp.parsevkeyschoose(RAW_V2_CHOOSE_TRIAL).len() == 0)
 
     print("")
     print("通过 " + _str(passed) + " 项，失败 " + _str(failed) + " 项")
