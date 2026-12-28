@@ -41,3 +41,11 @@ python3 tests/gui.py
 ```
 
 如需同时检查在线搜索，可将最后一条命令换成 `python3 tests/gui.py --search`。该模式只请求曲目元数据并跳过媒体探测，结果受网络和各平台接口可用性影响。
+
+## Dock 和菜单栏图标
+
+访达和 Dock 由 `Info.plist` 指向 `assets/LenoMusic.icns`，应用启动时保留系统加载的图标。窗口标题栏和“关于”使用独立的彩色 PNG。菜单栏复用 SDL 的单个状态项，由 AppKit 将透明的 18 和 36 像素图像按 18 点模板绘制。原生菜单的最小宽度为 176 点。
+
+常规构建直接使用已导出的图标。在本目录运行 `swift scripts/export-icons.swift` 可以从白底彩色原稿和菜单栏 SVG 重新导出 ICNS、1× 和 2× PNG。导出后运行 `./build.command` 重新打包并签名。启动检查会验证状态项数量、模板属性和两个分辨率。
+
+在本目录运行 `swift tests/appearance.swift` 可使用离屏的 AppKit 按钮分别检查浅色和深色外观，输出在 `screenshots/icons/`。此检查不会更改系统外观。

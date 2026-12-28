@@ -5,7 +5,7 @@
 <key>CFBundleName</key><string>LenoMusic</string>
 <key>CFBundleDisplayName</key><string>LenoMusic</string>
 <key>CFBundleExecutable</key><string>LenoMusic</string>
-<key>CFBundleIconFile</key><string>AppIcon</string>
+<key>CFBundleIconFile</key><string>LenoMusic.icns</string>
 <key>CFBundleVersion</key><string>1</string>
 <key>CFBundleShortVersionString</key><string>0.0.0</string>
 <key>CFBundleDevelopmentRegion</key><string>zh_CN</string>

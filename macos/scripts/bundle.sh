@@ -35,17 +35,10 @@ version=$(awk -F'"' '/^version[[:space:]]*=/{print $2; exit}' ../leno.toml)
 plutil -replace CFBundleShortVersionString -string "$version" "$tree/Info.plist"
 plutil -replace CFBundleVersion -string "$version" "$tree/Info.plist"
 plutil -lint "$tree/Info.plist"
-icons=work/AppIcon.iconset
-mkdir -p "$icons"
-for edge in 16 32 128 256 512; do
-    for factor in 1 2; do
-        tail=""
-        if [[ $factor == 2 ]]; then tail=@2x; fi
-        px=$((edge * factor))
-        sips -z "$px" "$px" work/app/images/index.png --out "$icons/icon_${edge}x${edge}${tail}.png" >/dev/null
-    done
-done
-iconutil -c icns "$icons" -o "$res/AppIcon.icns"
+cp assets/LenoMusic.icns "$res/"
+cp work/app/LenoMusicTemplate{,@2x}.png "$res/"
+[[ $(plutil -extract CFBundleIconFile raw "$tree/Info.plist") == LenoMusic.icns ]]
+cmp assets/LenoMusic.icns "$res/LenoMusic.icns"
 for f in "$lib/"*.dylib "$tree/MacOS/LenoMusic"; do
     lipo "$f" -verify_arch x86_64
     otool -L "$f"

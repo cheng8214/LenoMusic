@@ -14,7 +14,7 @@ sw_vers
 xcode-select -p
 xcrun --show-sdk-path
 xcrun clang --version
-for tool in git python3 iconutil sips codesign install_name_tool; do command -v "$tool"; done
+for tool in git python3 codesign install_name_tool; do command -v "$tool"; done
 export MACOSX_DEPLOYMENT_TARGET=15.0
 python3 -c 'import sys; sys.exit("需要 Python 3.9 或更新版本") if sys.version_info < (3,9) else None'
 echo "[1/6] 核对源码版本、恢复音频源码"
@@ -27,6 +27,7 @@ deps/venv/bin/cmake --version
 deps/venv/bin/ninja --version
 echo "[2/6] 生成工作副本，编译 LenoLang 及原生运行时"
 python3 scripts/prepare.py
+python3 scripts/icons.py
 python3 scripts/compiler.py >logs/toolchain.log 2>&1
 work/build/leno -v
 echo "[3/6] 编译 SDL、字体和原生库"
