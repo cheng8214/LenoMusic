@@ -1,0 +1,17 @@
+#!/bin/bash
+set -eu
+cd "$(dirname "$0")/.."
+ref=src/port-reference/native-src
+out=work/lib
+mkdir -p "$out"
+build_lib() {
+    local lib="$1"
+    shift
+    clang -arch x86_64 -dynamiclib -O2 -install_name "@rpath/$lib.dylib" -o "$out/$lib.dylib" "$@"
+}
+build_lib sdl3_native -fvisibility=hidden "$ref/LenoSDL3/src/sdl3_native.c"
+build_lib crypto_native -fvisibility=hidden "$ref/LenoCrypto/src/crypto_native.c"
+build_lib image_native -fvisibility=hidden "$ref/LenoImage/src/image_native.c"
+build_lib zlib_native native/zlib_native.c -lz
+build_lib miniaudio native/history/miniaudio_dll.c -lpthread -framework CoreAudio -framework AudioToolbox -framework CoreFoundation
+build_lib LenoMac -fobjc-arc native/desktop.m -framework AppKit
