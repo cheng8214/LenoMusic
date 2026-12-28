@@ -16,12 +16,12 @@ import "WebNet" as net
 import "kuwo_core.leno" as kuwo
 import "kuwo_lyric.leno" as lyric
 import "CLI" as cli          // 2026-10-17：手写参数解析换成 LenoCLI
+import "./dl_version.leno" as ver   // ★ 2026-12-28：版本号唯一事实来源（与 GUI/关于同源 ✓）
 
 use net.(HttpClient)
 use kuwo.(SongInfo)
 
-// 与「关于」弹窗里的 APP_VERSION **同一口径**（发版时两处一起改 ✓ —— 之前这里落在 0.1.0 没跟上 ✗）
-const VERSION = "0.2.13"
+const VERSION = ver.APP_VERSION
 const DEFAULT_LIMIT = 10
 
 // ==================== 帮助 ====================

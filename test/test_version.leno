@@ -1,0 +1,41 @@
+// test_version.leno — 版本号解析/比较 + 服务端清单解析（纯逻辑，离线可跑 ✓）
+// 跑：<发行包>\leno.exe test\test_version.leno
+import "../dl_version.leno" as ver
+
+var fails = 0
+func check(string name, bool ok) {
+    if ok { print("  PASS  " + name) }
+    else { fails = fails + 1; print("  FAIL  " + name) }
+}
+
+main() {
+    print("=== 版本号与服务端更新检查 ===")
+    check("当前版本 0.2.13", ver.APP_VERSION == "0.2.13")
+    check("parseversion 正常三段", ver.parseversion("0.2.13").len() == 3)
+    check("parseversion 接受 v 前缀", ver.parseversion("v0.2.14").len() == 3)
+    check("parseversion 拒空串", ver.parseversion("").len() == 0)
+    check("parseversion 拒非法字符", ver.parseversion("0.2.x").len() == 0)
+    check("isnewer 末段升级", ver.isnewer("0.2.14", "0.2.13"))
+    check("isnewer 中段升级", ver.isnewer("0.3.0", "0.2.13"))
+    check("isnewer 主段升级", ver.isnewer("1.0.0", "0.2.13"))
+    check("isnewer 同版本不报", not ver.isnewer("0.2.13", "0.2.13"))
+    check("isnewer 旧版本不报", not ver.isnewer("0.2.12", "0.2.13"))
+    check("isnewer 缺段按 0 补", ver.isnewer("0.2.13.1", "0.2.13"))
+    check("isnewer 非法远端不误报", not ver.isnewer("abc", "0.2.13"))
+
+    Array[string] info = ver.parselatest("{\"version\":\"0.2.14\",\"url\":\"https://example.com/dl\",\"note\":\"修复\"}")
+    check("parselatest 解出 3 项", info.len() == 3)
+    if info.len() == 3 {
+        check("  版本号", info[0] == "0.2.14")
+        check("  下载地址", info[1] == "https://example.com/dl")
+        check("  更新说明", info[2] == "修复")
+    }
+    Array[string] def = ver.parselatest("{\"version\":\"0.2.14\"}")
+    check("缺 url ⇒ 回落发版页", def.len() == 3 and def[1] == ver.DOWNLOAD_URL)
+    check("无 version ⇒ 空数组", ver.parselatest("{}").len() == 0)
+    check("非 JSON ⇒ 空数组", ver.parselatest("<html>").len() == 0)
+
+    print("")
+    if fails > 0 { print($"共 {fails} 项失败"); _exit(1) }
+    print("全部通过 ✓")
+}

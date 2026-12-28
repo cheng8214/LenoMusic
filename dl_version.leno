@@ -1,0 +1,99 @@
+// dl_version.leno — 版本号唯一事实来源 + 服务端版本检查（纯逻辑，不 import SDL3 ⇒ 可离线单测 ✓）
+//
+// ★ 2026-12-28：用户要求标题栏显示版本号、从服务端取最新版并在有新版本时提示更新。
+//   版本口径只此一处：CLI (`musicdl.leno`)、关于浮层 (`dl_about_win.leno`)、
+//   主窗口标题栏 (`musicdl_gui.leno`) 全部 import 本模块 ✓
+//   发版时两处一起改：本文件 `APP_VERSION` + 仓库根目录 `version.json`（= 服务端清单 ✓）
+import jsons
+import strings
+import "WebNet" as net
+use net.(HttpClient, Response)
+
+export const APP_VERSION = "0.2.13"
+
+// 服务端版本清单地址（gitee 为主，GitHub 备用；任一能读到即可 ✓）
+export const Array[string] VERSION_URLS = [
+    "https://gitee.com/cheng8214/LenoMusic/raw/main/version.json",
+    "https://raw.githubusercontent.com/cheng8214/LenoMusic/main/version.json"
+]
+export const DOWNLOAD_URL = "https://gitee.com/cheng8214/LenoMusic/releases"
+
+// "0.2.13" → [0, 2, 13]；空/非法 ⇒ []（不抛异常 ✓）
+export func parseversion(string s): Array[int] {
+    string t = s.trim()
+    if t.starts_with("v") or t.starts_with("V") { t = t.slice(1, t.len() - 1) }
+    if t == "" { return [] }
+    Array[string] parts = strings.split(t, ".")
+    Array[int] out = []
+    for parts to p {
+        string one = _str(p).trim()
+        if one == "" { return [] }
+        for one.byte_len() to i {
+            int b = one.byte(i)
+            if b < 48 or b > 57 { return [] }
+        }
+        out.add(_int_or(one, -1))
+        if out[out.len() - 1] < 0 { return [] }
+    }
+    if out.len() == 0 { return [] }
+    return out
+}
+
+// 远端版本是否比当前新（逐段比，缺段按 0 补 ✓；任一侧非法 ⇒ false 不误报）
+export func isnewer(string remote, string current): bool {
+    Array[int] a = parseversion(remote)
+    Array[int] b = parseversion(current)
+    if a.len() == 0 or b.len() == 0 { return false }
+    int n = a.len()
+    if b.len() > n { n = b.len() }
+    int i = 0
+    while i < n {
+        int x = 0
+        int y = 0
+        if i < a.len() { x = a[i] }
+        if i < b.len() { y = b[i] }
+        if x > y { return true }
+        if x < y { return false }
+        i = i + 1
+    }
+    return false
+}
+
+// 服务端 version.json → [版本号, 下载地址, 更新说明]；解析不出版本号 ⇒ []
+export func parselatest(string body): Array[string] {
+    var root = jsons.decode(body) as Dict[string, any]
+    if root == null { return [] }
+    string ver = jsons.get_str(root, "version", "").trim()
+    if parseversion(ver).len() == 0 { return [] }
+    string url = jsons.get_str(root, "url", "").trim()
+    if not url.starts_with("http") { url = DOWNLOAD_URL }
+    Array[string] out = []
+    out.add(ver)
+    out.add(url)
+    out.add(jsons.get_str(root, "note", "").trim())
+    return out
+}
+
+// 问服务端要最新版；**只有真有更新**才返回 [版本号, 下载地址, 更新说明]，否则 []（网络失败也 [] ✓）
+export func fetchlatest(HttpClient client): Array[string] {
+    for VERSION_URLS to u {
+        try {
+            Response r = client.get(_str(u))
+            if not r.ok() { continue }
+            Array[string] info = parselatest(r.body)
+            if info.len() == 3 and isnewer(info[0], APP_VERSION) { return info }
+        } catch e {
+            print("[version] 读取版本清单失败：" + _str(u) + "\n")
+        }
+    }
+    return []
+}
+
+// 自带客户端的一次性检查（供后台线程直接当入口 ✓）
+export func checkupdate(): Array[string] {
+    HttpClient c = net.createClient()
+    defer c.close()
+    c.setTimeout(8000)
+    c.setSSLVerify(false, false)
+    return fetchlatest(c)
+}
