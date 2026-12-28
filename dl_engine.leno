@@ -746,16 +746,19 @@ const int MIN_COVER_BYTES = 400        // 小于这个 / 不是图（404 HTML �
 const int MAX_EMBED_ART = 1500000      // 内嵌封面体积上限（超了就不嵌图；FLAC 元数据超 4MB 播放器打不开，见 music_tag.MAX_META）
 
 // 封面文件是否可用：体积够 + 文件头是 JPEG / PNG（按内容认，不信扩展名：源站 PNG 也可能叫 .jpg）
-func cover_ok(string f): bool {
+export func cover_ok(string f): bool {
     if f == "" or not files.exists(f) { return false }
     try {
         var fh = files.open(f, "rb")
         int n = fh.len()
         string head = fh.read(4)
         fh.close()
-        if n < MIN_COVER_BYTES or head.byte_len() < 3 { return false }
+        if n < MIN_COVER_BYTES or head.byte_len() < 4 { return false }
         string jpg = strings.from_bytes([0xFF, 0xD8, 0xFF])
-        string png = strings.from_bytes([0x89, 0x50, 0x4E])
+        // ★ 2026-12-29（issue #37）：PNG 魔数是 4 字节 89 50 4E 47 —— 原先只写到 4E（少了 0x47），
+        //   而 `byte_slice(0, 3)` 含首尾共 4 字节 ⇒ **PNG 封面永远判不通过**（文件已落盘但
+        //   fetch_cover 返回 false ⇒ 内嵌时 emb 为空，封面被跳过）。实测网易 500 档不少是 PNG（存成 .jpg）。
+        string png = strings.from_bytes([0x89, 0x50, 0x4E, 0x47])
         return head.byte_slice(0, 2) == jpg or head.byte_slice(0, 3) == png
     } catch e {
         return false
@@ -996,6 +999,16 @@ export func dl_entry_shard(Array[srow.SongRow] jobs, string outdir, any ch, any 
                     string lyr = ""
                     if wantlyric and files.exists(lrcout) {
                         try { lyr = files.read(lrcout) } catch e { lyr = "" }
+                    }
+                    // ★ 2026-12-29（issue #37）：只勾「内嵌」而没勾「同时下载歌词」时，也要把歌词嵌进去
+                    //   （设置项写的是"把封面与歌词内嵌进音频文件"）⇒ 临时抓一份歌词，嵌完删掉，不额外留 .lrc
+                    if lyr == "" and not wantlyric {
+                        string tmpLrc = outdir + _sep() + "@" + base + ".lrc.embed"
+                        int lb = Sys.orDefault(func() { return savelyricsafe(job, tmpLrc, job_src(job)) }, 0)
+                        if lb > 0 {
+                            try { lyr = files.read(tmpLrc) } catch e { lyr = "" }
+                        }
+                        rmquiet(tmpLrc)
                     }
                     if emb != "" or lyr != "" {
                         string wmsg = ""

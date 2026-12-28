@@ -1,0 +1,82 @@
+// test_tag_embed.leno — 内嵌封面与歌词回归（issue #37，离线 ✓）
+//
+// 背景（2026-12-29）：勾选「把封面与歌词内嵌进音频文件」后
+//   · 无损音乐的封面没内嵌进去 —— PNG 封面魔数写缺了 0x47，cover_ok 恒 false ⇒ 内嵌跳过封面；
+//   · 歌词任意格式都没内嵌进去 —— MP3 的 USLT 语言后多写了 0 字节、且 v2.3 用了 UTF-8 编码(应 UTF-16)；
+//     FLAC 只写 LYRICS 字段（部分播放器/工具认 UNSYNCEDLYRICS）。
+// 本测试锁死：PNG/JPEG 封面校验通过；MP3/FLAC 写入后读回封面字节数 + 歌词 + 中文标题/歌手/专辑一致。
+import "Music" as audio
+import "../dl_engine.leno" as eng
+import dirs
+import files
+import strings
+
+var fails = 0
+func check(string name, bool ok) {
+    if ok { print($"[通过] {name}") }
+    else { fails = fails + 1; print($"[失败] {name}") }
+}
+
+func zero_bytes(int n): string {
+    string z = ""
+    for 0 : n - 1 to i { z = z + strings.from_bytes([0]) }
+    return z
+}
+
+func fake_png(): string {
+    // PNG 魔数 + 填充到 > MIN_COVER_BYTES 的自定义字节（cover_ok 只验体积与文件头）
+    return strings.from_bytes([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]) + zero_bytes(800)
+}
+
+func fake_jpg(): string {
+    return strings.from_bytes([0xFF, 0xD8, 0xFF, 0xE0]) + zero_bytes(800)
+}
+
+main() {
+    string work = dirs.join(_tmpdir(), "lenomusic_tag_embed")
+    try { dirs.delete(work) } catch e { work = work }
+    dirs.mkdir_p(work)
+
+    string png = dirs.join(work, "cover.png")
+    string jpg = dirs.join(work, "cover.jpg")
+    files.write(png, fake_png())
+    files.write(jpg, fake_jpg())
+
+    // ---- 封面校验：PNG 4 字节魔数必须认（issue #37 根因）----
+    check("cover_ok 认 PNG（存成 .jpg 也可）", eng.cover_ok(png))
+    check("cover_ok 认 JPEG", eng.cover_ok(jpg))
+    string bad = dirs.join(work, "bad.jpg")
+    files.write(bad, zero_bytes(800))
+    check("cover_ok 拒非图片", not eng.cover_ok(bad))
+
+    string lyric = "[00:00.000] 作词 : 大原ゆい子\n[00:05.120] 一縷\n"
+
+    // ---- MP3：PNG 封面 + 中文歌词（UTF-16 USLT / APIC）----
+    string mp3 = dirs.join(work, "a.mp3")
+    files.write(mp3, "")
+    check("mp3 写 PNG 封面+歌词", audio.writeTag(mp3, "一縷", "大原ゆい子", png, lyric, "一縷") == "")
+    var m = audio.readTag(mp3)
+    check("mp3 读回封面", m.picBytes == fake_png().byte_len())
+    check("mp3 读回歌词", m.lyric == lyric)
+    check("mp3 读回中文标签", m.title == "一縷" and m.artist == "大原ゆい子" and m.album == "一縷")
+
+    // ---- FLAC：PNG 封面 + 歌词（LYRICS + UNSYNCEDLYRICS 双写）----
+    string flac = dirs.join(work, "a.flac")
+    files.write(flac, "fLaC" + strings.from_bytes([128, 0, 0, 34]) + zero_bytes(34))
+    check("flac 写 PNG 封面+歌词", audio.writeTag(flac, "一縷", "大原ゆい子", png, lyric, "一縷") == "")
+    var f = audio.readTag(flac)
+    check("flac 读回封面", f.picBytes == fake_png().byte_len())
+    check("flac 读回歌词", f.lyric == lyric)
+    check("flac 读回中文标签", f.title == "一縷" and f.artist == "大原ゆい子" and f.album == "一縷")
+
+    // FLAC 重复写入（验证 双歌词字段不会撑爆 / 覆盖后仍一致）
+    check("flac 再次重写", audio.writeTag(flac, "新标题", "新歌手", jpg, lyric, "") == "")
+    var f2 = audio.readTag(flac)
+    check("flac JPEG 封面读回", f2.picBytes == fake_jpg().byte_len())
+    check("flac 重写保留专辑", f2.album == "一縷" and f2.title == "新标题")
+
+    try { dirs.delete(work) } catch e { work = work }
+    print("")
+    if fails > 0 { print($"共 {fails} 项失败"); _exit(1) }
+    print("全部通过 ✓")
+}
