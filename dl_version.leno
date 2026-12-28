@@ -3,7 +3,8 @@
 // ★ 2026-12-28：用户要求标题栏显示版本号、从服务端取最新版并在有新版本时提示更新。
 //   版本口径只此一处：CLI (`musicdl.leno`)、关于浮层 (`dl_about_win.leno`)、
 //   主窗口标题栏 (`musicdl_gui.leno`) 全部 import 本模块 ✓
-//   发版时两处一起改：本文件 `APP_VERSION` + 仓库根目录 `version.json`（= 服务端清单 ✓）
+//   发版时两处一起改：本文件 `APP_VERSION` + 仓库根目录 `version.txt`（= 服务端清单 ✓）
+//   ⚠ 扩展名必须是 `.txt` 而不是 `.json`：gitee raw 对 `.json` 一律 404（实测 .md/.toml 正常 ✗）
 import jsons
 import strings
 import "WebNet" as net
@@ -13,8 +14,8 @@ export const APP_VERSION = "0.2.13"
 
 // 服务端版本清单地址（gitee 为主，GitHub 备用；任一能读到即可 ✓）
 export const Array[string] VERSION_URLS = [
-    "https://gitee.com/cheng8214/LenoMusic/raw/main/version.json",
-    "https://raw.githubusercontent.com/cheng8214/LenoMusic/main/version.json"
+    "https://gitee.com/cheng8214/LenoMusic/raw/main/version.txt",
+    "https://raw.githubusercontent.com/cheng8214/LenoMusic/main/version.txt"
 ]
 export const DOWNLOAD_URL = "https://gitee.com/cheng8214/LenoMusic/releases"
 
@@ -59,7 +60,7 @@ export func isnewer(string remote, string current): bool {
     return false
 }
 
-// 服务端 version.json → [版本号, 下载地址, 更新说明]；解析不出版本号 ⇒ []
+// 服务端 version.txt（内容为 JSON）→ [版本号, 下载地址, 更新说明]；解析不出版本号 ⇒ []
 export func parselatest(string body): Array[string] {
     var root = jsons.decode(body) as Dict[string, any]
     if root == null { return [] }
