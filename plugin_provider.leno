@@ -75,7 +75,7 @@ export func init_plugin(): bool {
             return false
         }
         string abi = _str(modules.call(m, "abi", []))
-        if abi != "1" {
+        if abi != "2" {
             g_err = "模块包 ABI 不匹配（" + abi + "）"
             return false
         }
@@ -143,21 +143,17 @@ func pp_search(string src, string kw, int limit, any ch, Atomic cancel): Array[A
     if not pp_ready() { return [] }
     Array[Array[string]] rows = []
     try {
-        var res = modules.call(g_bundle, "search", [src, kw, limit, cancel])
+        // ch 透传给插件：进度与 serror（搜索出错原因）由内置 Provider 直接回传主程序状态栏 ✓
+        var res = modules.call(g_bundle, "search", [src, kw, limit, cancel, ch])
         rows = rows_from_any(res)
     } catch e {
         if cancel.load() != 0 { return [] }
         g_err = sprov.err_text(e)
-        return []
-    }
-    if cancel.load() != 0 { return rows }
-    if ch is Channel {
-        var c = ch
-        try {
-            c.try_send(["search", src, _str(rows.len()), "0", ""])
-        } catch e {
-            return rows
+        if ch is Channel {
+            var c = ch
+            try { c.try_send(["serror", src, "", "", g_err]) } catch e2 { return [] }
         }
+        return []
     }
     return rows
 }
