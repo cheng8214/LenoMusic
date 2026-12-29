@@ -37,11 +37,19 @@ const Array[string] CREDITS = [
     "· LenoLang / LenoSDL3 —— 语言运行时与 GUI 框架（cheng8214，MIT 许可）",
     "· 相关榜单和数据接口来源于网络",
     "· 酷我 / 网易云 / QQ音乐 / 酷狗 的公开接口，以及公开的第三方聚合接口 —— 数据来源",
-    "· 代码与功能贡献（GitHub PR / Issue）：",
+    "· 代码与功能贡献（GitHub PR）：",
     "  - tinystorm：macOS Intel 原生构建与应用打包（PR #31）",
     "  - zimocode：系统托盘（PR #21）、Linux 任务栏应用身份（PR #27）、写标签遗漏专辑（Issue #18）",
     "  - yxp1257：搜索框打字即搜（PR #26）",
-    "· 问题反馈与建议（GitHub Issues）：PanJY220、Mattlihy、KoToXir、Klein0-bit、sunruifei、lihsun、zengzw1982、1103409364、letri1412、evanporation-cyber、mrWalterNelson、1187887012、as8390167、svip5921-sketch、ZhuGeCold、dingbs87、xinwei-187、StevenAKAc、jujiaoyyg、xiazai143、wliuy、kadarotto"
+    "  - nodis：歌单批量导入、音乐库（查重 / 音质升级 / 整理迁移）、下载去重与后台继续下载等（PR #41）",
+    "  - wangjingjing-QV：修复双击同名歌曲仍播放上一版本（PR #42）",
+    "  - skywong-55：社区原生 macOS 客户端（Intel / Apple Silicon）与 LenoLang PR #10/#11/#12（ARM64 变参调用、回调 W^X、高分屏与原生标题栏）",
+    "  - dadada98hu：LenoLang macOS 原生模块 Universal 构建与 ARM64 FFI 修复（PR #8/#9）",
+    "· 问题反馈与建议（GitHub Issues / 二创反馈）：",
+    "  - MirrorDraw：封面 / 歌词内嵌问题反馈（Issue #37）",
+    "  - 476477847lyf-byte：黑夜模式（深色界面）建议（Issue #33）",
+    "  - yu-di-feng：二创反馈 —— 中文输入法组词选词误触发搜索、格式下拉与搜索输入修复",
+    "  - 以及 PanJY220、Mattlihy、KoToXir、Klein0-bit、sunruifei、lihsun、zengzw1982、1103409364、letri1412、evanporation-cyber、mrWalterNelson、1187887012、as8390167、svip5921-sketch、ZhuGeCold、dingbs87、xinwei-187、StevenAKAc、jujiaoyyg、xiazai143、wliuy、kadarotto 等朋友"
 ]
 
 // 免责声明（口径同 README 第八节 ✓）：一句一条，**别写成一整段**（多行会挤在一起不好读 ✗）
@@ -78,7 +86,8 @@ bool gOpen = false
 
 func ensure_overlay(Window parent): OverlayDialog {
     if gDlg is OverlayDialog => d { return d }
-    OverlayDialog d = SDL3.createOverlayDialog({w: 560, h: 440, title: "关于 Leno 音乐下载器", title_size: 14, scrim: 60})
+    // ★ 2026-12-29：窗口从 560×440 放大到 700×560（文案/致谢变多，读起来不挤 ✓）
+    OverlayDialog d = SDL3.createOverlayDialog({w: 700, h: 560, title: "关于 Leno 音乐下载器", title_size: 14, scrim: 60})
     d.on_close(func() { gOpen = false })
     parent.addOverlayDialog(d)
     gDlg = d
@@ -99,8 +108,8 @@ func build_body(OverlayDialog ov): VBox {
     Theme bth = SDL3.getTheme()
     Color cDim = bth.txtDim
     Color cLine = bth.sep
-    int dw = 560
-    int dh = 400
+    int dw = 700
+    int dh = 520
     // ★ 2026-12-02：内容加了「LenoLang 发行信息」后超过卡片高度 ⇒ 正文放 ScrollView（底部关闭按钮固定 ✓）
     var body = SDL3.createVBox({x: 0, y: 0, w: dw - 4, h: dh, pad_x: 18, pad_y: 10, spacing: 8})
     ScrollView sv = SDL3.createScrollView({w: dw - 36, h: dh - 60, border: false, bar_w: 8.0,
