@@ -32,6 +32,7 @@ import "./qq_core.leno" as qq
 import "./qq_lyric.leno" as qqlyric
 import "./yinyueku_core.leno" as yyk
 import "./yinyueku_lyric.leno" as yyklyric
+import "./name_template.leno" as ntpl
 import "Music" as audio            // ★ 2026-12-25：封面内嵌（writeTag：MP3 ID3v2 / FLAC PICTURE）
 
 use net.(Response, HttpClient)
@@ -142,6 +143,39 @@ export var NAME_ORDER = "name_artist"
 
 export func set_name_order(string v) {
     if v == "artist_name" { NAME_ORDER = "artist_name" } else { NAME_ORDER = "name_artist" }
+}
+
+
+// ★ 2026-12-29：目录 / 文件名模板 + 冲突策略（与 name_order 同一套：模块级变量，下载线程读 ✓）
+string PATH_TPL = ""
+string NAME_TPL = ""
+string CONFLICT = "skip"
+
+export func set_templates(string pathTpl, string nameTpl, string conflict) {
+    PATH_TPL = pathTpl
+    NAME_TPL = nameTpl
+    CONFLICT = conflict
+}
+
+// 主歌手（多歌手取第一个；用于 {artist} 目录/文件名 ✓）
+func primary_artist(string a): string {
+    string s = a.trim()
+    Array[string] seps = ["/", "&", "、", ";", "；", ",", "，", " feat.", " feat ", " ft.", " ft "]
+    int cut = -1
+    for seps to sep {
+        int k = s.find(sep)
+        if k >= 0 and (cut < 0 or k < cut) { cut = k }
+    }
+    if cut >= 0 { s = s.slice(0, cut - 1) }
+    return s.trim()
+}
+
+// 渲染模板用的上下文（字段名与 name_template 的变量表一致 ✓）
+func tpl_ctx(srow.SongRow job): Dict[string, string] {
+    string q = job.ext.to_upper()
+    return {"title": job.name, "artist": primary_artist(job.artist), "artists": job.artist,
+            "album": job.album, "year": "", "platform": srcname(srcid(srow.to_row(job))),
+            "quality": q, "playlist": job.playlist, "track": ""}
 }
 
 // 基名（**未消毒**）：按当前顺序拼；歌手为空也保留 " - "（原口径 ✓）
@@ -869,7 +903,16 @@ export func dl_entry_shard(Array[srow.SongRow] jobs, string outdir, any ch, any 
         // 音频与歌词共用同一个基名：按设置里的顺序拼（默认 <歌名> - <歌手> ✓）
         //   ⚠ 保持原口径：歌手为空也照样留" - "（与player 拆文件名的口径一致，见 player 头注✓）
         string base = kuwo.sanitizefilename(name_base(job.name, job.artist))
-        string lrcout = outdir + _sep() + base + ".lrc"
+        // ★ 2026-12-29：文件名模板（设置里选了模板才用；否则保持老逻辑 ✓）
+        Dict[string, string] ctx = tpl_ctx(job)
+        if NAME_TPL != "" { base = ntpl.filename(NAME_TPL, ctx, base) }
+        // 目录模板：按歌 / 歌手 / 专辑 / 平台 / 歌单等建子目录；空 = 平铺（老行为 ✓）
+        string sub = ""
+        if PATH_TPL != "" { sub = ntpl.subdir(PATH_TPL, ctx) }
+        if sub == "" and job.subdir != "" { sub = job.subdir }
+        string outdir2 = outdir
+        if sub != "" { outdir2 = outdir + _sep() + sub.replace("/", _sep()) }
+        string lrcout = outdir2 + _sep() + base + ".lrc"
 
         if lyriconly {
             // 只下歌词：跳过取直链与音频，直接抓 .lrc
@@ -910,7 +953,38 @@ export func dl_entry_shard(Array[srow.SongRow] jobs, string outdir, any ch, any 
             string realext = kuwo.extfromurl(link)
             if realext == "" { realext = job.ext }
             if realext == "" { realext = "flac" }
-            string finalpath = outdir + _sep() + base + "." + realext
+            // 子目录按需创建（建失败 ⇒ 本首失败并说清原因 ✓）
+            if outdir2 != outdir and not dirs.exists(outdir2) {
+                try {
+                    dirs.mkdir_p(outdir2)
+                } catch e {
+                    fail = fail + 1
+                    sendmsg(ch, ["fail", _str(i), "0", "0", "无法创建目录：" + outdir2])
+                    i = i + nshards
+                    continue
+                }
+            }
+            string finalpath = outdir2 + _sep() + base + "." + realext
+            // 同名冲突策略（skip / rename / overwrite）
+            if files.exists(finalpath) {
+                if CONFLICT == "skip" {
+                    fail = fail + 1
+                    sendmsg(ch, ["fail", _str(i), "0", "0", "同名文件已存在（跳过）：" + dirs.basename(finalpath)])
+                    i = i + nshards
+                    continue
+                }
+                if CONFLICT == "rename" {
+                    int n = 2
+                    string cand = outdir2 + _sep() + base + " (" + _str(n) + ")." + realext
+                    while files.exists(cand) and n < 1000 {
+                        n = n + 1
+                        cand = outdir2 + _sep() + base + " (" + _str(n) + ")." + realext
+                    }
+                    base = base + " (" + _str(n) + ")"
+                    finalpath = cand
+                    lrcout = outdir2 + _sep() + base + ".lrc"
+                }
+            }
             // ★ 2026-10-09（对齐二创 LenoMusic-main 的想法）：**没下完的先带 `@` 前缀**，下完才改名 ✓
             //   为什么要它：半截文件若就叫最终名 ⇒ ① 别的播放器 / 资源管理器双击会误播它 ✗
             //     ② 我们的 `resolve_locals` 会把它当"本地已有"⇒ 双击这首会**直接播半截**、
@@ -918,7 +992,7 @@ export func dl_entry_shard(Array[srow.SongRow] jobs, string outdir, any ch, any 
             //   ⇒ 一切"算不算已下载"的判定都**排掉 `@` 开头的**（见 find_local / resolve_locals /
             //     player.is_audio 三处 ✓）—— 三处口径必须一致 ✓
             //   ⚠ 老文件兼容：只有**最终名**存在（旧版本下的）⇒ 仍按它续传（不把老下载判成"没下过" ✓）
-            string outpath = outdir + _sep() + "@" + base + "." + realext
+            string outpath = outdir2 + _sep() + "@" + base + "." + realext
             if fsize(outpath) <= 0 and fsize(finalpath) > 0 { outpath = finalpath }
             sendmsg(ch, ["start", _str(i), "0", _str(job.bytes), outpath])
             // ★ 2026-12-28：下载期间切"下载超时语义"（取消 30s 总时限 + 低速判死）——
@@ -973,7 +1047,7 @@ export func dl_entry_shard(Array[srow.SongRow] jobs, string outdir, any ch, any 
         }
         // ---- 封面 / 内嵌（★ 2026-12-25）：尽力而为，取不到/写失败都**不改下载结果** ✓ ----
         if audio_path != "" and (wantcover or wantembed) {
-            string covpath = outdir + _sep() + base + ".jpg"
+            string covpath = outdir2 + _sep() + base + ".jpg"
             bool havecov = false
             if wantcover {
                 havecov = Sys.orDefault(func() { return fetch_cover(client, job, job_src(job), covpath) }, false)
@@ -986,7 +1060,7 @@ export func dl_entry_shard(Array[srow.SongRow] jobs, string outdir, any ch, any 
                 } else {
                     if not wantcover {
                         // 只勾了内嵌、没勾存图 ⇒ 临时下一张封面，嵌完删（不留在目录里 ✓）
-                        string tmp = outdir + _sep() + base + ".jpg.embed"
+                        string tmp = outdir2 + _sep() + base + ".jpg.embed"
                         if Sys.orDefault(func() { return fetch_cover(client, job, job_src(job), tmp) }, false) {
                             emb = tmp
                             temp = true
@@ -1003,7 +1077,7 @@ export func dl_entry_shard(Array[srow.SongRow] jobs, string outdir, any ch, any 
                     // ★ 2026-12-29（issue #37）：只勾「内嵌」而没勾「同时下载歌词」时，也要把歌词嵌进去
                     //   （设置项写的是"把封面与歌词内嵌进音频文件"）⇒ 临时抓一份歌词，嵌完删掉，不额外留 .lrc
                     if lyr == "" and not wantlyric {
-                        string tmpLrc = outdir + _sep() + "@" + base + ".lrc.embed"
+                        string tmpLrc = outdir2 + _sep() + "@" + base + ".lrc.embed"
                         int lb = Sys.orDefault(func() { return savelyricsafe(job, tmpLrc, job_src(job)) }, 0)
                         if lb > 0 {
                             try { lyr = files.read(tmpLrc) } catch e { lyr = "" }

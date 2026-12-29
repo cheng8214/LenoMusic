@@ -1,0 +1,190 @@
+// import_history.leno — 导入记录（纯逻辑；不 import SDL3 ⇒ 可离线单测 ✓）
+//
+// 用户口径：导入记录保留下来，免得下次不知道，重复导入导致重复下载。
+//   · 存 `LenoMusicDl/imports.json`（与 history.json 同目录）
+//   · sessions：每次导入一条 [时间, 歌单名, 来源, 首数]（新的在前，最多 100 条）
+//   · songs   ：每首歌一条 [时间, 歌单名, 歌名, 歌手, 平台, 平台id]（新的在前，最多 5000 条）
+//   · 下次导入时按「歌名核心 + 版本 + 歌手」匹配（与下载去重同一口径 ✓）提示"曾导入"
+import dirs
+import files
+import jsons
+import times
+import "./dl_history.leno" as hist
+import "./match_score.leno" as ms
+
+export const int MAX_SESSIONS = 100
+export const int MAX_SONGS = 5000
+
+export func store_path(): string {
+    return dirs.join(hist.data_dir(), "imports.json")
+}
+
+func read_list(any m, string key): Array[Array[string]] {
+    Array[Array[string]] out = []
+    var arr = jsons.get_obj(m, key)
+    if arr is Array => raw {
+        int i = 0
+        while i < raw.len() {
+            var one = raw[i] as Array
+            if one != null {
+                Array[string] row = []
+                int k = 0
+                while k < one.len() {
+                    row.add(_str(one[k]))
+                    k = k + 1
+                }
+                out.add(row)
+            }
+            i = i + 1
+        }
+    }
+    return out
+}
+
+func read_field(string key): Array[Array[string]] {
+    string p = store_path()
+    if not dirs.stat(p).exists { return [] }
+    var d = null
+    try { d = jsons.read_file(p) } catch e { d = null }
+    var m = d as Dict[string, any]
+    if m == null { return [] }
+    return read_list(m, key)
+}
+
+func saveall(Array[Array[string]] sessions, Array[Array[string]] songs): bool {
+    try { dirs.mkdir_p(hist.data_dir()) } catch e { return false }
+    try {
+        jsons.write_file(store_path(), {version: 1, sessions: sessions, songs: songs})
+    } catch e {
+        return false
+    }
+    return true
+}
+
+// 记一次导入（歌单名 / 来源 / 清单行）
+export func record(string playlist, string source, Array[Array[string]] items): bool {
+    if items.len() == 0 { return true }
+    Array[Array[string]] ss = read_field("sessions")
+    Array[Array[string]] sg = read_field("songs")
+    string t = _str(times.now())
+    string nm = playlist
+    if nm == "" { nm = "（未命名歌单）" }
+    Array[Array[string]] ns = [[t, nm, source, _str(items.len())]]
+    for ss to r { ns.add(r) }
+    if ns.len() > MAX_SESSIONS {
+        Array[Array[string]] cut = []
+        int i = 0
+        while i < MAX_SESSIONS { cut.add(ns[i]); i = i + 1 }
+        ns = cut
+    }
+    Array[Array[string]] ng = []
+    for items to it {
+        // [0] 歌名 [1] 歌手 [5] 平台 [6] 平台歌曲 id（见 import_row ✓）
+        string title = ""
+        string artist = ""
+        string plat = ""
+        string pid = ""
+        if it.len() > 0 { title = it[0] }
+        if it.len() > 1 { artist = it[1] }
+        if it.len() > 5 { plat = it[5] }
+        if it.len() > 6 { pid = it[6] }
+        ng.add([t, nm, title, artist, plat, pid])
+    }
+    for sg to r { ng.add(r) }
+    if ng.len() > MAX_SONGS {
+        Array[Array[string]] cut2 = []
+        int i2 = 0
+        while i2 < MAX_SONGS { cut2.add(ng[i2]); i2 = i2 + 1 }
+        ng = cut2
+    }
+    return saveall(ns, ng)
+}
+
+// 导入记录列表：[时间, 歌单名, 来源, 首数]（新的在前）
+export func sessions(): Array[Array[string]] {
+    return read_field("sessions")
+}
+
+// 某个歌单名最近一次导入时间（"" = 没导入过）
+export func last_session_time(string playlist): string {
+    Array[Array[string]] ss = sessions()
+    for ss to r {
+        if r.len() > 1 and r[1] == playlist { return r[0] }
+    }
+    return ""
+}
+
+// 批量查"这首歌以前导入过吗"：返回每个 item 最近一次导入时间（"" = 没导入过）
+//   key = 歌名核心|版本标记|歌手 token；与 dedupe.same_song 同一口径 ✓
+func tags_key(string title): string {
+    Array[string] ts = ms.version_tags(title)
+    Array[string] sorted = []
+    for ts to t {
+        int pos = sorted.len()
+        int i = 0
+        while i < sorted.len() {
+            if t < sorted[i] {
+                pos = i
+                i = sorted.len()
+            } else {
+                i = i + 1
+            }
+        }
+        sorted.insert(pos, t)
+    }
+    string r = ""
+    for sorted to x {
+        if r != "" { r = r + "+" }
+        r = r + x
+    }
+    return r
+}
+
+export func match_times(Array[Array[string]] items): Array[string] {
+    Array[string] out = []
+    Array[Array[string]] sg = read_field("songs")
+    Dict[string, string] byKey = {}     // core|tags|token → time（最新在前 ⇒ 先到先得 ✓）
+    Dict[string, string] byTitle = {}
+    for sg to r {
+        string t = ""
+        string title = ""
+        string artist = ""
+        if r.len() > 0 { t = r[0] }
+        if r.len() > 2 { title = r[2] }
+        if r.len() > 3 { artist = r[3] }
+        string c = ms.core_title(title)
+        if c == "" { continue }
+        string base = c + "|" + tags_key(title)
+        if not byTitle.has(base) { byTitle[base] = t }
+        Array[string] toks = ms.artist_tokens(artist)
+        for toks to tk {
+            string k = base + "|" + tk
+            if not byKey.has(k) { byKey[k] = t }
+        }
+    }
+    for items to it {
+        string title = ""
+        string artist = ""
+        if it.len() > 0 { title = it[0] }
+        if it.len() > 1 { artist = it[1] }
+        string c = ms.core_title(title)
+        string hit = ""
+        if c != "" {
+            string base = c + "|" + tags_key(title)
+            Array[string] toks = ms.artist_tokens(artist)
+            if toks.len() == 0 {
+                if byTitle.has(base) { hit = byTitle[base] }
+            } else {
+                for toks to tk {
+                    if hit == "" and byKey.has(base + "|" + tk) { hit = byKey[base + "|" + tk] }
+                }
+            }
+        }
+        out.add(hit)
+    }
+    return out
+}
+
+export func clear(): bool {
+    return saveall([], [])
+}

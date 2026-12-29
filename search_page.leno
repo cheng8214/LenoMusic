@@ -96,6 +96,7 @@ export struct SearchPage {
     Table table
     Button dlCheckedBtn
     Button dlSelBtn
+    Button importBtn
     Button selAllBtn
     Button selNoneBtn
     Label countLbl
@@ -173,6 +174,8 @@ export struct SearchPage {
     pri func(int):void ctxMenu
     pri func(int, string):void ctxSelect
     pri func(int, int, int):void searchDone    // (命中, 隐藏, 耗时 ms)
+    pri func():void importCb    // ★ 2026-12-29：点「导入歌单」⇒ 宿主开导入窗口（可选钩子；没设就不建按钮）
+    pri func():void libraryCb   // ★ 2026-12-29：点「音乐库」⇒ 宿主开查重/升级窗口（可选钩子）
 
     // ==================== 宿主接口 ====================
     func set_on_dirty(func():void cb) { dirty = cb }
@@ -182,6 +185,8 @@ export struct SearchPage {
     func set_on_ctx_menu(func(int):void cb) { ctxMenu = cb }
     func set_on_ctx_select(func(int, string):void cb) { ctxSelect = cb }
     func set_on_search_done(func(int, int, int):void cb) { searchDone = cb }
+    func set_import_handler(func():void cb) { importCb = cb }
+    func set_library_handler(func():void cb) { libraryCb = cb }
     func set_workers(func(string, string, int, any):Array[Array[string]] search,
                      func(Array[Array[string]]):Array[Array[string]] probe) {
         searchWorker = search
@@ -1026,6 +1031,19 @@ export struct SearchPage {
         dlSelBtn.on_click(func() { if dlSelected != null { dlSelected() } })
         dlSelBtn.set_enabled(false)
         row3.add(dlSelBtn, {grow: 0, shrink: 0, basis: 120, align: 3})
+        // ★ 2026-12-29：「导入歌单」按钮（宿主设了钩子才建 ⇒ 不影响原有布局 ✓）
+        if importCb != null {
+            importBtn = SDL3.createButton({w: 110, h: 32, text: "导入歌单", type: "dark", font_size: 14})
+            importBtn.set_tip("从歌单链接或 CSV / M3U / M3U8 / TXT 清单批量搜索、匹配后下载（不需要登录）")
+            importBtn.on_click(func() { if importCb != null { importCb() } })
+            row3.add(importBtn, {grow: 0, shrink: 0, basis: 110, align: 3})
+        }
+        if libraryCb != null {
+            Button libBtn = SDL3.createButton({w: 90, h: 32, text: "音乐库", type: "dark", font_size: 14})
+            libBtn.set_tip("扫描目录：查重、低音质升级为高音质（只读报告 + 确认后执行）")
+            libBtn.on_click(func() { if libraryCb != null { libraryCb() } })
+            row3.add(libBtn, {grow: 0, shrink: 0, basis: 90, align: 3})
+        }
         // 歌词开关：紧跟在两个下载按钮后面（它是"下载"的选项，语义上属于下载这一组），
         // 后面用一条竖线把"下载动作"与"表格选择"分开，避免三类控件挤成一团（2026-10-07 调整 ✓）
         //   ★ 它由**宿主**建（值来自设置 ✓ 见 run() 里的 lyricBox.set_checked ✓），本页只摆+接线 ✓

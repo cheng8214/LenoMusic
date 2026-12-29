@@ -876,7 +876,19 @@ export struct DlWindow {
         }
         string size = "-"
         if nbytes > 0 { size = strings.fmt_size(nbytes) }
-        Array[Array[string]] one = [hist.mkrow(label, ext, size, statusText, path, times.now())]
+        srow.SongRow jb = jobs[idx]
+        int mt = 0
+        try {
+            if path != "" and files.exists(path) {
+                var st = dirs.stat(path)
+                if st.exists { mt = st.mtime }
+            }
+        } catch e {
+            mt = 0
+        }
+        Array[Array[string]] one = [hist.mkrow(label, ext, size, statusText, path, times.now(),
+                                               nbytes, jb.src, jb.id, jb.album, jb.ext, jb.playlist,
+                                               jb.name, jb.artist, mt)]
         hist.append(one)
         reloadHistory()
         // ★ 2026-12-02：新文件落盘了 ⇒「已下载」页也刷一下（用户停在该页时不用手点刷新 ✓）

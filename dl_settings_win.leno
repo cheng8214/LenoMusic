@@ -21,6 +21,7 @@ import "./dl_window.leno" as dlw
 import "./dl_settings.leno" as cfg
 import "./dl_history.leno" as hist      // ★ 2026-12-02：批量改名走历史记录（见 rename_files）
 import "./dl_engine.leno" as eng       // 文件名顺序 / 历史 label → 基名
+import "./name_template.leno" as ntpl
 use SDL3.(Window, OverlayDialog, Label, Button, SpinBox, CheckBox, Edit, HBox, VBox, ComboBox, ScrollView)
 use cfg.DlSettings
 
@@ -228,15 +229,161 @@ func build_body(Window parent, string defaultCache, OverlayDialog ov, func(DlSet
     pageCache.add(svCache, {grow: 1, shrink: 1, align: 3})
 
     // ==================== TabControl：下载 / 界面 / 缓存 ====================
-    var tabs = SDL3.createTabControl({x: 0, y: 0, w: dw - 32, h: 340, tabs: ["下载", "界面", "缓存"], active: 0,
+
+    // ==================== 页 3：目录与命名（★ 2026-12-29）====================
+    var pageDir = SDL3.createVBox({pad_x: 0, pad_y: 8, spacing: 0})
+    ScrollView svDir = SDL3.createScrollView({w: dw - 32, h: 292, border: false, bar_w: 8.0,
+                                              fit_w: true, fit_h: true, bg_color: #00000000})
+    var rootDir = SDL3.createVBox({x: 0, y: 0, w: dw - 52, h: 1, pad_x: 4, pad_y: 0, spacing: 6})
+
+    rootDir.add(SDL3.createLabel({text: "目录结构（只影响新下载；已有文件请到主界面「音乐库 → 整理 / 迁移所选」处理）", font_size: 13}),
+                {grow: 0, shrink: 0, align: 0})
+    Array[Array[string]] ppres = ntpl.path_presets()
+    Array[string] pitems = []
+    for ppres to p0 { pitems.add(_str(p0[1])) }
+    pitems.add("自定义")
+    int psel = pitems.len() - 1
+    int pi = 0
+    while pi < ppres.len() {
+        if cur.pathTpl == _str(ppres[pi][2]) { psel = pi }
+        pi = pi + 1
+    }
+    var rowPath = SDL3.createHBox({h: 34, pad_x: 0, pad_y: 0, spacing: 8})
+    rowPath.add(SDL3.createLabel({text: "目录模板：", font_size: 13}), {grow: 0, shrink: 0, align: 1})
+    ComboBox pathBox = SDL3.createComboBox({w: 200, h: 30, font_size: 13, item_h: 26,
+        selected: psel, items: pitems,
+        tip: "平铺 = 所有歌曲直接放输出目录（原有行为）"})
+    rowPath.add(pathBox, {grow: 0, shrink: 0, basis: 200, align: 3})
+    Edit pathEdit = SDL3.createEdit({text: cur.pathTpl, w: 300, h: 28, font_size: 12,
+        tip: "可用变量：{artist} {album} {platform} {playlist} {quality}；用 / 分隔，最多 6 级"})
+    rowPath.add(pathEdit, {grow: 1, shrink: 1, align: 3})
+    rootDir.add(rowPath, {grow: 0, shrink: 0, align: 3})
+
+    rootDir.add(SDL3.createLabel({text: "文件名模板（不含扩展名）", font_size: 13}),
+                {grow: 0, shrink: 0, align: 0})
+    Array[Array[string]] npres = ntpl.name_presets()
+    Array[string] nitems = []
+    for npres to n0 { nitems.add(_str(n0[1])) }
+    nitems.add("自定义")
+    int nsel = nitems.len() - 1
+    int ni = 0
+    while ni < npres.len() {
+        if cur.nameTpl == _str(npres[ni][2]) { nsel = ni }
+        ni = ni + 1
+    }
+    var rowNameT = SDL3.createHBox({h: 34, pad_x: 0, pad_y: 0, spacing: 8})
+    rowNameT.add(SDL3.createLabel({text: "文件名：", font_size: 13}), {grow: 0, shrink: 0, align: 1})
+    ComboBox nameTplBox = SDL3.createComboBox({w: 200, h: 30, font_size: 13, item_h: 26,
+        selected: nsel, items: nitems,
+        tip: "默认 = 歌名 - 歌手（与原有命名一致）"})
+    rowNameT.add(nameTplBox, {grow: 0, shrink: 0, basis: 200, align: 3})
+    Edit nameTplEdit = SDL3.createEdit({text: cur.nameTpl, w: 300, h: 28, font_size: 12,
+        tip: "可用变量：{title} {artist} {artists} {album} {year} {platform} {quality} {playlist} {track:02}"})
+    rowNameT.add(nameTplEdit, {grow: 1, shrink: 1, align: 3})
+    rootDir.add(rowNameT, {grow: 0, shrink: 0, align: 3})
+
+    Label previewLbl = SDL3.dialogLabel("预览：周杰伦/叶惠美/晴天 - 周杰伦.flac", 12)
+    rootDir.add(previewLbl, {grow: 0, shrink: 0, align: 0})
+
+    var rowConf = SDL3.createHBox({h: 34, pad_x: 0, pad_y: 0, spacing: 8})
+    rowConf.add(SDL3.createLabel({text: "同名文件冲突：", font_size: 13}), {grow: 0, shrink: 0, align: 1})
+    Array[string] citems = ["跳过（默认，最安全）", "自动加序号 (2)", "覆盖（会替换已有文件）"]
+    int csel = 0
+    if cur.conflict == "rename" { csel = 1 } eif cur.conflict == "overwrite" { csel = 2 }
+    ComboBox conflictBox = SDL3.createComboBox({w: 240, h: 30, font_size: 13, item_h: 26,
+        selected: csel, items: citems,
+        tip: "同名文件已存在时的处理方式"})
+    rowConf.add(conflictBox, {grow: 0, shrink: 0, basis: 240, align: 3})
+    rootDir.add(rowConf, {grow: 0, shrink: 0, align: 3})
+
+    rootDir.add(SDL3.createLabel({text: "变量说明：{title} 歌名 / {artist} 主歌手 / {album} 专辑 / {platform} 平台 / {quality} 音质 / {playlist} 歌单名 / {track:02} 序号", font_size: 11, wrap: true, wrap_w: wrapW}),
+                {grow: 0, shrink: 0, align: 0})
+
+    svDir.set_content(rootDir)
+    pageDir.add(svDir, {grow: 1, shrink: 1, align: 3})
+
+    // ==================== 页 4：导入与匹配（★ 2026-12-29）====================
+    var pageImp = SDL3.createVBox({pad_x: 0, pad_y: 8, spacing: 0})
+    ScrollView svImp = SDL3.createScrollView({w: dw - 32, h: 292, border: false, bar_w: 8.0,
+                                              fit_w: true, fit_h: true, bg_color: #00000000})
+    var rootImp = SDL3.createVBox({x: 0, y: 0, w: dw - 52, h: 1, pad_x: 4, pad_y: 0, spacing: 6})
+    rootImp.add(SDL3.createLabel({text: "导入歌单时参与匹配的音源（默认不含音乐库：该站较慢）", font_size: 13}),
+                {grow: 0, shrink: 0, align: 0})
+    Array[string] allSrc = ["kuwo", "netease", "kugou", "qq", "yinyueku"]
+    Array[string] curSrc = cur.importSrcs
+    if curSrc.len() == 0 { curSrc = ["kuwo", "netease", "kugou", "qq"] }
+    Array[CheckBox] srcCks = []
+    var rowSrc = SDL3.createHBox({h: 30, pad_x: 0, pad_y: 0, spacing: 10})
+    for allSrc to sid0 {
+        string sid = _str(sid0)
+        bool on = false
+        for curSrc to x { if x == sid { on = true } }
+        CheckBox ck = SDL3.createCheckBox({text: eng.srcname(sid), checked: on, font_size: 13})
+        srcCks.add(ck)
+        rowSrc.add(ck, {grow: 1, shrink: 1, align: 1})
+    }
+    rootImp.add(rowSrc, {grow: 0, shrink: 0, align: 3})
+
+    var rowDelay = SDL3.createHBox({h: 34, pad_x: 0, pad_y: 0, spacing: 10})
+    rowDelay.add(SDL3.createLabel({text: "每次搜索后的间隔（毫秒，越大越稳）", font_size: 13}), {grow: 1, shrink: 1, align: 1})
+    SpinBox delaySpin = SDL3.createSpinBox({w: 110, h: 30, min: 0, max: 10000, step: 100,
+        value: cur.importDelay, int_mode: true, font_size: 13})
+    rowDelay.add(delaySpin, {grow: 0, shrink: 0, basis: 110, align: 3})
+    rootImp.add(rowDelay, {grow: 0, shrink: 0, align: 3})
+
+    var rowLim = SDL3.createHBox({h: 34, pad_x: 0, pad_y: 0, spacing: 10})
+    rowLim.add(SDL3.createLabel({text: "每个音源取前几条候选", font_size: 13}), {grow: 1, shrink: 1, align: 1})
+    SpinBox limSpin = SDL3.createSpinBox({w: 110, h: 30, min: 3, max: 30, step: 1,
+        value: cur.importLimit, int_mode: true, font_size: 13})
+    rowLim.add(limSpin, {grow: 0, shrink: 0, basis: 110, align: 3})
+    rootImp.add(rowLim, {grow: 0, shrink: 0, align: 3})
+
+    var rowWkr = SDL3.createHBox({h: 34, pad_x: 0, pad_y: 0, spacing: 10})
+    rowWkr.add(SDL3.createLabel({text: "同时匹配几行（1–4，越大请求越密）", font_size: 13}), {grow: 1, shrink: 1, align: 1})
+    SpinBox wkrSpin = SDL3.createSpinBox({w: 110, h: 30, min: 1, max: 4, step: 1,
+        value: cur.importWorkers, int_mode: true, font_size: 13})
+    rowWkr.add(wkrSpin, {grow: 0, shrink: 0, basis: 110, align: 3})
+    rootImp.add(rowWkr, {grow: 0, shrink: 0, align: 3})
+    rootImp.add(SDL3.createLabel({text: "默认偏保守：1 行并发、每次间隔 1.5 秒，适合慢慢跑；导入窗口底部可随时暂停 / 停止匹配。", font_size: 11, wrap: true, wrap_w: wrapW}),
+                {grow: 0, shrink: 0, align: 0})
+    svImp.set_content(rootImp)
+    pageImp.add(svImp, {grow: 1, shrink: 1, align: 3})
+
+    var tabs = SDL3.createTabControl({x: 0, y: 0, w: dw - 32, h: 340, tabs: ["下载", "界面", "缓存", "目录", "导入"], active: 0,
                                       show_header: true, border: false, bg_color: #F5F6F8FF})
     tabs.setPageLayout(0, pageDl)
     tabs.setPageLayout(1, pageUi)
     tabs.setPageLayout(2, pageCache)
+    tabs.setPageLayout(3, pageDir)
+    tabs.setPageLayout(4, pageImp)
+
+    // ---- 目录 / 文件名模板：预设下拉 → 填模板；实时预览 ✓ ----
+    func updPreview() {
+        Dict[string, string] pctx = {"title": "晴天", "artist": "周杰伦", "artists": "周杰伦",
+                                     "album": "叶惠美", "year": "2003", "platform": "网易云",
+                                     "quality": "FLAC", "playlist": "我的歌单", "track": "3"}
+        string pt = pathEdit.get_text().trim()
+        string nt = nameTplEdit.get_text().trim()
+        string sub = ntpl.subdir(pt, pctx)
+        string fn = ntpl.filename(nt, pctx, "晴天 - 周杰伦")
+        string r = fn + ".flac"
+        if sub != "" { r = sub + "/" + r }
+        previewLbl.set_text("预览：" + r)
+        SDL3.markFrameRedraw()
+    }
+    pathBox.on_change(func(int idx) {
+        if idx >= 0 and idx < ppres.len() { pathEdit.set_text(_str(ppres[idx][2])) }
+        updPreview()
+    })
+    nameTplBox.on_change(func(int idx) {
+        if idx >= 0 and idx < npres.len() { nameTplEdit.set_text(_str(npres[idx][2])) }
+        updPreview()
+    })
+    pathEdit.on_change(func() { updPreview() })
+    nameTplEdit.on_change(func() { updPreview() })
 
     // 提示行（全局可见 —— 保存失败/批量改名结果别藏进某个页里看不到 ✗）
     Label note = SDL3.dialogLabel("线程数对**下一次**开始下载生效（正在下的那批不动）", 11)
-
     // ---- 按钮行（固定在页签区下方 ✓）----
     Button resetBtn = SDL3.createButton({w: 100, h: 32, text: "恢复默认", type: "dark", font_size: 13})
     Button cancelBtn = SDL3.createButton({w: 90, h: 32, text: "取消", type: "dark", font_size: 13})
@@ -296,6 +443,20 @@ func build_body(Window parent, string defaultCache, OverlayDialog ov, func(DlSet
         fontBox.set_selected(1)
         lyricBox.set_selected(0)
         cacheEdit.set_text(defaultCache)
+        pathBox.set_selected(0)
+        pathEdit.set_text("")
+        nameTplBox.set_selected(0)
+        nameTplEdit.set_text("")
+        conflictBox.set_selected(0)
+        delaySpin.set_value(1500.0)
+        limSpin.set_value(10.0)
+        wkrSpin.set_value(2.0)
+        int rz = 0
+        while rz < srcCks.len() {
+            srcCks[rz].set_checked(rz < 4)
+            rz = rz + 1
+        }
+        updPreview()
         note.set_text("已填回默认值（点「保存」才写盘）")
         SDL3.markFrameRedraw()
     })
@@ -338,6 +499,31 @@ func build_body(Window parent, string defaultCache, OverlayDialog ov, func(DlSet
         int li = lyricBox.get_selected()
         if li < 0 or li >= lmodes.len() { li = 0 }
         s.lyricmode = cfg.clamp_lyricmode(lmodes[li])
+        // ★ 2026-12-29：目录 / 文件名模板 + 冲突策略 + 导入参数
+        string ptpl = pathEdit.get_text().trim()
+        string ntplv = nameTplEdit.get_text().trim()
+        string perr = ntpl.validate(ptpl)
+        string nerr = ntpl.validate(ntplv)
+        if perr != "" or nerr != "" {
+            note.set_text("模板有误：" + perr + " " + nerr)
+            SDL3.markFrameRedraw()
+            return
+        }
+        s.pathTpl = ptpl
+        s.nameTpl = ntplv
+        int cidx = conflictBox.get_selected()
+        s.conflict = "skip"
+        if cidx == 1 { s.conflict = "rename" } eif cidx == 2 { s.conflict = "overwrite" }
+        Array[string] picked = []
+        int si = 0
+        while si < srcCks.len() and si < allSrc.len() {
+            if srcCks[si].is_checked() { picked.add(allSrc[si]) }
+            si = si + 1
+        }
+        s.importSrcs = picked
+        s.importDelay = cfg.clamp_import_delay(_int(delaySpin.get_text()))
+        s.importLimit = cfg.clamp_import_limit(_int(limSpin.get_text()))
+        s.importWorkers = cfg.clamp_import_workers(_int(wkrSpin.get_text()))
         if cfg.save(s) {
             eng.set_name_order(s.nameorder)      // 新下载立即按新顺序落盘 ✓
             eng.set_lyric_mode(s.lyricmode)      // 歌词模式同理（下一首生效）✓
