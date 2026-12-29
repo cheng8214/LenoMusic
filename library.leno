@@ -281,7 +281,7 @@ func find_audio(string dir, int depth): string {
     return ""
 }
 
-// 清空临时目录里的残留文件（只删文件，不删子目录）
+// 清空临时目录里的残留文件（递归；只删文件，不删目录本身）
 export func clean_dir(string dir): void {
     try {
         Array[string] ls = dirs.listdir(dir)
@@ -289,7 +289,9 @@ export func clean_dir(string dir): void {
             string nm = _str(nm0)
             if nm == "" { continue }
             string p = dirs.join(dir, nm)
-            if not dirs.is_dir(p) {
+            if dirs.is_dir(p) {
+                clean_dir(p)
+            } else {
                 try { files.delete(p) } catch e { print("[library] 清理失败：" + p + "\n") }
             }
         }
