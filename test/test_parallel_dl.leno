@@ -110,6 +110,16 @@ func server_entry(int port, int maxreq, int delayms) {
     srv.close()
 }
 
+// 「停止搜索」用的在途请求 worker：与 dl_engine 一样把 Atomic 交给 WebNet 的 setCancelCheck ✓
+func cancel_get_worker(string url, Atomic cancel, Channel res) {
+    var cl = net.createClient()
+    defer cl.close()
+    cl.setTimeout(10000)
+    cl.setCancelCheck(func(): bool { return cancel.load() != 0 })
+    var r = cl.get(url)
+    res.try_send([if r.ok() then "ok" else "fail", r.error])
+}
+
 // 起 n 个独立服务端（端口 BASE_PORT + k），等全部就绪 ✓
 func start_servers(int baseport, int n, int delayms): Array[Thread] {
     Array[Thread] out = []
@@ -387,6 +397,38 @@ main() {
     eq("两个 worker 都收到了取消（各 1）", agg2[1], 2)
     ok("取消生效得够快：实测 " + _str(_int(el2)) + "ms < 800ms（漏发一条的话另一个会下到 ≈900ms）", el2 < 800.0)
     stop_servers(port2, nj2, srvs2)
+
+    // ---------- ⑤ 「停止搜索」取消（2026-12-29）----------
+    // 5a：已置取消标志 ⇒ 引擎两个搜索入口都立即返回，且不往通道发任何进度/报错
+    var ch5 = threads.channel(16)
+    var dead = threads.atomic(1)
+    float t5 = times.ms()
+    Array[Array[string]] r5a = eng.search_source_cancel("kuwo", "晴天", 10, ch5, dead)
+    Array[Array[string]] r5b = eng.probe_rows_budget_cancel([[]], 0, dead)
+    float el5 = times.ms() - t5
+    eq("已取消：search_source_cancel 返回空", r5a.len(), 0)
+    eq("已取消：probe_rows_budget_cancel 原样返回", r5b.len(), 1)
+    eq("已取消：没有迟到进度/报错消息", ch5.len(), 0)
+    ok("已取消：不发任何网络请求，实测 " + _str(_int(el5)) + "ms < 50ms", el5 < 50.0)
+
+    // 5b：真·在途请求被中断 —— 本机慢服务端 1800ms 才响应，150ms 后点「停止」⇒
+    //     WebNet 的进度回调靠同一个 Atomic 中止 curl（libcurl 进度回调约每秒触发一次，
+    //     所以这里用 1.8s 的服务端延迟，避免"回调还没来得及触发、响应就到了"的假阴性 ✓）
+    int port5 = BASE_PORT + 60
+    Array[Thread] srvs5 = start_servers(port5, 1, 1800)
+    var cancel5 = threads.atomic(0)
+    Channel res5 = threads.channel(4)
+    float t5b = times.ms()
+    var req5 = threads.start(cancel_get_worker, "http://127.0.0.1:" + _str(port5) + "/slow", cancel5, res5)
+    threads.sleep(150)
+    cancel5.store(1)
+    while req5.state() == "running" { threads.sleep(10) }
+    float el5b = times.ms() - t5b
+    var got5 = res5.try_receive()
+    bool failed5 = false
+    if got5 is Array => g5 { failed5 = _str(g5[0]) == "fail" }
+    ok("在途请求被停止（实测 " + _str(_int(el5b)) + "ms < 1400ms；等满响应要 ≥1800ms）", failed5 and el5b < 1400.0)
+    stop_servers(port5, 1, srvs5)
 
     print("")
     print("通过 " + _str(PASSED) + " / 失败 " + _str(FAILED))

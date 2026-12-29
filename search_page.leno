@@ -20,7 +20,7 @@
 //             ⇒ 页与宿主的控件是**交叉**的，硬切会把布局顺序弄乱 ✗）
 //             以及 `tick()`、`status_label()`、`rows() / row(i) / row_count() / table_ref()`、
 //             `picked() / picked_sources() / keyword() / limit() / fmt_want() / fmt_ok(row)`、
-//             `searching() / start_search(kw) / keyword_into(kw) / check_all() / check_none()`、
+//             `searching() / start_search(kw) / stop_search() / keyword_into(kw) / check_all() / check_none()`、
 //             `refresh_count() / set_fmt_pref(v)`
 //   · 要宿主出手的七件事走**回调**（与 player_bar 的 `stateChanged` 同款：set_on_xxx 装、用前判 null）：
 //       `set_on_dirty`         —— 有"要记住"的项变了（条数 / 音源勾选 / 歌词开关 / 格式偏好）⇒ 宿主攒批落盘 ✓
@@ -150,6 +150,11 @@ export struct SearchPage {
     int shownA = -1                           // 上一次阶段 A 上屏的行数（没变就不重设表格 ✓）
     Channel? searchCh = null
     bool searching = false
+    // ★ 2026-12-29（用户要求「开始搜索后可以停止搜索」）：
+    //   每轮搜索新建 Atomic 传给所有 worker；点「停止」置 1 ⇒ WebNet 中断在途 curl、
+    //   worker 不再发进度/结果，**并立即 close 旧通道 + 清线程引用**（dl_engine.sendmsg
+    //   已兜住迟到 send ⇒ 不抛错 ✓）⇒ 绝不出现「正在停止…」卡住、不能马上重搜 ✗
+    Atomic searchCancel
     string searchErr = ""             // 失败原因（worker 报错时记下，别让"没搜到结果"盖掉真因 ✓）
     int searchHidden = 0              // 本次被隐藏的条数（没大小 = 拿不到直链 ⇒ 不入表 ✓ 见 has_size）
     int busyPhase = 0                 // 进度条脉冲相位（"忙"指示）
@@ -163,8 +168,8 @@ export struct SearchPage {
     int searchT0 = 0                  // 发起时刻（给 DSEARCH 自检报耗时用 ✓）
 
     // ===== 线程入口（宿主给的**函数值** ✓ —— 本文件是模块，自己写的 worker 会被拦 ✗ 见文件头）=====
-    pri func(string, string, int, any):Array[Array[string]] searchWorker   // 阶段 A：一个音源一条
-    pri func(Array[Array[string]]):Array[Array[string]] probeWorker        // 阶段 B：一片行一条
+    pri func(string, string, int, any, Atomic):Array[Array[string]] searchWorker   // 阶段 A：一个音源一条
+    pri func(Array[Array[string]], Atomic):Array[Array[string]] probeWorker        // 阶段 B：一片行一条
 
     // ===== 宿主回调（用前判 null ✓ 见文件头）=====
     pri func():void dirty
@@ -187,8 +192,8 @@ export struct SearchPage {
     func set_on_search_done(func(int, int, int):void cb) { searchDone = cb }
     func set_import_handler(func():void cb) { importCb = cb }
     func set_library_handler(func():void cb) { libraryCb = cb }
-    func set_workers(func(string, string, int, any):Array[Array[string]] search,
-                     func(Array[Array[string]]):Array[Array[string]] probe) {
+    func set_workers(func(string, string, int, any, Atomic):Array[Array[string]] search,
+                     func(Array[Array[string]], Atomic):Array[Array[string]] probe) {
         searchWorker = search
         probeWorker = probe
     }
@@ -293,6 +298,54 @@ export struct SearchPage {
         keywordEdit.set_text(kw)
         kw_did_change()
         on_search()
+    }
+
+    // ★ 2026-12-29（用户要求「开始搜索后可以停止搜索」）：搜索中按「停止」⇒
+    //   ① 置 Atomic 取消标志，WebNet 中断在途 curl、worker 不再发消息/发下一首请求；
+    //   ② UI 立刻恢复可操作，保留阶段 A 已上屏的结果供勾选/下载（不丢已搜到的歌 ✓）；
+    //   ③ 立即 close 通道并清空线程引用 —— **不等后台线程退净**（QQ 限流长退避可达 2 分钟，
+    //      等它就会卡在「正在停止…」、搜不了新词 ✗；迟到 send 由 dl_engine.sendmsg 兜住 ✓）。
+    func stop_search() {
+        if not searching { return }
+        searchCancel.store(1)
+        searching = false
+        Array[Array[string]] partial = searchRowsA   // ★ 先留住已上屏的行，再清状态 ✗
+        int n = partial.len()
+        if searchCh is Channel { searchCh.close() }
+        searchCh = null
+        searchThreads = []
+        searchParts = []
+        searchRowsA = []
+        searchJoined = []
+        searchPhase = 0
+        searchErr = ""
+        instantKw = ""          // 别在停完又被打字即搜拉起同一轮 ✗
+        if n > 0 {
+            allRows = partial
+            keptRows = partial
+            apply_visibility()
+            refresh_fmt_items()
+        }
+        refresh_count()
+        dlCheckedBtn.set_enabled(true)
+        apply_search_btn(false)
+        busyBar.set_value(100.0)
+        refresh_retry_btn()
+        stateLbl.set_text("已停止搜索（保留已搜到的 " + _str(n) + " 首）")
+        SDL3.markFrameRedraw()
+    }
+
+    pri func apply_search_btn(bool active) {
+        if active {
+            btnSearch.set_text("停止")
+            btnSearch.set_type("danger")
+            btnSearch.set_tip("停止当前搜索（保留已搜到的结果）")
+        } else {
+            btnSearch.set_text("搜索")
+            btnSearch.set_type("primary")
+            btnSearch.set_tip("按勾选的音源搜索；搜索中此处变为「停止」")
+        }
+        SDL3.markFrameRedraw()
     }
 
     // ==================== 数据辅助 ====================
@@ -553,7 +606,8 @@ export struct SearchPage {
         songs = []
         table.set_rows([])
         table.clear_selection()
-        btnSearch.set_enabled(false)
+        btnSearch.set_enabled(true)
+        apply_search_btn(true)          // 「搜索」→「停止」（danger 配色 ✓）
         dlCheckedBtn.set_enabled(false)
         dlSelBtn.set_enabled(false)
         countLbl.set_text("已选 0 / 0 首")
@@ -562,6 +616,7 @@ export struct SearchPage {
         busyBar.set_value(5.0)
         searchT0 = _int(times.ms())
         searchCh = threads.channel(4096)
+        searchCancel = threads.atomic(0)     // 每轮一枚新 Atomic：旧轮的停止标志不会污染新一轮 ✓
         start_phase_a(srcs, keyword, limit)
         SDL3.markFrameRedraw()
     }
@@ -583,7 +638,7 @@ export struct SearchPage {
         retryThreads = []
         retryParts = []
         for srcs to s {
-            searchThreads.add(threads.start(searchWorker, s, keyword, limit, searchCh))
+            searchThreads.add(threads.start(searchWorker, s, keyword, limit, searchCh, searchCancel))
             searchJoined.add(false)
         }
     }
@@ -605,7 +660,7 @@ export struct SearchPage {
         searchParts = eng.slice_rows(searchRowsA, k)   // 轮转切片（切法见 dl_engine.slice_rows ✓）
         stateLbl.set_text("已搜到 " + _str(total) + " 首，正在逐首取无损直链（" + _str(searchParts.len()) + " 路并行）…")
         for searchParts to part {
-            searchThreads.add(threads.start(probeWorker, part))
+            searchThreads.add(threads.start(probeWorker, part, searchCancel))
         }
     }
 
@@ -787,7 +842,7 @@ export struct SearchPage {
         retryParts = eng.slice_rows(hid, k)
         retryThreads = []
         for retryParts to p {
-            retryThreads.add(threads.start(probeWorker, p))
+            retryThreads.add(threads.start(probeWorker, p, threads.atomic(0)))
         }
         stateLbl.set_text("正在重试 " + _str(hid.len()) + " 首被隐藏的歌（" + _str(k) + " 路并行）…")
         refresh_retry_btn()
@@ -867,6 +922,7 @@ export struct SearchPage {
         apply_visibility()
         refresh_fmt_items()        // ★ 下拉框选项 = 搜到的那些格式（全部/flac/mp3/aac… ✓）
         btnSearch.set_enabled(true)
+        apply_search_btn(false)    // 「停止」还原成「搜索」✓
         busyBar.set_value(100.0)
         if rows.len() == 0 {
             // ★ 有错就报错：worker 抛异常时如果只说"没搜到结果"，用户根本无从下手
@@ -926,7 +982,8 @@ export struct SearchPage {
             var msg = searchCh.try_receive()
             int n = 0
             while msg != null and n < 4000 {
-                if msg is Array => mv {
+                // ★ 只在搜索中处理消息（停止后通道已关，这里只会排空残留 ✓）
+                if searching and msg is Array => mv {
                     string kind = _str(mv[0])
                     if kind == "search" {
                         found = found + _int(mv[2])
@@ -1007,8 +1064,11 @@ export struct SearchPage {
         keywordEdit.on_change(func() { kw_did_change() })
         row1.add(keywordEdit, {grow: 1, shrink: 1, align: 3})
         btnSearch = SDL3.createButton({w: 90, h: 34, text: "搜索", type: "primary", font_size: 15})
-        btnSearch.set_tip("按勾选的音源搜索（当前只有酷我可用）")
-        btnSearch.on_click(func() { on_search() })
+        btnSearch.set_tip("按勾选的音源搜索；搜索中此处变为「停止」")
+        // ★ 2026-12-29：搜索中同一个按钮切「停止」⇒ 不占额外行宽（780px 最小窗宽下搜索行已排满 ✓）
+        btnSearch.on_click(func() {
+            if searching { stop_search() } else { on_search() }
+        })
         row1.add(btnSearch, {grow: 0, shrink: 0, basis: 90, align: 3})
         // ★ 格式下拉框（2026-10-08 ✓）——一次搜回来常混着 flac / mp3 / aac，只想下某种后缀时
         //   不用一行行取消勾选 ✓

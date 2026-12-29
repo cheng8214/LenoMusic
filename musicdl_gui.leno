@@ -92,8 +92,8 @@ use dlf.DlFlow
 //   阶段 A：**一个音源**一条线程（各源官方搜索互不相干）
 //   阶段 B：**一片行**一条线程（第三方直链请求才是耗时大头：10 条 ≈ 7~11 s）
 //   ⚠ 阶段 B 的 worker 不传通道：它只补行、不发消息（进度由 UI 侧"进入阶段 B"时显示 ✓）
-func search_src_worker(string src, string keyword, int limit, any ch): Array[Array[string]] {
-    return eng.search_source(src, keyword, limit, ch)
+func search_src_worker(string src, string keyword, int limit, any ch, Atomic cancel): Array[Array[string]] {
+    return eng.search_source_cancel(src, keyword, limit, ch, cancel)
 }
 
 // ★ 2026-12-28：后台问服务端版本清单，结果经 channel 交还 UI 线程（不跨堆摸控件 ✓）
@@ -103,7 +103,7 @@ func check_update_worker(any ch): Array[string] {
     return []
 }
 
-func probe_worker(Array[Array[string]] rows): Array[Array[string]] {
+func probe_worker(Array[Array[string]] rows, Atomic cancel): Array[Array[string]] {
     // ★ 2026-10-20：每片 15s 总预算 —— 第三方接口挂起时不能把整轮搜索拖成几十秒 ✗
     //   （没探到的行默认隐藏，但搜索页有「显示未找到直链」可以看全部 ✓）
     // ★ 2026-12-25：音乐库（yinyueku）站点自身很慢（单次取链 ~12–16s，每首还要再 HEAD 一次）
@@ -113,7 +113,7 @@ func probe_worker(Array[Array[string]] rows): Array[Array[string]] {
     for rows to r {
         if srow.rowsrc(r) == "yinyueku" { slow = true }
     }
-    return eng.probe_rows_budget(rows, if slow then 60000 else 15000)
+    return eng.probe_rows_budget_cancel(rows, if slow then 60000 else 15000, cancel)
 }
 
 // "逐首补体积"的并行度 —— 搜索阶段 B 用它（**同一套口径** ✓）。

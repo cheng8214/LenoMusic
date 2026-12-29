@@ -37,6 +37,7 @@ import strings
 import jsons
 import rands
 import times
+import threads
 import "WebNet" as net
 import "./qq_crypto.leno" as qc
 import "./songrow.leno" as srow
@@ -261,6 +262,13 @@ func searchonce(HttpClient client, string keyword, int limit): Array[Array[strin
 //     ② 官方 vkey（修好 QIMEI36 后免费曲稳定回链）+ HEAD 探真实体积 ✓
 //     ③ 落月 V2 点歌模式（按 歌名+歌手 反查，核对 mid 一致、拒收"音乐试听"片段 ✓）
 export func proberow(HttpClient client, Array[string] row) {
+    proberow_cancel(client, row, threads.atomic(0))
+}
+
+// ★ 2026-12-29（LenoMusic「停止搜索」）：带取消标志的取直链 ——
+//   第 ③ 条兜底会另建客户端，必须给它也挂 cancelCheck；并在每条兜底前看取消标志 ✓
+export func proberow_cancel(HttpClient client, Array[string] row, Atomic cancel) {
+    if cancel.load() != 0 { return }
     string songid = srow.rowid(row)
     string mid = parseid(songid)[0]
     Array[string] tp = thirdparty.resolve(client, "qq", mid)
@@ -282,6 +290,7 @@ export func proberow(HttpClient client, Array[string] row) {
         }
     }
     // ③ 落月 V2 点歌（独立客户端，不碰调用方的 QQ 头表）
+    if cancel.load() != 0 { return }
     string word = srow.rowname(row)
     string artist = srow.rowartist(row)
     if artist != "" { word = word + " " + artist }
@@ -292,9 +301,10 @@ export func proberow(HttpClient client, Array[string] row) {
     c.setUserAgent(UA)
     c.setTimeout(12000)
     c.setSSLVerify(false, false)
+    c.setCancelCheck(func(): bool { return cancel.load() != 0 })
     try {
         Response resp = c.get(thirdparty.vkeyschooseurl(word, 10))
-        if not resp.ok() { return }
+        if cancel.load() != 0 or not resp.ok() { return }
         Array[string] ch = thirdparty.parsevkeyschoose(resp.body)
         if ch.len() < 4 or ch[3] != mid { return }  // 点到别的版本 ⇒ 不冒充 ✗
         Array[string] p2 = thirdparty.payload(c, ch[0], _int_or(ch[1], 0))
@@ -329,17 +339,24 @@ func applythirdparty(Array[string] row, Array[string] tp) {
 // 落月 V2 兜底搜索（独立客户端，不碰调用方的 QQ 头表）—— 走 `api.vkeys.cn`，
 //   与 `u.y.qq.com` 不同服务器 ⇒ 官方 2001 限流时仍能立刻出结果 ✓
 export func vkeysrows(string keyword, int limit): Array[Array[string]] {
+    return vkeysrows_cancel(keyword, limit, threads.atomic(0))
+}
+
+export func vkeysrows_cancel(string keyword, int limit, Atomic cancel): Array[Array[string]] {
+    if cancel.load() != 0 { return [] }
     HttpClient c = net.createClient()
     defer c.close()
     if not c.isOk() { return [] }
     c.setUserAgent(UA)
     c.setTimeout(15000)
     c.setSSLVerify(false, false)
+    c.setCancelCheck(func(): bool { return cancel.load() != 0 })
     try {
         Response resp = c.get(thirdparty.vkeyssearchurl(keyword, limit))
-        if not resp.ok() { return [] }
+        if cancel.load() != 0 or not resp.ok() { return [] }
         return thirdparty.parsevkeyssearch(resp.body)
     } catch e {
+        if cancel.load() != 0 { return [] }
         print("[qq] 落月 V2 搜索失败: " + _str(e) + "\n")
         return []
     }
@@ -349,17 +366,25 @@ export func vkeysrows(string keyword, int limit): Array[Array[string]] {
 //   窗口约 60~120s）⇒ 官方**首次空结果**就立刻切落月 V2（~0.5s 出结果，不用干等）；
 //   V2 也失败才走长退避（2/4/8/16/30/30/30s）+ 刷新 q36 重试官方 ✓
 export func searchrows(HttpClient client, string keyword, int limit): Array[Array[string]] {
+    return searchrows_cancel(client, keyword, limit, threads.atomic(0))
+}
+
+// ★ 2026-12-29（LenoMusic「停止搜索」）：退避 sleep 与独立客户端都接入取消标志 ——
+//   否则用户点停止后，QQ 的 2+4+8+16+30+30+30s 长退避会让后台线程赖 ~2 分钟 ✗
+export func searchrows_cancel(HttpClient client, string keyword, int limit, Atomic cancel): Array[Array[string]] {
     int i = 0
     int wait = 2000
     bool triedVkeys = false
-    while i < 8 {
+    while i < 8 and cancel.load() == 0 {
         Array[Array[string]] rows = searchonce(client, keyword, limit)
+        if cancel.load() != 0 { return [] }
         if rows.len() > 0 { return rows }
         // 官方**第一次**没出结果就问落月 V2（不限 2001：限流时有时回 code=0 空壳 ✓）
         //   V2 只要 ~0.5s ⇒ 用户不会为了等 QQ 限流窗口干等两分钟 ✗
         if not triedVkeys {
             triedVkeys = true
-            Array[Array[string]] fb = vkeysrows(keyword, limit)
+            Array[Array[string]] fb = vkeysrows_cancel(keyword, limit, cancel)
+            if cancel.load() != 0 { return [] }
             if fb.len() > 0 { return fb }
         }
         i = i + 1
@@ -369,13 +394,17 @@ export func searchrows(HttpClient client, string keyword, int limit): Array[Arra
                 cachedq36 = ""
                 try { q36() } catch e { print("[qq] 刷新 QIMEI36 失败，保持原值继续退避\n") }
             }
-            sleep(wait)
+            // 分段睡（100ms 一拍）⇒ 点停止后最多 100ms 就跳出退避 ✓
+            int until = _int(times.ms()) + wait
+            while _int(times.ms()) < until and cancel.load() == 0 { threads.sleep(100) }
+            if cancel.load() != 0 { return [] }
             wait = wait * 2
             if wait > 30000 { wait = 30000 }
         }
     }
+    if cancel.load() != 0 { return [] }
     // 官方一轮都没成 ⇒ 最后再问一次落月 V2（覆盖非 2001 的空壳/网络抖动 ✓）
-    return vkeysrows(keyword, limit)
+    return vkeysrows_cancel(keyword, limit, cancel)
 }
 
 // ==================== ② 取直链 ====================

@@ -1,0 +1,103 @@
+// test_stop_search.leno — 搜索页「停止搜索」状态机回归（★ 2026-12-29）
+//
+// 跑（仓库根目录）：<发行包>\leno.exe test\test_stop_search.leno
+//
+// 用假 worker 顶替真实网络：阶段 A 立即返回两行，阶段 B 死等取消标志（模拟 QQ 限流长退避）⇒
+// 可离线、确定性地验证「搜索中停止 → 立刻恢复 UI / 保留已上屏结果 / 不等旧线程退净
+// 就能立刻起新一轮 / 旧线程随后收到取消标志退出」整条链路 ✓
+import SDL3
+import threads
+import times
+import "../search_page.leno" as spg
+import "../songrow.leno" as srow
+
+int PASSED = 0
+int FAILED = 0
+
+func check(string name, bool ok) {
+    if ok {
+        PASSED = PASSED + 1
+        print("  [ok] " + name)
+    } else {
+        FAILED = FAILED + 1
+        print("  [FAIL] " + name)
+    }
+}
+
+func fake_search(string src, string keyword, int limit, any ch, Atomic cancel): Array[Array[string]] {
+    if cancel.load() != 0 { return [] }
+    if ch is Channel => cc { cc.try_send(["search", src, "2", "0", ""]) }
+    Array[Array[string]] out = []
+    out.add(srow.to_row(new srow.SongRow(name = keyword + " A", artist = "甲", duration = "200", ext = "mp3", src = src)))
+    out.add(srow.to_row(new srow.SongRow(name = keyword + " B", artist = "乙", duration = "210", ext = "flac", src = src)))
+    return out
+}
+
+Channel gCancelled = threads.channel(8)
+
+func fake_probe(Array[Array[string]] rows, Atomic cancel): Array[Array[string]] {
+    while cancel.load() == 0 { threads.sleep(20) }   // 模拟挂起的长退避/第三方请求
+    gCancelled.try_send("cancelled")
+    return rows
+}
+
+main() {
+    SDL3.ttfInit()
+    var lyric = SDL3.createCheckBox({text: "歌词"})
+    var busy = SDL3.createProgressBar({h: 6, show_text: false})
+    var page = spg.create_search_page("", lyric, busy)
+    page.set_workers(fake_search, fake_probe)
+    page.make_search_row()
+    var srcRow = SDL3.createHBox({h: 28})
+    page.build_sources_into(srcRow)
+    page.make_action_row()
+    page.make_table()
+    page.make_status_row()
+    page.set_instant_search(false)
+
+    page.start_search("晴天")
+    check("起搜后 searching_now = true", page.searching_now())
+
+    int i = 0
+    while i < 40 and page.searching_now() {
+        page.tick()
+        threads.sleep(10)
+        i = i + 1
+    }
+    check("进入阶段 B 后仍在搜索中", page.searching_now())
+    int before = page.row_count()
+    check("阶段 A 已边搜边显示结果", before >= 2)
+
+    // 点停止：不等卡住的老线程退净，UI 立刻空闲且保留已上屏结果
+    page.stop_search()
+    check("点「停止」后立刻不再 searching", not page.searching_now())
+    check("已搜到的结果保留在表里", page.row_count() >= before)
+    check("状态行如实报出保留的条数（不是 0 首）", page.status_label().get_text().has("保留已搜到的 " + _str(before) + " 首"))
+
+    // ★ 关键回归：老 worker 还在退避长睡时，立刻起新一轮必须成功（不再「正在停止…」✗）
+    page.start_search("稻香")
+    check("旧线程未退净也能立刻起新一轮", page.searching_now())
+    check("新一轮关键词已生效", page.keyword() == "稻香")
+
+    // 老 worker 随后收到取消标志退出；新一轮的 tick 不受影响
+    i = 0
+    while i < 40 and gCancelled.len() == 0 {
+        page.tick()
+        threads.sleep(20)
+        i = i + 1
+    }
+    check("旧线程随后收到取消标志并退出", gCancelled.len() > 0)
+    check("新一轮仍在正常搜索", page.searching_now())
+
+    page.stop_search()
+    check("第二轮停止后干净收尾", not page.searching_now())
+    SDL3.ttfQuit()
+
+    print("")
+    print("通过 " + _str(PASSED) + " / 失败 " + _str(FAILED))
+    if FAILED > 0 {
+        print("test_stop_search FAILED")
+        _exit(1)
+    }
+    print("test_stop_search passed")
+}
