@@ -10,7 +10,8 @@ func check(string name, bool ok) {
 
 main() {
     print("=== 版本号与服务端更新检查 ===")
-    check("当前版本可解析", ver.parseversion(ver.APP_VERSION).len() == 3)
+    check("当前版本可解析", ver.parseversion(ver.APP_VERSION).len() >= 3)
+    check("parseversion 接受四段", ver.parseversion("0.2.15.1").len() == 4)
     check("parseversion 正常三段", ver.parseversion("0.2.13").len() == 3)
     check("parseversion 接受 v 前缀", ver.parseversion("v0.2.14").len() == 3)
     check("parseversion 拒空串", ver.parseversion("").len() == 0)
