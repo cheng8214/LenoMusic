@@ -14,6 +14,7 @@ import files
 import strings
 import "../kuwo_lyric.leno" as kwo       // 只为测逐字包的**解码**（内层那一步 ✓）
 import "../dl_engine.leno" as eng        // 测"找本地文件"（定位/删除要用 ✓）
+import "../songrow.leno" as srow
 use pl.Player
 
 var fails = 0
@@ -82,6 +83,13 @@ main() {
           and dirs.basename(inc.list[0]) == "a.flac"
           and dirs.basename(inc.list[1]) == "b.mp3"
           and dirs.basename(inc.list[2]) == "C.MP3")
+    inc.scan_begin(dir)
+    inc.scan_step(1)
+    inc.set_queue(["A", "B"], ["", ""], ["A", "B"], dir)
+    inc.play_index(1)
+    inc.scan_step(5)
+    check("双击第二首后旧扫描不会把选择改回第一首",
+          not inc.is_scanning() and inc.index == 1 and inc.take_stream_request() == 1)
 
     // ---- ② 循环三态 ----
     p.loopMode = pl.LOOP_ALL
@@ -298,6 +306,39 @@ main() {
     files.delete(dirs.join(tdir5, "找歌 - 歌手.mp3"))
     files.delete(dirs.join(tdir5, "找歌 - 歌手.lrc"))
     files.delete(dirs.join(tdir5, "别的 - 歌手.flac"))
+
+    // 同名、同歌手的不同专辑和音源不能共享试听文件。
+    string cache = dirs.join(tdir5, "试听缓存")
+    dirs.mkdir_p(cache)
+    Array[string] shortRow = ["a", "同名", "甲/乙", "现场", "237", "flac", "", "3", "qq"]
+    Array[string] albumRow = ["b", "同名", "甲/乙", "专辑", "245", "flac", "", "5", "qq"]
+    Array[string] altRow = ["b", "同名", "甲/乙", "专辑", "245", "flac", "", "5", "netease"]
+    string stem = eng.base_of(shortRow)
+    string original = dirs.join(tdir5, stem + ".flac")
+    string cover = dirs.join(tdir5, stem + ".jpg")
+    string other = dirs.join(tdir5, stem + "丙.flac")
+    files.write(cover, "123")
+    files.write(other, "123")
+    check("同名封面和更长的歌手名都不算音频命中", eng.resolve_locals([shortRow], tdir5)[0] == "")
+    files.write(original, "123")
+    string legacy = dirs.join(cache, stem + ".flac")
+    files.write(legacy, "12345")
+    var pair = eng.resolve_locals2([shortRow, albumRow], tdir5, cache)
+    check("同名切歌按大小区分旧下载和旧缓存", pair[0] == original and pair[1] == legacy)
+    var ambiguous = eng.resolve_locals2([albumRow, altRow], tdir5, cache)
+    check("相同大小也无法区分音源时不猜旧文件", ambiguous[0] == "" and ambiguous[1] == "")
+    Array[string] otherId = ["c", "同名", "甲/乙", "专辑", "245", "flac", "", "5", "qq"]
+    Array[string] unknown = ["d", "同名", "甲/乙", "专辑", "245", "flac", "", "0", "qq"]
+    check("搜索结果没有大小时不能按名字猜旧文件", eng.resolve_locals2([unknown], tdir5, cache)[0] == "")
+    string albumPath = dirs.join(cache, eng.preview_base(srow.from_row(albumRow)) + ".flac")
+    string altPath = dirs.join(cache, eng.preview_base(srow.from_row(altRow)) + ".flac")
+    files.write(albumPath, "12345")
+    files.write(altPath, "54321")
+    var byId = eng.resolve_locals2([albumRow, otherId], tdir5, cache)
+    check("同一音源同名且大小相同的不同编号不串歌", byId[0] == albumPath and byId[1] == "")
+    var tracks = eng.resolve_locals2([altRow, shortRow, albumRow], tdir5, cache)
+    check("重排后同名歌曲按各自编号和音源命中", tracks[0] == altPath and tracks[1] == original and tracks[2] == albumPath)
+    for [original, cover, other, legacy, albumPath, altPath] to path { files.delete(path) }
 
     //   ★ 逐字数据的**校验**（2026-10-08 ✓ 实测酷我这份数据很脏 ⇒ 逐句判、不可信就退回线性 ✓）
     //     为什么必须校验：脏句会让刷色"卡在第一个字"✗（用户实测：第一句都唱完了、逐字还在开头 ✓）

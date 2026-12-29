@@ -42,6 +42,12 @@ use dlw.DlWindow
 use pb.PlayerBar
 use dlset.DlSettings
 
+// 切回刚取消的曲目时，先等旧线程释放该曲目的临时文件。
+export struct StoppingPreview {
+    string key = ""
+    Thread worker
+}
+
 export struct DlFlow {
     // ===== 宿主给的（create_dl_flow / set_* ✓）=====
     Label stateLbl
@@ -68,7 +74,11 @@ export struct DlFlow {
     Thread? streamThread = null
     Channel? streamCmd = null
     string streamTag = ""
+    string streamKey = ""
+    string streamPath = ""
     bool streamRunning = false
+    Array[StoppingPreview] stopping = []
+    int pendingStream = -1
     Array[Array[string]] playRows = []   // 当前播放队列的**原始行**（起下载要用整行 ✓ 见 play_table）
 
     // ==================== 接线 ====================
@@ -261,11 +271,25 @@ export struct DlFlow {
         SDL3.markFrameRedraw()
     }
 
+    // 先断开旧通道，旧任务延迟到达的进度、完成或失败消息不能作用于新歌。
+    pri func detach_stream() {
+        if streamRunning {
+            if streamCmd is Channel => cmd { cmd.try_send("cancel") }
+            if streamThread is Thread => t {
+                stopping.add(new StoppingPreview(key = streamKey, worker = t))
+            }
+        }
+        streamRunning = false
+        streamCh = null
+        streamCmd = null
+        streamThread = null
+        streamPath = ""
+        streamKey = ""
+    }
+
     // 宿主起"边下边播"用的**单任务**下载（顺序下这一首 ⇒ 文件一路变大 ✓ 见 streamCh 注释）
     pri func start_stream(int i) {
-        if not ensure_dir() { return }
-        if not ensure_stream_dir() { return }       // 试听缓存目录（与手动下载分开 ✓）
-        if i < 0 or i >= playRows.len() { return }
+        if i < 0 or i >= playRows.len() { detach_stream(); return }
         Array[string] one = playRows[i]
         string tag = eng.songlabel(one)
         // ★★ 2026-11-19 修（真 bug，不是 VM 缺陷）：worker 的形参是 `Array[srow.SongRow]`，
@@ -275,10 +299,22 @@ export struct DlFlow {
         //   试听缓存 0 字节（桌面/安卓一致复现，与跨线程克隆无关）。
         //   转换点仍然只有一个（`songrow.from_row`），与 play_table 的普通下载同口径 ✓
         Array[srow.SongRow] oneJob = [srow.from_row(one)]
-        if pbar is PlayerBar => b {
-            if b.queue_local(i) != "" { return }           // 本地已有 ⇒ 不必下（播放器自己会播 ✓）
+        string key = eng.preview_base(oneJob[0])
+        if streamRunning and streamKey == key {
+            // 重复双击同一行也会重置播放器，须重新交给它已收到的文件路径。
+            if streamPath != "" {
+                if pbar is PlayerBar => b { b.begin_stream(streamPath) }
+            }
+            return
         }
-        if streamRunning and streamTag == tag { return }   // 同一首已在流 ⇒ 不重复起 ✗
+        detach_stream()
+        for stopping to task {
+            if task.key == key { pendingStream = i; return }
+        }
+        if not ensure_dir() or not ensure_stream_dir() {
+            if pbar is PlayerBar => b { b.fail_stream("无法创建试听目录") }
+            return
+        }
         // ⚠⚠ 同一首别让两个线程写**同一个路径**（并发写会把文件写坏 ✗✗）
         //   下载窗口里**正在下**这首 ⇒ 不起流，明确说清（它下完 sync_locals 之后这首就是"本地已有" ✓）
         //   ★★ 2026-10-16 修（用户实测："打开下载窗口、不管它，再去点播另一首 ⇒ 只有歌名、不出声"）：
@@ -292,10 +328,7 @@ export struct DlFlow {
             if w.open and w.started and not w.finished and not w.paused {
                 int k = 0
                 while k < w.jobs.len() {
-                    // ⚠ `eng.songlabel` 收的是**行**（Array[string]），而 `w.jobs[k]` 是 SongRow
-                    //   ⇒ 原来这一句自己就会抛「参数类型不对」，只要"下载窗口开着"就能踩到 ✗
-                    //   （与上面的 `[one]` 是同一类错误：把 struct 当行用）
-                    if w.jobs[k].name + " - " + w.jobs[k].artist == tag {
+                    if eng.preview_base(w.jobs[k]) == key {
                         bool busyRow = true                    // 该行还没到终态 ⇒ 这一轮真会写这个文件 ✓
                         if k < w.status.len() { busyRow = not w.istaskdone(w.status[k]) }
                         if busyRow {
@@ -310,11 +343,12 @@ export struct DlFlow {
             }
         }
         streamTag = tag
+        streamKey = key
         streamRunning = true
         streamCh = threads.channel(65536)
         streamCmd = threads.channel(64)
         // ★ 2026-12-25：边下边播只带歌词 —— 封面/内嵌**不跟**到试听缓存里（试听文件是半成品/共享缓存）
-        Array[string] f = ["lyric"]                        // 边听边把歌词也带上（与试听同一口径 ✓）
+        Array[string] f = ["lyric", "preview"]
         // dlWorker 是宿主传进来的函数值（入口脚本的函数 ✓）；本文件自己的函数现在也能作入口 ✓
         // ★ 2026-10-22：试听文件写 `<outdir>/试听缓存/`，别再混进手动下载目录 ✗
         streamThread = threads.start(dlWorker, oneJob, stream_dir(), streamCh, streamCmd, f, 0, 1)
@@ -326,6 +360,7 @@ export struct DlFlow {
     //   消息格式见 dl_engine 头部：["start", 序, ?, 总, 路径] / ["progress", 序, 已下, 总, 路径]
     //                              / ["done", 序, 已下, ?, 路径] / ["fail", 序, ?, ?, 原因]
     pri func poll_streams() {
+        if not streamRunning { return }
         if streamCh is Channel {
             var m = streamCh.try_receive()
             while m != null {
@@ -334,6 +369,7 @@ export struct DlFlow {
                     if kind == "start" {
                         string p = _str(mv[4])
                         if p != "" {
+                            streamPath = p
                             if pbar is PlayerBar => b { b.begin_stream(p) }
                         }
                     } else if kind == "progress" {
@@ -349,10 +385,9 @@ export struct DlFlow {
                         if bp != "" and bp.slice(0, 0) == "@" {
                             float pos = -1.0
                             if pbar is PlayerBar => b { pos = b.stream_pause_for_rename() }
-                            string fin = dirs.join(outdir(), bp.slice(1, bp.len()))
+                            string fin = dirs.join(dirs.dirname(p), bp.slice(1, bp.len()))
                             bool renamed = false
                             try {
-                                if files.exists(fin) { files.delete(fin) }
                                 dirs.rename(p, fin)
                                 p = fin
                                 renamed = true
@@ -367,7 +402,7 @@ export struct DlFlow {
                         streamRunning = false
                         sync_locals()                      // 这首已经下完 ⇒ 刷一遍"本地已有" ✓
                         stateLbl.set_text("整首下载完成：" + streamTag + "（可以随便拖了）")
-                    } else if kind == "fail" {
+                    } else if kind == "fail" or kind == "fatal" {
                         if pbar is PlayerBar => b { b.fail_stream(_str(mv[4])) }
                         streamRunning = false
                         stateLbl.set_text("这首的下载没成功：" + _str(mv[4]))
@@ -381,9 +416,22 @@ export struct DlFlow {
     // ==================== 宿主 120ms 一拍各调一次（次序：playback 在前 ✓）====================
     // ① 边下边播：先问播放器"要不要下当前这首"（取走后起线程 ✓），再排空那条下载通道 ✓
     func tick_playback() {
+        if stopping.len() > 0 {
+            stopping = stopping.filter(func(StoppingPreview task) { return task.worker.state() == "running" })
+        }
         if pbar is PlayerBar => b {
             int si = b.take_stream_request()
-            if si >= 0 { start_stream(si) }
+            if not b.is_streaming() {
+                pendingStream = -1
+                if streamRunning { detach_stream() }
+            } else {
+                if si >= 0 { pendingStream = si }
+                if pendingStream >= 0 {
+                    int next = pendingStream
+                    pendingStream = -1
+                    start_stream(next)
+                }
+            }
         }
         poll_streams()
         // ⚠ 次序：看门狗必须在**排空通道之后** —— 正常收尾时 "done" 消息也会把
