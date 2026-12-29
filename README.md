@@ -25,12 +25,15 @@
 | --- | --- | --- |
 | Windows x64 | `LenoMusic.exe` | 双击运行 |
 | Linux x64 | `LenoMusic-linux-x64` | `chmod +x LenoMusic-linux-x64` 后运行 |
+| macOS（Intel / Apple Silicon） | 见社区原生客户端 | [skywong-55/LenoMusic-for-Mac](https://github.com/skywong-55/LenoMusic-for-Mac) |
 
 单文件内嵌图标、原生库和资源，首次运行解包到用户缓存目录。
 
 ## 从源码运行
 
 Intel Mac（macOS 15 及以上）可双击 `macos/build.command` 构建 `LenoMusic.app`，详见 [macOS 构建说明](macos/README.md)。
+
+社区维护的原生 macOS 客户端（Intel + Apple Silicon，Release `v0.2.10-mac.1`）与源码、构建脚本见 [skywong-55/LenoMusic-for-Mac](https://github.com/skywong-55/LenoMusic-for-Mac)。
 
 需要 [LenoLang](https://github.com/cheng8214/LenoLang) 的运行时与 `leno_module/`（LenoSDL3、LenoWeb、LenoMusic 等）；Leno 官网 <https://s4.v100.vip:19416/>（下载页 <https://s4.v100.vip:19416/download.html>）。
 

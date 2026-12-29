@@ -1,5 +1,7 @@
 # 在 Intel Mac 上构建 LenoMusic
 
+> 社区维护的双架构原生 macOS 客户端（Intel + Apple Silicon，含构建脚本与 DMG 发布）：<https://github.com/skywong-55/LenoMusic-for-Mac>。本目录脚本仅面向 Intel Mac 从源码构建。
+
 目标平台为 macOS 15 及以上的 Intel Mac（x86_64）。已在 macOS 15.7.3 上测试。需要 Xcode Command Line Tools、Python 3.9 及以上版本（含 venv 和 pip），以及已登录的图形桌面。首次构建需要访问 GitHub 和 PyPI。
 
 ## 构建和运行
