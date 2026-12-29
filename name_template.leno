@@ -1,0 +1,229 @@
+// name_template.leno — 文件名 / 目录模板（纯逻辑；不 import SDL3 ⇒ 可离线单测 ✓）
+//
+// 为什么单独一个文件：下载线程（dl_engine）与界面（导入窗口 / 设置窗口）都要用；
+//   而且模板规则必须只有一份，否则"预览"与"实际落盘"会漂移 ✗
+//
+// 模板语法：`{变量}`，例如 `{title} - {artist}`、`{artist}/{album}`；
+//   支持 `{track:02}` 这类补零写法（`:02` = 至少 2 位，前补 0）。
+// 变量：title / artist / artists / album / year / platform / quality / playlist / track
+import strings
+
+// 非法文件名字符（Windows 最严；Linux 一并按它消毒 ⇒ 跨平台一致 ✓）
+//   控制字符与 `\ / : * ? " < > |` 都换成 `_`；首尾空格与点去掉（Windows 会吞尾点 ✗）
+export func sanitize(string s): string {
+    Array[int] cs = strings.to_codepoints(s)
+    string r = ""
+    int i = 0
+    while i < cs.len() {
+        int c = cs[i]
+        bool bad = c < 32
+        if c == 92 or c == 47 or c == 58 or c == 42 or c == 63 or c == 34 or c == 60 or c == 62 or c == 124 {
+            bad = true
+        }
+        if bad { r = r + "_" } else { r = r + strings.from_codepoint(c) }
+        i = i + 1
+    }
+    r = r.trim()
+    while r.len() > 0 and r.slice(r.len() - 1, r.len() - 1) == "." {
+        r = r.slice(0, r.len() - 2)
+    }
+    r = r.trim()
+    // Windows 保留设备名（CON / PRN / AUX / NUL / COM1-9 / LPT1-9）不能作文件名 ✓
+    if is_reserved_name(r) { r = "_" + r }
+    return r
+}
+
+// 取点号前的主干，判断是不是 Windows 保留设备名（大小写不敏感）
+func is_reserved_name(string name): bool {
+    string up = name.to_upper()
+    int dot = up.find(".")
+    string stem = up
+    if dot >= 0 { stem = up.slice(0, dot - 1) }
+    stem = stem.trim()
+    if stem == "CON" or stem == "PRN" or stem == "AUX" or stem == "NUL" { return true }
+    if stem.len() == 4 {
+        string p3 = stem.slice(0, 2)
+        string last = stem.slice(3, 3)
+        if (p3 == "COM" or p3 == "LPT") and last >= "1" and last <= "9" { return true }
+    }
+    return false
+}
+
+// 取模板里用到的变量名（去重、按出现顺序）；未知变量校验与说明用 ✓
+export func variables(string tpl): Array[string] {
+    Array[string] out = []
+    int i = 0
+    int n = tpl.len()
+    while i < n {
+        int a = tpl.find("{", i)
+        if a < 0 { break }
+        int b = tpl.find("}", a + 1)
+        if b < 0 { break }
+        string raw = tpl.slice(a + 1, b - 1).trim()
+        int c = raw.find(":")
+        if c >= 0 { raw = raw.slice(0, c - 1).trim() }
+        if raw != "" {
+            bool seen = false
+            for out to v { if v == raw { seen = true } }
+            if not seen { out.add(raw) }
+        }
+        i = b + 1
+    }
+    return out
+}
+
+// 合法变量表
+export func is_known(string name): bool {
+    Array[string] ks = ["title", "artist", "artists", "album", "year", "platform", "quality", "playlist", "track"]
+    for ks to k { if k == name { return true } }
+    return false
+}
+
+// 模板校验：空串 = 用默认（合法）；未知变量 / 花括号不配对 ⇒ 返回错误说明（空串 = 通过）
+export func validate(string tpl): string {
+    if tpl == "" { return "" }
+    Array[string] vs = variables(tpl)
+    for vs to v {
+        if not is_known(v) { return "未知变量：{" + v + "}" }
+    }
+    int opens = 0
+    int closes = 0
+    int i = 0
+    while i < tpl.len() {
+        string ch = tpl.slice(i, i)
+        if ch == "{" { opens = opens + 1 }
+        if ch == "}" { closes = closes + 1 }
+        i = i + 1
+    }
+    if opens != closes { return "花括号不配对（{ 与 } 数量不一致）" }
+    return ""
+}
+
+// 补零：n 至少 width 位（width <= 1 原样）
+func pad_num(int n, int width): string {
+    string s = _str(n)
+    while s.len() < width { s = "0" + s }
+    return s
+}
+
+// 渲染一段模板。ctx 里没有的变量按空串处理（随后空括号会被收掉 ✓）
+export func render(string tpl, Dict[string, string] ctx): string {
+    string out = ""
+    int i = 0
+    int n = tpl.len()
+    while i < n {
+        int a = tpl.find("{", i)
+        if a < 0 {
+            out = out + tpl.slice(i, n - 1)
+            i = n
+            continue
+        }
+        if a > i { out = out + tpl.slice(i, a - 1) }
+        int b = tpl.find("}", a + 1)
+        if b < 0 {
+            out = out + tpl.slice(a, n - 1)
+            i = n
+            continue
+        }
+        string raw = tpl.slice(a + 1, b - 1).trim()
+        string name = raw
+        int width = 0
+        int c = raw.find(":")
+        if c >= 0 {
+            name = raw.slice(0, c - 1).trim()
+            string w = raw.slice(c + 1, raw.len() - 1).trim()
+            if w != "" { width = _int(w) }
+        }
+        string val = ""
+        if ctx.has(name) { val = ctx[name] }
+        if width > 0 and val != "" {
+            // 只对纯数字补零（track）；非数字原样
+            bool digits = true
+            Array[int] cs = strings.to_codepoints(val)
+            int ci = 0
+            while ci < cs.len() {
+                if cs[ci] < 48 or cs[ci] > 57 { digits = false }
+                ci = ci + 1
+            }
+            if digits { val = pad_num(_int(val), width) }
+        }
+        out = out + val
+        i = b + 1
+    }
+    return out
+}
+
+// 收掉渲染后留下的空括号：`[]`、`()`、`（）`、`【】`（例如音质未知时的 `[{quality}]` ✓）
+export func strip_empty_brackets(string s): string {
+    string r = s
+    r = r.replace("[]", "").replace("[ ]", "")
+    r = r.replace("()", "").replace("( )", "")
+    r = r.replace("（）", "").replace("（ ）", "")
+    r = r.replace("【】", "").replace("【 】", "")
+    return r
+}
+
+// 文件名（不含扩展名）：渲染 → 收空括号 → 消毒 → 空则回退 fallback
+export func filename(string tpl, Dict[string, string] ctx, string fallback): string {
+    string r = ""
+    if tpl == "" {
+        r = fallback
+    } else {
+        r = strip_empty_brackets(render(tpl, ctx))
+        r = sanitize(r)
+        // 多出来的连续空格压掉
+        while r.find("  ") >= 0 { r = r.replace("  ", " ") }
+        r = r.trim()
+        if r == "" { r = fallback }
+    }
+    // 长度保护（Windows 路径总长；文件名留 120 字符给目录与扩展名）
+    if r.len() > 120 {
+        r = r.slice(0, 119).trim()
+    }
+    return r
+}
+
+// 目录（相对输出目录）：按 `/` 或 `\` 分段；每段渲染 + 消毒 + 空段跳过；最多 6 级
+export func subdir(string tpl, Dict[string, string] ctx): string {
+    if tpl == "" { return "" }
+    string norm = tpl.replace("\\", "/")
+    Array[string] parts = strings.split(norm, "/")
+    Array[string] out = []
+    for parts to p0 {
+        string p = _str(p0).trim()
+        if p == "" { continue }
+        string one = sanitize(strip_empty_brackets(render(p, ctx)))
+        if one == "" { continue }
+        out.add(one)
+        if out.len() >= 6 { break }
+    }
+    if out.len() == 0 { return "" }
+    string r = ""
+    for out to o {
+        if r != "" { r = r + "/" }
+        r = r + o
+    }
+    return r
+}
+
+// 预设表：[id, 显示名, 模板, 说明]（界面下拉直接用 ✓）
+export func name_presets(): Array[Array[string]] {
+    Array[Array[string]] out = []
+    out.add(["default", "默认（下载按文件名顺序；整理保持原名）", "", "不额外套模板：下载沿用设置里的文件名顺序，整理时保持当前文件名"])
+    out.add(["title_artist", "歌名 - 歌手", "{title} - {artist}", "与原有默认命名一致"])
+    out.add(["artist_title", "歌手 - 歌名", "{artist} - {title}", "与原有「歌手 - 歌名」一致"])
+    out.add(["title", "只要歌名", "{title}", "适合按歌手分目录后使用"])
+    out.add(["title_artist_q", "歌名 - 歌手 [音质]", "{title} - {artist} [{quality}]", "一眼看出 FLAC / 320K"])
+    out.add(["track_title_artist", "序号 歌名 - 歌手", "{track:02} {title} - {artist}", "按歌单顺序排列"])
+    return out
+}
+
+export func path_presets(): Array[Array[string]] {
+    Array[Array[string]] out = []
+    out.add(["flat", "平铺（默认）", "", "所有歌曲直接放输出目录（与原有行为一致）"])
+    out.add(["artist", "按歌手", "{artist}", "输出目录/歌手/文件名"])
+    out.add(["artist_album", "按歌手/专辑", "{artist}/{album}", "输出目录/歌手/专辑/文件名"])
+    out.add(["platform_artist", "按平台/歌手", "{platform}/{artist}", "区分下载来源"])
+    out.add(["playlist", "按歌单", "{playlist}", "导入歌单时，一个歌单一个文件夹"])
+    return out
+}

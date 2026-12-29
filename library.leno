@@ -1,0 +1,522 @@
+// library.leno — 音乐库扫描 / 查重 / 音质升级（纯逻辑 + 网络；不 import SDL3 ✓）
+//
+// 借鉴 music-downloader 的思路：先扫描出报告，用户确认后再动文件；
+//   · 重复/旧文件移到 `<扫描根>/.recycle/日期/`，不直接删除 ✓
+//   · 升级前先下到 `.upgrade` 临时目录并校验，再替换；失败保留原文件 ✓
+import dirs
+import files
+import strings
+import times
+import jsons
+import "Music" as audio
+import "./match_score.leno" as ms
+import "./import_match.leno" as im
+import "./import_row.leno" as ir
+import "./songrow.leno" as srow
+import "./dl_engine.leno" as eng
+import "./dl_history.leno" as hist
+
+export const int LIB_PATH = 0
+export const int LIB_TITLE = 1
+export const int LIB_ARTIST = 2
+export const int LIB_ALBUM = 3
+export const int LIB_EXT = 4
+export const int LIB_SIZE = 5
+export const int LIB_DUR = 6
+export const int LIB_SR = 7
+export const int LIB_RANK = 8
+export const int LIB_QNAME = 9
+export const int LIB_KEY = 10
+export const int LIB_KEEP = 11
+
+func lat(Array[string] r, int i): string {
+    if i < 0 or i >= r.len() { return "" }
+    return r[i]
+}
+
+export func lib_path(Array[string] r): string { return lat(r, LIB_PATH) }
+export func lib_title(Array[string] r): string { return lat(r, LIB_TITLE) }
+export func lib_artist(Array[string] r): string { return lat(r, LIB_ARTIST) }
+export func lib_album(Array[string] r): string { return lat(r, LIB_ALBUM) }
+export func lib_ext(Array[string] r): string { return lat(r, LIB_EXT) }
+export func lib_size(Array[string] r): int { return _int_or(lat(r, LIB_SIZE), 0) }
+export func lib_dur(Array[string] r): int { return _int_or(lat(r, LIB_DUR), 0) }
+export func lib_rank(Array[string] r): int { return _int_or(lat(r, LIB_RANK), 0) }
+export func lib_qname(Array[string] r): string { return lat(r, LIB_QNAME) }
+export func lib_key(Array[string] r): string { return lat(r, LIB_KEY) }
+export func lib_keep(Array[string] r): bool { return lat(r, LIB_KEEP) == "1" }
+
+// 音质档位（0 未知 / 1 低 / 2 160K / 3 320K / 4 无损 / 5 Hi-Res）
+export func rank_of(string ext, int size, int dur, int sr): int {
+    string e = ext.to_lower()
+    if e.starts_with(".") { e = e.slice(1, e.len() - 1) }
+    if e == "flac" or e == "ape" or e == "wav" or e == "alac" {
+        if sr >= 88200 { return 5 }
+        return 4
+    }
+    if e == "mp3" or e == "m4a" or e == "aac" or e == "ogg" or e == "opus" or e == "wma" {
+        if dur <= 0 or size <= 0 { return 0 }
+        int kbps = size * 8 / dur / 1000
+        if kbps >= 256 { return 3 }
+        if kbps >= 160 { return 2 }
+        return 1
+    }
+    return 0
+}
+
+export func qname_of(int rank): string {
+    if rank >= 5 { return "Hi-Res" }
+    if rank == 4 { return "无损" }
+    if rank == 3 { return "320K" }
+    if rank == 2 { return "160K" }
+    if rank == 1 { return "低码率" }
+    return "未知"
+}
+
+func is_audio_ext(string name): bool {
+    string low = name.to_lower()
+    Array[string] exts = [".mp3", ".flac", ".wav", ".m4a", ".ape", ".ogg", ".aac", ".opus", ".wma"]
+    for exts to e { if low.ends_with(e) { return true } }
+    return false
+}
+
+// 递归收集音频文件（跳过隐藏 / @ 半截 / .recycle / .upgrade；最多 6 层）
+func collect(string dir, int depth, Array[string] out) {
+    if depth > 6 or not dirs.exists(dir) { return }
+    Array[string] ls = dirs.listdir(dir)
+    for ls to nm0 {
+        string nm = _str(nm0)
+        if nm == "" or nm.starts_with(".") or nm.starts_with("@") { continue }
+        string p = dirs.join(dir, nm)
+        if dirs.is_dir(p) {
+            collect(p, depth + 1, out)
+        } eif is_audio_ext(nm) {
+            out.add(p)
+        }
+    }
+}
+
+// 从文件名猜 歌名 / 歌手（"歌名 - 歌手"）
+func split_name(string stem): Array[string] {
+    int k = stem.find(" - ")
+    if k < 0 { return [stem, ""] }
+    return [stem.slice(0, k - 1).trim(), stem.slice(k + 3, stem.len() - 1).trim()]
+}
+
+func read_one(string p): Array[string] {
+    string title = ""
+    string artist = ""
+    string album = ""
+    try {
+        var t = audio.readTag(p)
+        if t.ok {
+            title = t.title.trim()
+            artist = t.artist.trim()
+            album = t.album.trim()
+        }
+    } catch e {
+        title = ""
+    }
+    string stem = dirs.stem(dirs.basename(p))
+    if title == "" {
+        Array[string] sp = split_name(stem)
+        title = sp[0]
+        if artist == "" { artist = sp[1] }
+    }
+    int dur = 0
+    int sr = 0
+    try {
+        var d = audio.createDecoder(p)
+        if d.isOpen() {
+            dur = d.getDuration()
+            sr = d.getSampleRate()
+            d.close()
+        }
+    } catch e {
+        dur = 0
+    }
+    int sz = 0
+    try {
+        var st = dirs.stat(p)
+        if st.exists { sz = _int(st.size) }
+    } catch e {
+        sz = 0
+    }
+    string ext = dirs.extname(p)
+    int rank = rank_of(ext, sz, dur, sr)
+    Array[string] vtags = ms.version_tags(title)
+    string vk = strings.join(vtags, "+")
+    string key = ms.norm(title) + "|" + ms.norm(artist) + "|" + vk
+    return [p, title, artist, album, ext, _str(sz), _str(dur), _str(sr), _str(rank), qname_of(rank), key, "0"]
+}
+
+// 收集目录下所有音频文件（界面分批扫描用 ✓）
+export func collect_audio(string root): Array[string] {
+    Array[string] paths = []
+    collect(root, 0, paths)
+    return paths
+}
+
+// 读一个音频文件（主线程分批调用 ✓）
+export func scan_one(string p): Array[string] {
+    return read_one(p)
+}
+
+// 标记"建议保留"（同一首歌里音质最高 → 文件最大）；用相似度分组（歌名略有区别也算同组 ✓）
+export func mark_keeps(Array[Array[string]] rows): void {
+    // 先用精确 key 分组；再对"核心歌名相似 ≥85 且版本一致且歌手对得上"的组做合并
+    Array[string] repTitle = []
+    Array[string] repArtist = []
+    Array[string] repTags = []
+    Array[int] groupOf = []
+    Dict[string, Array[int]] big = {}
+    Dict[string, int] exact = {}
+    int i = 0
+    while i < rows.len() {
+        string title = lib_title(rows[i])
+        string artist = lib_artist(rows[i])
+        string k = lib_key(rows[i])
+        int g = -1
+        if k != "||" and k != "" {
+            if exact.has(k) {
+                g = exact[k]
+            } else {
+                // 相似度匹配已有组
+                string c = ms.core_title(title)
+                Array[string] vts = ms.version_tags(title)
+                string tk = ""
+                if vts.len() > 0 { tk = strings.join(vts, "+") }
+                if c != "" {
+                    Dict[int, int] cands = {}
+                    Array[string] bgs = ms.bigrams(c)
+                    for bgs to bg {
+                        if big.has(bg) {
+                            for big[bg] to gid { cands[gid] = 1 }
+                        }
+                    }
+                    for cands to gid0 {
+                        if gid0 < 0 or gid0 >= repTitle.len() { continue }
+                        if repTags[gid0] != tk { continue }
+                        if ms.title_sim(title, repTitle[gid0]) < 85 { continue }
+                        if not ms.artist_match(artist, repArtist[gid0]) { continue }
+                        g = gid0
+                        break
+                    }
+                }
+                if g < 0 {
+                    g = repTitle.len()
+                    repTitle.add(title)
+                    repArtist.add(artist)
+                    repTags.add(tk)
+                    Array[string] bgs2 = ms.bigrams(c)
+                    for bgs2 to bg2 {
+                        if not big.has(bg2) { big[bg2] = [] }
+                        big[bg2].add(g)
+                    }
+                }
+                exact[k] = g
+            }
+        }
+        groupOf.add(g)
+        i = i + 1
+    }
+    // 每组里挑音质最高 → 文件最大
+    Dict[int, int] best = {}
+    int z = 0
+    while z < rows.len() {
+        int g2 = groupOf[z]
+        if g2 >= 0 {
+            if not best.has(g2) {
+                best[g2] = z
+            } else {
+                int b = best[g2]
+                if lib_rank(rows[z]) > lib_rank(rows[b]) { best[g2] = z }
+                eif lib_rank(rows[z]) == lib_rank(rows[b]) and lib_size(rows[z]) > lib_size(rows[b]) { best[g2] = z }
+            }
+        }
+        z = z + 1
+    }
+    int q = 0
+    while q < rows.len() {
+        rows[q][LIB_KEEP] = "0"
+        int g3 = groupOf[q]
+        if g3 >= 0 {
+            rows[q][LIB_KEY] = "g" + _str(g3)
+            if best.has(g3) and best[g3] == q { rows[q][LIB_KEEP] = "1" }
+        }
+        q = q + 1
+    }
+}
+
+// 扫描目录并标记"建议保留"（同 key 里音质最高 → 文件最大 → 路径最短）
+export func scan(string root): Array[Array[string]] {
+    Array[string] paths = collect_audio(root)
+    Array[Array[string]] rows = []
+    for paths to p { rows.add(read_one(p)) }
+    mark_keeps(rows)
+    return rows
+}
+
+export func scan_worker(string root): Array[Array[string]] {
+    return scan(root)
+}
+
+// 找一个可升级的候选（档位严格更高、时长差 ≤ 15 秒）；没有给 []
+export func find_upgrade(Array[string] librow, Array[string] srcs, int limit): Array[string] {
+    string title = lib_title(librow)
+    string artist = lib_artist(librow)
+    if title == "" { return [] }
+    string kw = title
+    if artist != "" { kw = title + " " + artist }
+    Array[Array[string]] cands = im.search_keyword(kw, title, artist, srcs, limit)
+    int curRank = lib_rank(librow)
+    int curDur = lib_dur(librow)
+    // 无损 / Hi-Res 已是最高档（公开源没有更高音质）⇒ 不参与升级检查 ✓
+    if curRank >= 4 { return [] }
+    Array[string] v1 = ms.version_tags(title)
+    for cands to c {
+        int cr = rank_of(im.mr_ext(c), im.mr_bytes(c), _int_or(im.mr_duration(c), 0), 0)
+        if cr <= curRank { continue }
+        // 必须是同一首歌、同一版本（不能把录音室换成 Live / 伴奏 / 翻唱 ✓）
+        if ms.core_title(im.mr_name(c)) != ms.core_title(title) { continue }
+        if not same_tags(v1, ms.version_tags(im.mr_name(c))) { continue }
+        int sc = ms.score(title, artist, lib_album(librow), _str(curDur),
+                          im.mr_name(c), im.mr_artist(c), im.mr_album(c), im.mr_duration(c))
+        if sc < 70 { continue }
+        int cd = _int_or(im.mr_duration(c), 0)
+        if curDur > 0 and cd > 0 {
+            int diff = curDur - cd
+            if diff < 0 { diff = -diff }
+            if diff > 15 { continue }
+        }
+        return c
+    }
+    return []
+}
+
+func same_tags(Array[string] a, Array[string] b): bool {
+    if a.len() != b.len() { return false }
+    for a to x {
+        bool hit = false
+        for b to y { if x == y { hit = true } }
+        if not hit { return false }
+    }
+    return true
+}
+
+// 移动一个文件到回收目录（保留相对路径）；返回新路径（失败给 ""）
+export func to_recycle(string root, string path): string {
+    string stamp = times.format(times.now(), "%Y%m%d")
+    string base = root.replace("\\", "/")
+    string p = path.replace("\\", "/")
+    string rel = dirs.basename(p)
+    if p.starts_with(base + "/") {
+        rel = p.slice(base.len() + 1, p.len() - 1)
+    }
+    string target = root + "/.recycle/" + stamp + "/" + rel
+    string nd = dirs.dirname(target)
+    try {
+        if not dirs.exists(nd) { dirs.mkdir_p(nd) }
+        if files.exists(target) { return "" }
+        dirs.rename(path, target)
+    } catch e {
+        return ""
+    }
+    return target
+}
+
+// 递归找临时目录里的音频成品（跳过 @ 半截文件）
+func find_audio(string dir, int depth): string {
+    if depth > 4 or not dirs.exists(dir) { return "" }
+    Array[string] ls = dirs.listdir(dir)
+    for ls to nm0 {
+        string nm = _str(nm0)
+        if nm == "" or nm.starts_with(".") or nm.starts_with("@") { continue }
+        string p = dirs.join(dir, nm)
+        if dirs.is_dir(p) {
+            string got = find_audio(p, depth + 1)
+            if got != "" { return got }
+        } eif is_audio_ext(nm) {
+            return p
+        }
+    }
+    return ""
+}
+
+// 清空临时目录里的残留文件（递归；只删文件，不删目录本身）
+export func clean_dir(string dir): void {
+    try {
+        Array[string] ls = dirs.listdir(dir)
+        for ls to nm0 {
+            string nm = _str(nm0)
+            if nm == "" { continue }
+            string p = dirs.join(dir, nm)
+            if dirs.is_dir(p) {
+                clean_dir(p)
+            } else {
+                try { files.delete(p) } catch e { print("[library] 清理失败：" + p + "\n") }
+            }
+        }
+    } catch e {
+        print("[library] 清理目录失败：" + dir + "\n")
+    }
+}
+
+// 第一步（可在后台线程）：下载候选到 .upgrade（强制平铺、不用目录/文件名模板 ✓）
+//   返回 ["1", 新文件路径] 或 ["0", 错误原因]
+export func upgrade_download(string root, Array[string] librow, Array[string] cand): Array[string] {
+    string oldp = lib_path(librow)
+    if oldp == "" or not files.exists(oldp) { return ["0", "原文件不存在"] }
+    string tmpdir = root + "/.upgrade"
+    try {
+        if not dirs.exists(tmpdir) { dirs.mkdir_p(tmpdir) }
+    } catch e {
+        return ["0", "无法创建临时目录"]
+    }
+    clean_dir(tmpdir)
+    srow.SongRow job = im.to_songrow(cand, "")
+    Array[srow.SongRow] jobs = [job]
+    Array[string] flags = []
+    Array[string] res = []
+    try {
+        res = eng.dl_entry_shard(jobs, tmpdir, null, null, flags, 0, 1, false)
+    } catch e {
+        return ["0", "下载异常"]
+    }
+    if res.len() < 2 or res[0] != "1" { return ["0", "下载失败"] }
+    string newfile = find_audio(tmpdir, 0)
+    if newfile == "" or not files.exists(newfile) { return ["0", "下载文件未找到"] }
+    int sz = 0
+    try { var st = dirs.stat(newfile); if st.exists { sz = _int(st.size) } } catch e { sz = 0 }
+    if sz < 32768 { return ["0", "下载文件太小（可能是提示音）"] }
+    return ["1", newfile]
+}
+
+// 第二步（必须在主线程：Music 解码器不是线程安全的 ✓）：校验时长 → 原文件进回收 → 替换 → 更新历史
+//   返回 ["1", 新路径] 或 ["0", 错误原因]
+export func upgrade_commit(string root, Array[string] librow, string newfile): Array[string] {
+    string oldp = lib_path(librow)
+    if oldp == "" or not files.exists(oldp) { return ["0", "原文件不存在"] }
+    if newfile == "" or not files.exists(newfile) { return ["0", "下载文件未找到"] }
+    int oldDur = lib_dur(librow)
+    int newDur = 0
+    try { var d = audio.createDecoder(newfile); if d.isOpen() { newDur = d.getDuration(); d.close() } } catch e { newDur = 0 }
+    if oldDur > 0 and newDur > 0 {
+        int diff = oldDur - newDur
+        if diff < 0 { diff = -diff }
+        if diff > 15 {
+            clean_dir(root + "/.upgrade")
+            return ["0", "时长不一致（可能不是同一版本）"]
+        }
+    }
+    string bak = to_recycle(root, oldp)
+    if bak == "" { return ["0", "原文件备份失败"] }
+    string newext = dirs.extname(newfile)
+    string target = dirs.join(dirs.dirname(oldp), dirs.stem(dirs.basename(oldp)) + newext)
+    try {
+        dirs.rename(newfile, target)
+    } catch e {
+        // 恢复原文件
+        try { dirs.rename(bak, oldp) } catch e2 { print("[library] 恢复失败：" + bak + "\n") }
+        return ["0", "替换失败（已恢复原文件）"]
+    }
+    // 更新下载历史：路径 / 字节数 / 扩展名 / 音质 / mtime（避免之后被当成未下载重复下载 ✓）
+    int nbytes = 0
+    int mt = 0
+    try { var st = dirs.stat(target); if st.exists { nbytes = _int(st.size); mt = st.mtime } } catch e { nbytes = 0 }
+    string q = newext.to_lower()
+    if q.starts_with(".") { q = q.slice(1, q.len() - 1) }
+    hist.update_file(oldp, target, nbytes, q, newext, mt)
+    clean_dir(root + "/.upgrade")
+    return ["1", target]
+}
+
+// 兼容旧调用（先下载再替换；仅测试用）：
+// 执行升级：下载候选 → 校验 → 原文件进回收目录 → 新文件替换；返回 "" = 成功，否则错误原因
+export func upgrade_one(string root, Array[string] librow, Array[string] cand): string {
+    Array[string] dl = upgrade_download(root, librow, cand)
+    if dl[0] != "1" { return dl[1] }
+    Array[string] cm = upgrade_commit(root, librow, dl[1])
+    if cm[0] != "1" { return cm[1] }
+    return ""
+}
+
+
+// ==================== 音乐库体检（★ 2026-12-29）====================
+// 返回问题行：[路径, 曲目, 级别（建议/提示）, 问题, 说明]
+export func health(Array[Array[string]] rows, Array[Array[string]] recs): Array[Array[string]] {
+    Array[Array[string]] out = []
+    // 历史路径 / 文件名+字节 集合（判断是否下载历史里的文件）
+    Dict[string, bool] inHist = {}
+    Dict[string, bool] inHistName = {}
+    for recs to r {
+        string p = hist.hpath(r)
+        if p == "" { continue }
+        inHist[p.replace("\\", "/")] = true
+        string bn = dirs.basename(p)
+        int nb = hist.hbytes(r)
+        if bn != "" and nb > 0 { inHistName[bn + "|" + _str(nb)] = true }
+    }
+    // 分组计数
+    Dict[string, int] cnts = {}
+    int z = 0
+    while z < rows.len() {
+        string k = lib_key(rows[z])
+        if cnts.has(k) { cnts[k] = cnts[k] + 1 } else { cnts[k] = 1 }
+        z = z + 1
+    }
+    int i = 0
+    while i < rows.len() {
+        Array[string] r = rows[i]
+        string p = lib_path(r)
+        string title = lib_title(r)
+        string artist = lib_artist(r)
+        string album = lib_album(r)
+        int rank = lib_rank(r)
+        int sz = lib_size(r)
+        int dur = lib_dur(r)
+        string key = lib_key(r)
+        int cnt = 1
+        if cnts.has(key) { cnt = cnts[key] }
+        string np = p.replace("\\", "/")
+        string bn = dirs.basename(p)
+        bool histHit = inHist.has(np) or inHistName.has(bn + "|" + _str(sz))
+        if sz > 0 and sz < 102400 {
+            out.add([p, title + " - " + artist, "建议", "文件过小（可能损坏）", "只有 " + strings.fmt_size(sz)])
+        }
+        if dur <= 0 {
+            out.add([p, title + " - " + artist, "提示", "无法读取时长", "标签或文件可能损坏"])
+        } eif dur < 20 {
+            out.add([p, title + " - " + artist, "建议", "时长异常", "只有 " + _str(dur) + " 秒"])
+        }
+        if title == "" or artist == "" {
+            string miss = ""
+            if title == "" { miss = "歌名" }
+            if artist == "" {
+                if miss != "" { miss = miss + " / " } 
+                miss = miss + "歌手"
+            }
+            out.add([p, title + " - " + artist, "提示", "标签缺失", "缺少：" + miss])
+        }
+        if album == "" {
+            out.add([p, title + " - " + artist, "提示", "缺少专辑信息", "可补全标签或忽略"])
+        }
+        if rank == 0 {
+            out.add([p, title + " - " + artist, "提示", "音质未知", "无法判断码率"])
+        } eif rank <= 2 {
+            out.add([p, title + " - " + artist, "建议", "音质偏低", qname_of(rank) + "，可尝试升级"])
+        }
+        if cnt > 1 {
+            if lib_keep(r) {
+                out.add([p, title + " - " + artist, "提示", "重复组（保留项）", "同曲共 " + _str(cnt) + " 个文件，这个音质最好"])
+            } else {
+                out.add([p, title + " - " + artist, "建议", "重复文件", "同曲共 " + _str(cnt) + " 个，可移到回收目录"])
+            }
+        }
+        if not histHit {
+            out.add([p, title + " - " + artist, "提示", "不在下载记录中", "可能是手工拷入，整理/迁移不会动它"])
+        }
+        i = i + 1
+    }
+    return out
+}

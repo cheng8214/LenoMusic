@@ -1,0 +1,323 @@
+// history_organize.leno — 按历史记录整理已下载文件（改名 / 移动目录）
+//
+// 安全原则（用户明确要求）：
+//   · 只动**历史记录里能完全匹配**的文件：路径存在，或文件名 + 精确字节数 + 历史标题/歌手都一致且唯一
+//   · 手工拷进来的文件（不在历史里）一律不动 ✓
+//   · 目标已存在 ⇒ 跳过，不覆盖 ✓；先出计划（预演）再执行 ✓
+//   · 同名 .lrc / .lrcx / .jpg 跟随 ✓
+import dirs
+import files
+import strings
+import "./dl_history.leno" as hist
+import "./name_template.leno" as ntpl
+
+// 递归找文件（按文件名 + 字节数；唯一才返回；最多 4 层）
+func find_unique(string root, string name, int size, int depth): string {
+    if depth > 4 or not dirs.exists(root) { return "" }
+    Array[string] ls = dirs.listdir(root)
+    Array[string] hits = []
+    for ls to nm0 {
+        string nm = _str(nm0)
+        if nm == "" or nm.starts_with(".") or nm.starts_with("@") { continue }
+        string p = dirs.join(root, nm)
+        if dirs.is_dir(p) { continue }
+        if nm == name {
+            try {
+                var st = dirs.stat(p)
+                if st.exists and size > 0 and _int(st.size) == size { hits.add(p) }
+            } catch e {
+                continue
+            }
+        }
+    }
+    if hits.len() > 1 { return "" }
+    // 子目录也要扫完：顶层命中 1 个不代表唯一（子目录可能还有同名同字节文件 ✓）
+    for ls to nm1 {
+        string nm = _str(nm1)
+        if nm == "" or nm.starts_with(".") or nm.starts_with("@") { continue }
+        string p = dirs.join(root, nm)
+        if dirs.is_dir(p) {
+            string got = find_unique(p, name, size, depth + 1)
+            if got != "" { hits.add(got) }
+        }
+    }
+    if hits.len() == 1 { return hits[0] }
+    return ""
+}
+
+// 主歌手（与 dl_engine 同口径：多歌手取第一个）
+func primary_artist(string a): string {
+    string s = a.trim()
+    Array[string] seps = ["/", "&", "、", ";", "；", ",", "，", " feat.", " feat ", " ft.", " ft "]
+    int cut = -1
+    for seps to sep {
+        int k = s.find(sep)
+        if k >= 0 and (cut < 0 or k < cut) { cut = k }
+    }
+    if cut >= 0 { s = s.slice(0, cut - 1) }
+    return s.trim()
+}
+
+func src_display(string src): string {
+    if src == "netease" { return "网易云" }
+    if src == "qq" { return "QQ音乐" }
+    if src == "kugou" { return "酷狗" }
+    if src == "kuwo" { return "酷我" }
+    if src == "yinyueku" { return "音乐库" }
+    return src
+}
+
+func split_label(string label): Array[string] {
+    int k = label.find(" - ")
+    if k < 0 { return [label, ""] }
+    return [label.slice(0, k - 1), label.slice(k + 3, label.len() - 1)]
+}
+
+// 生成计划（只读，不动文件）。返回行：
+//   [0] 结果（ok / skip）/ [1] 原因或依据 / [2] 原路径 / [3] 新路径
+export func plan(Array[Array[string]] recs, string root, string pathTpl, string nameTpl): Array[Array[string]] {
+    Array[Array[string]] out = []
+    Dict[string, string] claimed = {}
+    for recs to rec {
+        string status = hist.hstatus(rec)
+        string p = hist.hpath(rec)
+        if not strings.has(status, "完成") {
+            out.add(["skip", "非完成记录", p, ""])
+            continue
+        }
+        if p == "" {
+            out.add(["skip", "没有文件路径", p, ""])
+            continue
+        }
+        bool viaScan = false
+        if not files.exists(p) {
+            int sz = hist.hbytes(rec)
+            string bn = dirs.basename(p)
+            if sz > 0 and bn != "" {
+                string found = find_unique(root, bn, sz, 0)
+                if found != "" {
+                    p = found
+                    viaScan = true
+                } else {
+                    out.add(["skip", "文件不存在（也未在目录中唯一匹配）", hist.hpath(rec), ""])
+                    continue
+                }
+            } else {
+                out.add(["skip", "文件不存在（旧记录无精确大小，不做模糊匹配）", p, ""])
+                continue
+            }
+        }
+        string title = hist.htitle(rec)
+        string artist = hist.hartist(rec)
+        if title == "" {
+            Array[string] la = split_label(hist.hlabel(rec))
+            title = la[0]
+            if artist == "" { artist = la[1] }
+        }
+        string album = hist.halbum(rec)
+        string ext = dirs.extname(p)
+        string stem0 = dirs.stem(dirs.basename(p))
+        Dict[string, string] ctx = {"title": title, "artist": primary_artist(artist), "artists": artist,
+                                    "album": album, "year": "", "platform": src_display(hist.hsrc(rec)),
+                                    "quality": hist.hquality(rec).to_upper(), "playlist": hist.hplaylist(rec), "track": ""}
+        string newbase = ntpl.filename(nameTpl, ctx, stem0)
+        string newdir = dirs.dirname(p)
+        if pathTpl != "" {
+            string sub = ntpl.subdir(pathTpl, ctx)
+            if sub != "" { newdir = root + "/" + sub }
+        }
+        string np = dirs.join(newdir, newbase + ext)
+        if np == p {
+            out.add(["skip", "无需调整", p, np])
+            continue
+        }
+        if files.exists(np) {
+            out.add(["skip", "目标已存在", p, np])
+            continue
+        }
+        if claimed.has(normpath(np)) {
+            out.add(["skip", "目标与计划内其它文件重复", p, np])
+            continue
+        }
+        claimed[normpath(np)] = p
+        string why = "路径匹配"
+        if viaScan { why = "文件名 + 字节数唯一匹配" }
+        out.add(["ok", why, p, np])
+    }
+    return out
+}
+
+// 规范化路径（比较用；只统一斜杠）
+func normpath(string p): string {
+    return p.replace("\\", "/")
+}
+
+// 在历史记录里找与这个文件匹配的一条（只认「完成」记录）：
+//   ① 路径完全相同；② 文件名 + 精确字节数唯一匹配（同 find_unique 的保守口径 ✓）
+func match_record(Array[Array[string]] recs, string path, int nbytes): Array[string] {
+    string np = normpath(path)
+    for recs to r {
+        if not strings.has(hist.hstatus(r), "完成") { continue }
+        string rp = hist.hpath(r)
+        if rp != "" and normpath(rp) == np { return r }
+    }
+    string bn = dirs.basename(path)
+    Array[Array[string]] hits = []
+    for recs to r2 {
+        if not strings.has(hist.hstatus(r2), "完成") { continue }
+        string rp2 = hist.hpath(r2)
+        if rp2 == "" { continue }
+        if dirs.basename(rp2) == bn and nbytes > 0 and hist.hbytes(r2) == nbytes { hits.add(r2) }
+    }
+    if hits.len() == 1 { return hits[0] }
+    return []
+}
+
+// 音乐库「整理 / 迁移所选」的计划（只读，不动文件）：
+//   paths = 用户在音乐库里选中的文件；只有能匹配到下载历史的文件才会被处理（手工拷入的不动 ✓）
+//   targetRoot = 目标根目录（空 = 原地只改名）；pathTpl / nameTpl = 目录 / 文件名模板
+//   返回行与 plan() 同形：[0] 结果 / [1] 原因 / [2] 原路径 / [3] 新路径
+export func plan_paths(Array[string] paths, Array[Array[string]] recs, string targetRoot, string pathTpl, string nameTpl): Array[Array[string]] {
+    Array[Array[string]] out = []
+    Dict[string, string] claimed = {}
+    string root = targetRoot.replace("\\", "/")
+    for paths to p0 {
+        string p = p0
+        if p == "" or not files.exists(p) {
+            out.add(["skip", "文件不存在", p, ""])
+            continue
+        }
+        int sz = 0
+        try { var st = dirs.stat(p); if st.exists { sz = _int(st.size) } } catch e { sz = 0 }
+        Array[string] rec = match_record(recs, p, sz)
+        if rec.len() == 0 {
+            out.add(["skip", "不在下载历史中（不处理）", p, ""])
+            continue
+        }
+        string title = hist.htitle(rec)
+        string artist = hist.hartist(rec)
+        if title == "" {
+            Array[string] la = split_label(hist.hlabel(rec))
+            title = la[0]
+            if artist == "" { artist = la[1] }
+        }
+        string album = hist.halbum(rec)
+        string ext = dirs.extname(p)
+        string stem0 = dirs.stem(dirs.basename(p))
+        Dict[string, string] ctx = {"title": title, "artist": primary_artist(artist), "artists": artist,
+                                    "album": album, "year": "", "platform": src_display(hist.hsrc(rec)),
+                                    "quality": hist.hquality(rec).to_upper(), "playlist": hist.hplaylist(rec), "track": ""}
+        string newbase = ntpl.filename(nameTpl, ctx, stem0)
+        string newdir = root
+        if newdir == "" { newdir = dirs.dirname(p) }
+        if pathTpl != "" {
+            string sub = ntpl.subdir(pathTpl, ctx)
+            if sub != "" {
+                if newdir.ends_with("/") { newdir = newdir + sub } else { newdir = newdir + "/" + sub }
+            }
+        }
+        string np = dirs.join(newdir, newbase + ext)
+        if np == p {
+            out.add(["skip", "无需调整", p, np])
+            continue
+        }
+        if files.exists(np) {
+            out.add(["skip", "目标已存在", p, np])
+            continue
+        }
+        if claimed.has(normpath(np)) {
+            out.add(["skip", "目标与计划内其它文件重复", p, np])
+            continue
+        }
+        claimed[normpath(np)] = p
+        out.add(["ok", "历史匹配", p, np])
+    }
+    return out
+}
+
+// 流式复制（跨盘 rename 失败时的回退）；成功且字节数一致 ⇒ true
+func copy_file(string src, string dst): bool {
+    try {
+        var fh = files.open(src, "rb")
+        int n = fh.len()
+        var out = files.open(dst, "wb")
+        int done = 0
+        while done < n {
+            string chunk = fh.read(1048576)
+            if chunk == null { break }
+            int bl = chunk.byte_len()
+            if bl == 0 { break }
+            out.write(chunk)
+            done = done + bl
+        }
+        fh.close()
+        out.close()
+        var st = dirs.stat(dst)
+        return st.exists and _int(st.size) == n
+    } catch e {
+        try { files.delete(dst) } catch e2 { return false }
+        return false
+    }
+}
+
+// 移动文件：先 rename；跨盘失败回退为复制 + 校验 + 删除旧文件
+func move_file(string oldp, string newp): bool {
+    try {
+        dirs.rename(oldp, newp)
+        return true
+    } catch e {
+        // 跨卷 / 权限不同 ⇒ 落到下面用复制 + 校验 + 删除回退
+        print("[organize] rename 失败，改用复制：" + oldp + "\n")
+    }
+    if files.exists(newp) { return false }
+    if not copy_file(oldp, newp) { return false }
+    try { files.delete(oldp) } catch e2 { return true }
+    return true
+}
+
+// 执行计划：返回 [成功, 跳过, 失败]
+export func apply(Array[Array[string]] planRows): Array[int] {
+    int ok = 0
+    int skip = 0
+    int fail = 0
+    Array[Array[string]] movedPairs = []
+    for planRows to r {
+        if r[0] != "ok" { skip = skip + 1; continue }
+        string oldp = r[2]
+        string newp = r[3]
+        if oldp == "" or newp == "" or not files.exists(oldp) {
+            fail = fail + 1
+            continue
+        }
+        // 执行前复查：目标已存在 ⇒ 跳过，绝不覆盖 ✓
+        if files.exists(newp) {
+            skip = skip + 1
+            continue
+        }
+        string nd = dirs.dirname(newp)
+        try {
+            if not dirs.exists(nd) { dirs.mkdir_p(nd) }
+        } catch e {
+            fail = fail + 1
+            continue
+        }
+        if not move_file(oldp, newp) {
+            fail = fail + 1
+            continue
+        }
+        // 同名旁车文件跟着走
+        Array[string] lexts = [".lrc", ".lrcx", ".jpg"]
+        for lexts to le {
+            string ol = dirs.join(dirs.dirname(oldp), dirs.stem(dirs.basename(oldp)) + le)
+            string nl = dirs.join(nd, dirs.stem(dirs.basename(newp)) + le)
+            if files.exists(ol) and not files.exists(nl) {
+                try { move_file(ol, nl) } catch e { print("[organize] 旁车文件移动失败：" + ol + "\n") }
+            }
+        }
+        movedPairs.add([oldp, newp])
+        ok = ok + 1
+    }
+    // 一次写回历史（批量整理不再每首读写一遍 ✓）
+    if movedPairs.len() > 0 { hist.update_paths(movedPairs) }
+    return [ok, skip, fail]
+}

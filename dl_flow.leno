@@ -35,6 +35,8 @@ import "./songrow.leno" as srow     // ★ 2026-11-09 P1：下载任务用 srow.
 import "./dl_window.leno" as dlw
 import "./player_bar.leno" as pb
 import "./dl_settings.leno" as dlset
+import "./dl_history.leno" as hist
+import "./dedupe.leno" as dd
 
 // ⚠ `Thread` / `Channel` 是内建类型，**不**进 SDL3 的 use 列表 ✗（放进去报"期望类型名"✗）
 use SDL3.(Label, CheckBox)
@@ -83,10 +85,38 @@ export struct DlFlow {
     // ==================== 只读口（宿主用 ✓）====================
     func dl_ref(): DlWindow? { return dl }
 
-    // 还有"在下"的任务吗（决定主窗口能不能直接关 ✓）
+    // 还有"在下"的任务吗（**含后台下载**：窗口关了、下载仍在继续 ✓ 决定主窗口能不能直接关）
     func is_downloading(): bool {
         if dl is DlWindow => w {
-            return w.open and w.started and not w.finished
+            return w.started and not w.finished
+        }
+        return false
+    }
+
+    // 下载状态文字（主窗口标题栏提示 + 闪烁用 ✓）
+    func download_tip(): string {
+        if dl is DlWindow => w {
+            if w.started and not w.finished {
+                int cur = w.done + w.fail
+                string s = "下载中：" + _str(cur) + " / " + _str(w.jobs.len()) + " 首（点击回到下载窗口）"
+                if not w.open { s = "后台" + s }
+                return s
+            }
+        }
+        return "下载勾选的歌（打开下载窗口；已开着就切到前台）"
+    }
+
+    // 回到下载窗口（后台下载 / 已关闭 ⇒ 重建窗口并保留任务与进度 ✓）
+    func reopen_dl_window(): bool {
+        if dl is DlWindow => w {
+            if not w.open {
+                w.reopen()
+                stateLbl.set_text("已回到下载窗口（任务与进度都保留）")
+                SDL3.markFrameRedraw()
+                return true
+            }
+            w.bringToFront()
+            return true
         }
         return false
     }
@@ -157,6 +187,15 @@ export struct DlFlow {
     //   ★ 2026-10-07 改非模态后必须有：主窗口能继续点，而原先每点一次都会 `new` 一个新窗口 ✗
     //   ⚠ 已有窗口在下**另一批**任务时不抢（抢掉 = 中断正在下的 ✗）⇒ 只置前 + 说明"先关掉它"
     pri func reuse_dl_if_open(): bool {
+        // ★ 2026-12-29：窗口已关但下载在后台继续 ⇒ 重新打开窗口（任务与进度保留），不另开新窗
+        if dl is DlWindow => b0 {
+            if not b0.open and b0.is_busy() {
+                b0.reopen()
+                stateLbl.set_text("下载正在后台进行 —— 已回到下载窗口")
+                SDL3.markFrameRedraw()
+                return true
+            }
+        }
         // ★ 2026-10-09：窗口开着、但任务已被「清空」（空表 + 没在跑）⇒ **关掉它**，让新一批开新窗口 ✓
         //   为什么：清空之后用户多半就是"再下一批"，此时若还按"已开着 ⇒ 只置前"处理，
         //   他会被告知"先关掉下载窗口"（而窗口明明是空着的 ✗）；这一条把那个死角补掉 ✓
@@ -169,7 +208,7 @@ export struct DlFlow {
         if dl is DlWindow => w {
             if w.lyriconly { what = "下载歌词窗口" }
         }
-        stateLbl.set_text(what + "已经开着（已切到前台）—— 要开始新的一批，请先关掉它")
+        stateLbl.set_text(what + "已经开着（已切到前台）—— 要开始新的一批，请等本轮结束或先取消")
         SDL3.markFrameRedraw()
         return true
     }
@@ -177,6 +216,30 @@ export struct DlFlow {
     // ==================== 开窗入口 ====================
     //   "要下哪些歌"由宿主判定好再进来（勾选 / 选中行 / 格式过滤的提示都在宿主 ✓）
     func start_download(Array[srow.SongRow] jobs) {
+        // ★ 2026-12-29：下载前去重 —— 对照下载历史（同平台同 id / 同歌名核心+版本+歌手有交集，且文件还在）
+        //   已下载过的直接跳过，避免重复下载占磁盘；确实要重下可在「历史」页删掉对应记录 ✓
+        string skipNote = ""
+        int skipped = 0
+        if jobs.len() > 0 {
+            dd.HistoryIndex hidx = dd.build_index(hist.load())
+            Array[srow.SongRow] uniq = []
+            for jobs to j {
+                if not j.force and dd.index_hit(hidx, j.name, j.artist, j.src, j.id) != "" {
+                    skipped = skipped + 1
+                } else {
+                    uniq.add(j)
+                }
+            }
+            if skipped > 0 {
+                jobs = uniq
+                skipNote = "（已跳过 " + _str(skipped) + " 首已下载过的歌曲）"
+                if jobs.len() == 0 {
+                    stateLbl.set_text("这 " + _str(skipped) + " 首都已经下载过（历史记录里文件还在），已跳过；确实要重下可先在「历史」页删掉对应记录")
+                    SDL3.markFrameRedraw()
+                    return
+                }
+            }
+        }
         // ★ 2026-12-02：窗口开着但上一轮**已经跑完**（没有线程在跑）⇒ 直接把任务表换成这一批。
         //   旧行为只置前、不动列表 ⇒ 用户看到"还是上次那批歌"（反馈原话：下载列表未更新 ✓）
         //   正在跑的时候仍保持"先关掉它"的老口径 —— 抢掉会中断正在下的任务 ✗
@@ -186,20 +249,30 @@ export struct DlFlow {
                 if jobs.len() == 0 {
                     stateLbl.set_text("下载窗口已清空任务 —— 勾选歌曲后再点「下载勾选」")
                 } else {
-                    stateLbl.set_text("下载窗口已换成本批 " + _str(jobs.len()) + " 首 —— 点「开始下载」开始")
+                    stateLbl.set_text("下载窗口已换成本批 " + _str(jobs.len()) + " 首 —— 点「开始下载」开始" + skipNote)
                 }
                 SDL3.markFrameRedraw()
                 return
             }
         }
-        if reuse_dl_if_open() { return }       // ★ 一个应用只留一个下载窗口 ✓（非模态 ⇒ 必须自己管）
+        if reuse_dl_if_open() {
+            if skipNote != "" {
+                stateLbl.set_text("下载窗口已经开着（已切到前台）—— 要开始新的一批，请先关掉它" + skipNote)
+                SDL3.markFrameRedraw()
+            }
+            return
+        }       // ★ 一个应用只留一个下载窗口 ✓（非模态 ⇒ 必须自己管）
         // ★ 2026-10-09 改（用户口径）：**空任务也开窗** —— 原先这里 `jobs.len() == 0` 直接 return，
         //   于是标题栏那个下载图标只能弹一句"还没有要下载的歌" ✗（想先看看窗口 / 看看「历史」都进不去）
         //   空任务的长相由窗口自己表达：开始按钮禁用 + 表格空文案 + info 说明怎么加任务（见 dl_window.build ✓）
         if not ensure_dir() { return }
         dl = dlw.open_download(jobs, lyric_flags(), outdir(), stateLbl, cfg.workers)   // 并行上限来自**设置** ✓
+        if dl is DlWindow => w0 { w0.onReplay = func(Array[srow.SongRow] js) { start_download(js) } }
         if jobs.len() == 0 {
             stateLbl.set_text("下载窗口已打开（还没有任务 —— 勾选歌曲后点「下载勾选」）")
+            SDL3.markFrameRedraw()
+        } eif skipNote != "" {
+            stateLbl.set_text("下载窗口已打开（" + _str(jobs.len()) + " 首）" + skipNote)
             SDL3.markFrameRedraw()
         }
     }
@@ -212,6 +285,7 @@ export struct DlFlow {
         Array[srow.SongRow] empty = []
         Array[string] noflags = []
         dl = dlw.open_download(empty, noflags, outdir(), stateLbl, cfg.workers)
+        if dl is DlWindow => w1 { w1.onReplay = func(Array[srow.SongRow] js) { start_download(js) } }
         stateLbl.set_text("下载窗口已打开（还没有任务 —— 勾选歌曲后点「下载勾选」）")
         SDL3.markFrameRedraw()
     }
@@ -230,6 +304,7 @@ export struct DlFlow {
         if reuse_dl_if_open() { return }       // 同上：右键"只下这一首的歌词"也不会开出第二个框 ✓
         if not ensure_dir() { return }
         dl = dlw.open_download(jobs, ["lyriconly"], outdir(), stateLbl, cfg.workers)   // 同上：上限来自设置 ✓
+        if dl is DlWindow => w2 { w2.onReplay = func(Array[srow.SongRow] js) { start_download(js) } }
     }
 
     // ==================== 播放 / 边下边播（2026-10-09，移植自二创 LenoMusic-main ✓）====================
@@ -457,7 +532,7 @@ export struct DlFlow {
     func tick_download() {
         dl_start_if_wanted()
         if dl is DlWindow => w {
-            if w.open { w.tick() }
+            w.tick()          // ★ 2026-12-29：窗口关了（后台下载）也要排空通道、回写历史/状态
         }
     }
 }

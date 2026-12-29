@@ -1,0 +1,45 @@
+// import_row.leno — **导入清单行**的字段契约（唯一事实来源 ✓）
+//
+// 链接导入与文件导入都先变成这一种行；后面的匹配、确认、下载共用 ✓
+//   0 歌名 / 1 歌手 / 2 专辑 / 3 时长(秒) / 4 文件名线索 / 5 来源平台 id
+//   6 来源平台歌曲 id / 7 歌单名 / 8 备注 / 9 来源（link / csv / m3u / txt）
+export const int I_TITLE = 0
+export const int I_ARTIST = 1
+export const int I_ALBUM = 2
+export const int I_DURATION = 3
+export const int I_FILENAME = 4
+export const int I_PLATFORM = 5
+export const int I_PLATFORM_ID = 6
+export const int I_PLAYLIST = 7
+export const int I_NOTE = 8
+export const int I_ORIGIN = 9
+export const int I_LEN = 10
+
+func at(Array[string] row, int i): string {
+    if i < 0 or i >= row.len() { return "" }
+    return row[i]
+}
+
+export func mkrow(string title, string artist, string album, string duration, string filename,
+                  string platform, string platformId, string playlist, string note, string origin): Array[string] {
+    return [title, artist, album, duration, filename, platform, platformId, playlist, note, origin]
+}
+
+export func ititle(Array[string] row): string { return at(row, I_TITLE) }
+export func iartist(Array[string] row): string { return at(row, I_ARTIST) }
+export func ialbum(Array[string] row): string { return at(row, I_ALBUM) }
+export func iduration(Array[string] row): string { return at(row, I_DURATION) }
+export func ifilename(Array[string] row): string { return at(row, I_FILENAME) }
+export func iplatform(Array[string] row): string { return at(row, I_PLATFORM) }
+export func iplatform_id(Array[string] row): string { return at(row, I_PLATFORM_ID) }
+export func iplaylist(Array[string] row): string { return at(row, I_PLAYLIST) }
+export func inote(Array[string] row): string { return at(row, I_NOTE) }
+export func iorigin(Array[string] row): string { return at(row, I_ORIGIN) }
+
+// 展示用一行（"歌名 - 歌手"）
+export func label(Array[string] row): string {
+    string t = ititle(row)
+    string a = iartist(row)
+    if a == "" { return t }
+    return t + " - " + a
+}

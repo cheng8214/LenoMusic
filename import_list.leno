@@ -1,0 +1,490 @@
+// import_list.leno — 歌单清单解析（CSV / M3U / M3U8 / TXT）
+//
+// 纯逻辑（不 import SDL3 / 不联网）⇒ 可离线单测 ✓
+// 产出统一成 import_row 的行（10 段）；匹配与下载都吃这一种行 ✓
+//
+// 格式识别：按扩展名优先、内容兜底（用户不用手选格式 ✓）
+// 编码：UTF-8（带 BOM 也认）→ 不是合法 UTF-8 则按 GB18030 解（老 M3U 常见 GBK ✓）
+import strings
+import files
+import "CSV" as csv
+import "Web" as web
+import "./import_row.leno" as ir
+
+// 文本解码：去掉 UTF-8 BOM；不是合法 UTF-8 时按 GB18030 解
+export func decode_text(string raw): string {
+    if raw == null { return "" }
+    int n = raw.byte_len()
+    if n >= 3 {
+        // 这里直接判字节：EF BB BF
+        Array[int] bs = raw.to_bytes()
+        if bs.len() >= 3 and bs[0] == 0xEF and bs[1] == 0xBB and bs[2] == 0xBF {
+            return raw.byte_slice(3, n - 1)
+        }
+    }
+    if web.isValidUtf8(raw) { return raw }
+    string d = web.decodeCharset(raw, "gb18030")
+    if d == null { return raw }
+    return d
+}
+
+// 去掉 AI 常加的 ```csv / ``` 围栏（只去首尾，不改内容 ✓）
+func strip_fence(string text): string {
+    string t = text.trim()
+    if t.starts_with("```") {
+        int nl = t.find("\n")
+        if nl >= 0 { t = t.slice(nl + 1, t.len() - 1) }
+        t = t.trim()
+        if t.ends_with("```") { t = t.slice(0, t.len() - 4).trim() }
+    }
+    return t
+}
+
+func norm_header(string s): string {
+    string x = s.trim().to_lower()
+    x = x.replace(" ", "").replace("\t", "").replace("\ufeff", "")
+    return x
+}
+
+// 表头别名 → 规范字段名（空串 = 不认识的列，忽略 ✓）
+func header_field(string h): string {
+    string x = norm_header(h)
+    if x == "歌名" or x == "歌曲" or x == "曲名" or x == "标题" or x == "歌曲名" or x == "title" or x == "name" or x == "song" {
+        return "title"
+    }
+    if x == "歌手" or x == "艺术家" or x == "演唱者" or x == "歌手名" or x == "artist" or x == "artists" or x == "singer" {
+        return "artist"
+    }
+    if x == "专辑" or x == "专辑名" or x == "album" {
+        return "album"
+    }
+    if x == "时长" or x == "时长(秒)" or x == "时长（秒）" or x == "秒" or x == "duration" or x == "duration(s)" or x == "time" {
+        return "duration"
+    }
+    if x == "文件名" or x == "file" or x == "filename" or x == "file_name" or x == "path" or x == "路径" {
+        return "filename"
+    }
+    if x == "平台" or x == "platform" or x == "source" or x == "音源" {
+        return "platform"
+    }
+    if x == "平台id" or x == "platform_id" or x == "platformid" or x == "songid" {
+        return "platform_id"
+    }
+    if x == "歌单" or x == "歌单名" or x == "playlist" {
+        return "playlist"
+    }
+    if x == "备注" or x == "note" or x == "remark" or x == "备注说明" {
+        return "note"
+    }
+    return ""
+}
+
+func has_any_header(Array[string] cells): bool {
+    int hits = 0
+    for cells to c {
+        if header_field(_str(c)) != "" { hits = hits + 1 }
+    }
+    return hits >= 1
+}
+
+// 探测 CSV 分隔符（, / ; / Tab）：取首个非空行的计数最大者（默认逗号 ✓）
+func detect_delim(string t): string {
+    Array[string] lines = strings.lines(t)
+    string line = ""
+    for lines to l0 {
+        string x = _str(l0).trim()
+        if x != "" { line = x; break }
+    }
+    if line == "" { return "," }
+    int nc = 0
+    int ns = 0
+    int nt = 0
+    Array[int] cs = strings.to_codepoints(line)
+    for cs to c {
+        if c == 44 { nc = nc + 1 }
+        eif c == 59 { ns = ns + 1 }
+        eif c == 9 { nt = nt + 1 }
+    }
+    if nt > nc and nt > ns { return "\t" }
+    if ns > nc { return ";" }
+    return ","
+}
+
+// 时长：秒数或 mm:ss → 整数秒字符串（认不出给 "" ✓）
+export func duration_text(string raw): string {
+    string s = raw.trim()
+    if s == "" { return "" }
+    int colon = s.find(":")
+    if colon >= 0 {
+        string a = s.slice(0, colon - 1).trim()
+        string b = s.slice(colon + 1, s.len() - 1).trim()
+        int m = 0
+        int sec = 0
+        bool okm = true
+        bool oks = true
+        Array[int] ca = strings.to_codepoints(a)
+        int i = 0
+        while i < ca.len() {
+            if ca[i] < 48 or ca[i] > 57 { okm = false } else { m = m * 10 + (ca[i] - 48) }
+            i = i + 1
+        }
+        Array[int] cb = strings.to_codepoints(b)
+        i = 0
+        while i < cb.len() {
+            if cb[i] < 48 or cb[i] > 57 { oks = false } else { sec = sec * 10 + (cb[i] - 48) }
+            i = i + 1
+        }
+        if okm and oks and a != "" and b != "" { return _str(m * 60 + sec) }
+        return ""
+    }
+    // 纯数字（允许小数秒，截断）
+    string num = ""
+    Array[int] cs = strings.to_codepoints(s)
+    int i2 = 0
+    bool seenDot = false
+    while i2 < cs.len() {
+        int c = cs[i2]
+        if c >= 48 and c <= 57 { num = num + strings.from_codepoint(c) }
+        eif c == 46 and not seenDot { seenDot = true }
+        else { return "" }
+        i2 = i2 + 1
+    }
+    if num == "" { return "" }
+    return num
+}
+
+// 平台名归一化：中文名 → 音源 id（认不出保留空串）
+export func norm_platform(string raw): string {
+    string s = raw.trim().to_lower()
+    if s == "网易云" or s == "网易" or s == "netease" or s == "网易云音乐" { return "netease" }
+    if s == "qq" or s == "qq音乐" or s == "qqmusic" or s == "tencent" { return "qq" }
+    if s == "酷狗" or s == "kugou" { return "kugou" }
+    if s == "酷我" or s == "kuwo" { return "kuwo" }
+    if s == "音乐库" or s == "yinyueku" { return "yinyueku" }
+    return ""
+}
+
+// ==================== CSV ====================
+export func parse_csv(string text): Array[Array[string]] {
+    string t = strip_fence(text)
+    string delim = detect_delim(t)
+    Array[Array[string]] table = csv.parse(t, delim)
+    Array[Array[string]] out = []
+    if table.len() == 0 { return out }
+    // 找表头行：第一行能认出 ≥2 个列名；否则按列序（歌名,歌手,专辑,时长,文件名）
+    bool hasHdr = false
+    if has_any_header(table[0]) { hasHdr = true }
+    Array[string] fields = ["title", "artist", "album", "duration", "filename"]
+    if hasHdr {
+        fields = []
+        for table[0] to c {
+            fields.add(header_field(_str(c)))
+        }
+    }
+    int start = 0
+    if hasHdr { start = 1 }
+    int r = start
+    while r < table.len() {
+        Array[string] cells = table[r]
+        string title = ""
+        string artist = ""
+        string album = ""
+        string duration = ""
+        string filename = ""
+        string platform = ""
+        string pid = ""
+        string playlist = ""
+        string note = ""
+        int i = 0
+        while i < cells.len() {
+            string f = ""
+            if i < fields.len() { f = fields[i] }
+            string v = cells[i].trim()
+            if f == "title" { title = v }
+            eif f == "artist" { artist = v }
+            eif f == "album" { album = v }
+            eif f == "duration" { duration = duration_text(v) }
+            eif f == "filename" { filename = v }
+            eif f == "platform" { platform = norm_platform(v) }
+            eif f == "platform_id" { pid = v }
+            eif f == "playlist" { playlist = v }
+            eif f == "note" { note = v }
+            i = i + 1
+        }
+        if title != "" {
+            out.add(ir.mkrow(title, artist, album, duration, filename, platform, pid, playlist, note, "csv"))
+        }
+        r = r + 1
+    }
+    return out
+}
+
+// ==================== M3U / M3U8 ====================
+// 标准：`#EXTINF:时长,歌手 - 歌名`，下一行是路径/文件名；扩展标签：#EXTALB / #EXTART / #EXTFILE / #PLAYLIST
+export func parse_m3u(string text): Array[Array[string]] {
+    Array[Array[string]] out = []
+    Array[string] lines = strings.lines(text)
+    string playlist = ""
+    bool hasInfo = false
+    int dur = 0
+    string title = ""
+    string artist = ""
+    string album = ""
+    string filename = ""
+    int i = 0
+    while i < lines.len() {
+        string ln = _str(lines[i]).trim()
+        i = i + 1
+        if ln == "" { continue }
+        if ln.starts_with("#PLAYLIST:") {
+            playlist = ln.slice(10, ln.len() - 1).trim()
+            continue
+        }
+        if ln.starts_with("#EXTINF:") {
+            // 上一条还没落盘（没有路径行）⇒ 先收
+            if hasInfo and title != "" {
+                out.add(ir.mkrow(title, artist, album, _str(dur), filename, "", "", playlist, "", "m3u"))
+            }
+            hasInfo = true
+            dur = 0
+            title = ""
+            artist = ""
+            album = ""
+            filename = ""
+            string rest = ln.slice(8, ln.len() - 1)
+            int comma = rest.find(",")
+            string dpart = rest
+            if comma >= 0 {
+                dpart = rest.slice(0, comma - 1).trim()
+                string namepart = rest.slice(comma + 1, rest.len() - 1).trim()
+                // "歌手 - 歌名" 或 "歌名 - 歌手"：模板约定为 歌手 - 歌名；这里按约定拆
+                int k = namepart.find(" - ")
+                if k >= 0 {
+                    artist = namepart.slice(0, k - 1).trim()
+                    title = namepart.slice(k + 3, namepart.len() - 1).trim()
+                } else {
+                    title = namepart
+                }
+            }
+            string d = duration_text(dpart)
+            if d != "" { dur = _int(d) }
+            continue
+        }
+        if ln.starts_with("#EXTALB:") {
+            album = ln.slice(8, ln.len() - 1).trim()
+            continue
+        }
+        if ln.starts_with("#EXTART:") {
+            artist = ln.slice(8, ln.len() - 1).trim()
+            continue
+        }
+        if ln.starts_with("#EXTFILE:") {
+            filename = ln.slice(9, ln.len() - 1).trim()
+            continue
+        }
+        if ln.starts_with("#") { continue }
+        // 路径 / 文件名行
+        if hasInfo and title != "" {
+            if filename == "" { filename = ln }
+            out.add(ir.mkrow(title, artist, album, _str(dur), filename, "", "", playlist, "", "m3u"))
+            hasInfo = false
+            title = ""
+            artist = ""
+            album = ""
+            filename = ""
+            dur = 0
+        }
+    }
+    if hasInfo and title != "" {
+        out.add(ir.mkrow(title, artist, album, _str(dur), filename, "", "", playlist, "", "m3u"))
+    }
+    return out
+}
+
+// ==================== TXT ====================
+// 一行一首：`歌名 - 歌手 | 专辑 | 时长 | 文件名`；或 Tab 分隔：歌名<Tab>歌手<Tab>专辑<Tab>时长<Tab>文件名
+export func parse_txt(string text): Array[Array[string]] {
+    Array[Array[string]] out = []
+    Array[string] lines = strings.lines(text)
+    for lines to l0 {
+        string ln = _str(l0).trim()
+        if ln == "" or ln.starts_with("#") { continue }
+        string title = ""
+        string artist = ""
+        string album = ""
+        string dur = ""
+        string filename = ""
+        if ln.find("\t") >= 0 {
+            Array[string] cells = strings.split(ln, "\t")
+            int i = 0
+            while i < cells.len() {
+                string v = cells[i].trim()
+                if i == 0 { title = v }
+                eif i == 1 { artist = v }
+                eif i == 2 { album = v }
+                eif i == 3 { dur = duration_text(v) }
+                eif i == 4 { filename = v }
+                i = i + 1
+            }
+        } else {
+            Array[string] parts = strings.split(ln, "|")
+            string first = parts[0].trim()
+            int k = first.find(" - ")
+            if k >= 0 {
+                title = first.slice(0, k - 1).trim()
+                artist = first.slice(k + 3, first.len() - 1).trim()
+            } else {
+                title = first
+            }
+            if parts.len() > 1 { album = parts[1].trim() }
+            if parts.len() > 2 { dur = duration_text(parts[2].trim()) }
+            if parts.len() > 3 { filename = parts[3].trim() }
+        }
+        if title != "" {
+            out.add(ir.mkrow(title, artist, album, dur, filename, "", "", "", "", "txt"))
+        }
+    }
+    return out
+}
+
+// 格式识别：扩展名优先，内容兜底
+export func detect_format(string filename, string text): string {
+    string n = filename.to_lower()
+    if n.ends_with(".csv") { return "csv" }
+    if n.ends_with(".m3u") { return "m3u" }
+    if n.ends_with(".m3u8") { return "m3u8" }
+    if n.ends_with(".txt") { return "txt" }
+    string t = text.trim()
+    if t.starts_with("#EXTM3U") or t.find("#EXTINF") >= 0 { return "m3u" }
+    Array[string] lines = strings.lines(t)
+    int i = 0
+    while i < lines.len() and i < 5 {
+        string ln = _str(lines[i]).trim()
+        i = i + 1
+        if ln == "" { continue }
+        if ln.find(",") >= 0 {
+            Array[string] cells = strings.split(ln, ",")
+            if has_any_header(cells) { return "csv" }
+        }
+        break
+    }
+    return "txt"
+}
+
+// 解析文本（format 为空 ⇒ 自动识别）
+export func parse_text(string text, string filename, string fmt): Array[Array[string]] {
+    string t = decode_text(text)
+    string f = fmt
+    if f == "" { f = detect_format(filename, t) }
+    if f == "csv" { return parse_csv(t) }
+    if f == "m3u" or f == "m3u8" { return parse_m3u(t) }
+    return parse_txt(t)
+}
+
+// 解析文件（读盘 + 解码 + 识别 + 解析）
+export func parse_file(string path): Array[Array[string]] {
+    if not files.exists(path) { return [] }
+    string raw = ""
+    try {
+        raw = files.read(path)
+    } catch e {
+        return []
+    }
+    string name = dirs_basename(path)
+    return parse_text(raw, name, "")
+}
+
+func dirs_basename(string p): string {
+    string x = p.replace("\\", "/")
+    int k = x.rfind("/")
+    if k < 0 { return x }
+    return x.slice(k + 1, x.len() - 1)
+}
+
+// 去重：归一化「歌名 + 歌手」相同则只留第一条（记录重复次数到 note？不 —— 保持 note 原样 ✓）
+export func dedupe(Array[Array[string]] rows): Array[Array[string]] {
+    Array[Array[string]] out = []
+    Array[string] keys = []
+    for rows to r {
+        string k = ir.ititle(r).trim().to_lower() + "|" + ir.iartist(r).trim().to_lower()
+        bool seen = false
+        for keys to kk { if kk == k { seen = true } }
+        if not seen {
+            keys.add(k)
+            out.add(r)
+        }
+    }
+    return out
+}
+
+// 导出 CSV（给用户保存当前清单 / 匹配结果 ✓）
+export func export_csv(Array[Array[string]] rows): string {
+    Array[Array[string]] table = []
+    table.add(["歌名", "歌手", "专辑", "时长(秒)", "文件名", "平台", "平台ID", "歌单", "备注"])
+    for rows to r {
+        table.add([ir.ititle(r), ir.iartist(r), ir.ialbum(r), ir.iduration(r), ir.ifilename(r),
+                   ir.iplatform(r), ir.iplatform_id(r), ir.iplaylist(r), ir.inote(r)])
+    }
+    return csv.encode(table, ",", true)
+}
+
+// 导出 M3U8（通用兼容格式）
+export func export_m3u8(Array[Array[string]] rows, string playlist): string {
+    string s = "#EXTM3U\n"
+    if playlist != "" { s = s + "#PLAYLIST:" + playlist + "\n" }
+    for rows to r {
+        string t = ir.ititle(r)
+        string a = ir.iartist(r)
+        string d = ir.iduration(r)
+        if d == "" { d = "0" }
+        s = s + "#EXTINF:" + d + "," + a + " - " + t + "\n"
+        if ir.ialbum(r) != "" { s = s + "#EXTALB:" + ir.ialbum(r) + "\n" }
+        if a != "" { s = s + "#EXTART:" + a + "\n" }
+        if ir.ifilename(r) != "" { s = s + "#EXTFILE:" + ir.ifilename(r) + "\n" }
+        s = s + ir.ifilename(r) + "\n"
+    }
+    return s
+}
+
+// ==================== 模板（导入窗口「下载模板…」用 ✓） ====================
+// 与随包模板（01–04）保持一致；CSV 带 UTF-8 BOM，方便 Excel 直接打开不乱码 ✓
+export func template_csv(): string {
+    string s = "\ufeff歌名,歌手,专辑,时长(秒),文件名,备注\n"
+    s = s + "晴天,周杰伦,叶惠美,269,晴天.flac,示例行：导入前请删除或替换\n"
+    s = s + "夜曲,周杰伦,十一月的萧邦,226,夜曲.mp3,\n"
+    s = s + "后来,刘若英,我等你,341,,时长和专辑不知道可留空\n"
+    return s
+}
+
+export func template_m3u8(): string {
+    string s = "#EXTM3U\n"
+    s = s + "#PLAYLIST:示例歌单（把歌单名改成你的）\n"
+    s = s + "# 说明：以 # 开头的是标签/注释；每首歌 = 一行 #EXTINF + 下一行文件名（可留空）\n"
+    s = s + "# 必填：歌名、歌手；可选：专辑、时长、文件名\n"
+    s = s + "#EXTINF:269,周杰伦 - 晴天\n#EXTALB:叶惠美\n#EXTART:周杰伦\n#EXTFILE:晴天.flac\n晴天.flac\n"
+    s = s + "#EXTINF:226,周杰伦 - 夜曲\n#EXTALB:十一月的萧邦\n#EXTART:周杰伦\n#EXTFILE:夜曲.mp3\n夜曲.mp3\n"
+    s = s + "#EXTINF:341,刘若英 - 后来\n#EXTALB:我等你\n#EXTART:刘若英\n#EXTFILE:\n"
+    return s
+}
+
+export func template_m3u(): string {
+    return template_m3u8()
+}
+
+export func template_txt(): string {
+    string s = "# 一行一首。格式：歌名 - 歌手 | 专辑 | 时长(秒) | 文件名\n"
+    s = s + "# 竖线及后面的内容可以省略；歌名里本身有 \" - \" 时，请改用制表符分隔各列\n"
+    s = s + "# 以 # 开头的行是注释，不会被导入\n"
+    s = s + "晴天 - 周杰伦 | 叶惠美 | 269 | 晴天.flac\n"
+    s = s + "夜曲 - 周杰伦 | 十一月的萧邦 | 226 | 夜曲.mp3\n"
+    s = s + "后来 - 刘若英 | 我等你 | 341 |\n"
+    return s
+}
+
+// 按文件名后缀取模板（空 / 不认识 ⇒ CSV ✓）
+export func template_for(string filename): string {
+    string n = filename.to_lower()
+    if n.ends_with(".m3u8") or n.ends_with(".m3u") { return template_m3u8() }
+    if n.ends_with(".txt") { return template_txt() }
+    return template_csv()
+}

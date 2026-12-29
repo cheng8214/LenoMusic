@@ -1,0 +1,402 @@
+// match_score.leno — 歌名 / 歌手 / 版本 / 专辑 / 时长 的匹配打分（纯逻辑 ✓）
+//
+// 满分 100：歌名 60 / 歌手 30 / 专辑 10；版本标记与时长做加减分（见 score 注释）。
+// 分档：>=85 高置信（自动勾选）/ 70..84 建议核对 / 50..69 低分（不勾）/ <50 未匹配。
+// 硬规则：清单没写歌手 ⇒ 最高只给 69（不自动勾）；同分不自动选；绝不默认取第一条 ✓
+import strings
+
+// 版本标记关键词（命中且长度受限才算版本标记；说明性括号不算 ✓）
+func version_keywords(): Array[string] {
+    return ["live", "现场", "伴奏", "instrumental", "inst", "remix", "dj", "cover", "翻唱",
+            "demo", "acoustic", "karaoke", "ktv", "remaster", "explicit", "clean", "radio",
+            "extended", "unplugged", "piano", "tv size", "solo", "加速", "降速", "升调",
+            "降调", "慢摇", "纯音乐", "feat", "ft.", "feat.", "版"]
+}
+
+func ascii_alnum(int c): bool {
+    if c >= 48 and c <= 57 { return true }
+    if c >= 65 and c <= 90 { return true }
+    if c >= 97 and c <= 122 { return true }
+    return false
+}
+
+func ascii_only(string k): bool {
+    Array[int] cs = strings.to_codepoints(k)
+    for cs to c { if c >= 128 { return false } }
+    return true
+}
+
+// 关键词命中：英文关键词必须落在词边界上（前后不是字母数字），避免
+//   "cover" 命中 "Discover"、"live" 命中 "Oliver"/"Alive"、"demo" 命中 "Demons" ✓
+func kw_hit(string low, string k): bool {
+    if k == "" { return false }
+    if not ascii_only(k) { return low.find(k) >= 0 }
+    Array[int] cs = strings.to_codepoints(low)
+    Array[int] ks = strings.to_codepoints(k)
+    int n = cs.len()
+    int m = ks.len()
+    if m == 0 or m > n { return false }
+    int i = 0
+    while i + m <= n {
+        bool same = true
+        int j = 0
+        while j < m {
+            if cs[i + j] != ks[j] { same = false; break }
+            j = j + 1
+        }
+        if same {
+            bool left_ok = true
+            bool right_ok = true
+            if i > 0 and ascii_alnum(cs[i - 1]) { left_ok = false }
+            if i + m < n and ascii_alnum(cs[i + m]) { right_ok = false }
+            if left_ok and right_ok { return true }
+        }
+        i = i + 1
+    }
+    return false
+}
+
+func has_keyword(string inner): bool {
+    string low = inner.to_lower()
+    Array[string] ks = version_keywords()
+    for ks to k {
+        if kw_hit(low, k) { return true }
+    }
+    return false
+}
+
+// 基础归一化：小写、去空白与常见标点（保留文字与数字）
+export func norm(string s): string {
+    if s == null { return "" }
+    string low = s.trim().to_lower()
+    Array[int] cs = strings.to_codepoints(low)
+    string out = ""
+    int i = 0
+    while i < cs.len() {
+        int c = cs[i]
+        bool drop = c <= 32
+        if c == 45 or c == 8211 or c == 8212 or c == 95 or c == 183 or c == 46 or c == 44 or c == 12290 {
+            drop = true
+        }
+        if c == 40 or c == 41 or c == 65288 or c == 65289 or c == 91 or c == 93 or c == 12304 or c == 12305 {
+            drop = true
+        }
+        if c == 39 or c == 34 or c == 33 or c == 63 or c == 65281 or c == 65311 {
+            drop = true
+        }
+        if not drop { out = out + strings.from_codepoint(c) }
+        i = i + 1
+    }
+    return out
+}
+
+// 提取括号内容（() （） [] 【】）：返回 [全文中的位置起止] 太麻烦 ⇒ 直接处理成两样：
+//   version_tags：命中的版本标记（小写、去重）；core：去掉版本括号后的歌名（归一化）
+export func version_tags(string title): Array[string] {
+    Array[string] out = []
+    Array[int] cs = strings.to_codepoints(title)
+    int i = 0
+    while i < cs.len() {
+        int c = cs[i]
+        int close = -1
+        if c == 40 { close = 41 }
+        eif c == 65288 { close = 65289 }
+        eif c == 91 { close = 93 }
+        eif c == 12304 { close = 12305 }
+        if close >= 0 {
+            int j = i + 1
+            string inner = ""
+            while j < cs.len() and cs[j] != close {
+                inner = inner + strings.from_codepoint(cs[j])
+                j = j + 1
+            }
+            if j < cs.len() and inner.trim().len() <= 24 and has_keyword(inner) {
+                string t = norm(inner)
+                if t != "" {
+                    bool seen = false
+                    for out to v { if v == t { seen = true } }
+                    if not seen { out.add(t) }
+                }
+            }
+            i = j + 1
+        } else {
+            i = i + 1
+        }
+    }
+    return out
+}
+
+// 歌名核心：去掉版本括号后的归一化歌名
+export func core_title(string title): string {
+    Array[int] cs = strings.to_codepoints(title)
+    string keep = ""
+    int i = 0
+    while i < cs.len() {
+        int c = cs[i]
+        int close = -1
+        if c == 40 { close = 41 }
+        eif c == 65288 { close = 65289 }
+        eif c == 91 { close = 93 }
+        eif c == 12304 { close = 12305 }
+        if close >= 0 {
+            int j = i + 1
+            string inner = ""
+            while j < cs.len() and cs[j] != close {
+                inner = inner + strings.from_codepoint(cs[j])
+                j = j + 1
+            }
+            if j < cs.len() and inner.trim().len() <= 24 and has_keyword(inner) {
+                i = j + 1
+                continue
+            }
+            // 说明性括号保留
+            int k = i
+            while k <= j and k < cs.len() {
+                keep = keep + strings.from_codepoint(cs[k])
+                k = k + 1
+            }
+            i = j + 1
+        } else {
+            keep = keep + strings.from_codepoint(c)
+            i = i + 1
+        }
+    }
+    return norm(keep)
+}
+
+// 歌手拆分：/ & 、 ; , ， feat. ft. x × and → 集合（归一化后、去重）
+export func artist_tokens(string artist): Array[string] {
+    string s = artist.to_lower()
+    Array[string] seps = ["/", "&", "、", ";", "；", ",", "，", " feat. ", " feat ", " ft. ", " ft ", " x ", " × ", " and "]
+    for seps to sep { s = s.replace(sep, "|") }
+    Array[string] parts = strings.split(s, "|")
+    Array[string] out = []
+    for parts to p0 {
+        string p = norm(_str(p0))
+        if p == "" { continue }
+        bool seen = false
+        for out to o { if o == p { seen = true } }
+        if not seen { out.add(p) }
+    }
+    return out
+}
+
+// 时长：秒或 mm:ss → 整数秒（认不出给 -1）
+export func parse_duration(string raw): int {
+    string s = raw.trim()
+    if s == "" { return -1 }
+    int colon = s.find(":")
+    if colon >= 0 {
+        string a = s.slice(0, colon - 1).trim()
+        string b = s.slice(colon + 1, s.len() - 1).trim()
+        int m = 0
+        int sec = 0
+        bool ok = true
+        Array[int] ca = strings.to_codepoints(a)
+        int i = 0
+        while i < ca.len() {
+            if ca[i] < 48 or ca[i] > 57 { ok = false } else { m = m * 10 + (ca[i] - 48) }
+            i = i + 1
+        }
+        Array[int] cb = strings.to_codepoints(b)
+        i = 0
+        while i < cb.len() {
+            if cb[i] < 48 or cb[i] > 57 { ok = false } else { sec = sec * 10 + (cb[i] - 48) }
+            i = i + 1
+        }
+        if ok and a != "" and b != "" { return m * 60 + sec }
+        return -1
+    }
+    Array[int] cs = strings.to_codepoints(s)
+    int v = 0
+    bool seen = false
+    int i2 = 0
+    while i2 < cs.len() {
+        if cs[i2] < 48 or cs[i2] > 57 { return -1 }
+        v = v * 10 + (cs[i2] - 48)
+        seen = true
+        i2 = i2 + 1
+    }
+    if seen { return v }
+    return -1
+}
+
+export func same_set(Array[string] a, Array[string] b): bool {
+    if a.len() != b.len() { return false }
+    for a to x {
+        bool hit = false
+        for b to y { if x == y { hit = true } }
+        if not hit { return false }
+    }
+    return true
+}
+
+// 打分（0..100）。参数都用字符串；album / duration 可为空（空则不参与比较）
+export func score(string t1, string a1, string alb1, string d1,
+                  string t2, string a2, string alb2, string d2): int {
+    int s = 0
+    string n1 = norm(t1)
+    string n2 = norm(t2)
+    string c1 = core_title(t1)
+    string c2 = core_title(t2)
+    if n1 != "" and n1 == n2 {
+        s = s + 60
+    } eif c1 != "" and c1 == c2 {
+        s = s + 55
+    } eif n1 != "" and n2 != "" and (n1.find(n2) >= 0 or n2.find(n1) >= 0) {
+        int small = n1.len()
+        int big = n2.len()
+        if small > big {
+            int tmp = small
+            small = big
+            big = tmp
+        }
+        if small * 100 >= big * 60 { s = s + 30 }
+    }
+
+    Array[string] k1 = artist_tokens(a1)
+    Array[string] k2 = artist_tokens(a2)
+    if k1.len() > 0 and k2.len() > 0 {
+        bool hit = false
+        for k1 to x {
+            for k2 to y { if x == y { hit = true } }
+        }
+        if hit {
+            s = s + 30
+        } else {
+            string na = norm(a1)
+            string nb = norm(a2)
+            if na != "" and nb != "" and (na.find(nb) >= 0 or nb.find(na) >= 0) { s = s + 18 }
+        }
+    }
+
+    string al1 = norm(alb1)
+    string al2 = norm(alb2)
+    if al1 != "" and al2 != "" {
+        if al1 == al2 { s = s + 10 }
+        eif al1.find(al2) >= 0 or al2.find(al1) >= 0 { s = s + 5 }
+    }
+
+    Array[string] v1 = version_tags(t1)
+    Array[string] v2 = version_tags(t2)
+    bool vmis = false
+    if v1.len() == 0 and v2.len() == 0 {
+        // 都不带版本标记：不扣
+    } eif v1.len() == 0 or v2.len() == 0 {
+        s = s - 25
+        vmis = true
+    } eif same_set(v1, v2) {
+        // 版本一致：不扣
+    } else {
+        s = s - 25
+        vmis = true
+    }
+
+    int x1 = parse_duration(d1)
+    int x2 = parse_duration(d2)
+    if x1 > 0 and x2 > 0 {
+        int diff = x1 - x2
+        if diff < 0 { diff = -diff }
+        if diff <= 3 { s = s + 5 }
+        eif diff > 15 { s = s - 15 }
+    }
+
+    // 版本标记不一致 ⇒ 硬上限 69（不进入高置信 / 建议核对自动勾选区间）✓
+    if vmis and s > 69 { s = 69 }
+    if s < 0 { s = 0 }
+    if s > 100 { s = 100 }
+    return s
+}
+
+// 分档：0 高置信 / 1 建议核对 / 2 低分 / 3 未匹配
+//   清单没写歌手 ⇒ 最高 69（不自动勾）；有并列最佳（tie=true）⇒ 最高 69
+export func tier(int pct, bool hasArtist, bool tie): int {
+    int p = pct
+    if not hasArtist and p > 69 { p = 69 }
+    if tie and p > 69 { p = 69 }
+    if p >= 85 { return 0 }
+    if p >= 70 { return 1 }
+    if p >= 50 { return 2 }
+    return 3
+}
+
+// 分档显示文案
+export func tier_name(int t): string {
+    if t == 0 { return "高置信" }
+    if t == 1 { return "建议核对" }
+    if t == 2 { return "低分" }
+    return "未匹配"
+}
+
+// ==================== 相似度（★ 2026-12-29：重复判定 / 歌名略有差异）====================
+// 二元组（按 Unicode 码点取相邻 2 字；去重后排序，作为集合用）
+export func bigrams(string s): Array[string] {
+    Array[int] cs = strings.to_codepoints(s)
+    Array[string] out = []
+    int i = 0
+    while i + 1 < cs.len() {
+        string bg = strings.from_codepoint(cs[i]) + strings.from_codepoint(cs[i + 1])
+        bool seen = false
+        for out to x { if x == bg { seen = true } }
+        if not seen { out.add(bg) }
+        i = i + 1
+    }
+    return out
+}
+
+// Dice 相似度（0..100）：2|A∩B| / (|A|+|B|)
+export func dice_sim(Array[string] a, Array[string] b): int {
+    if a.len() == 0 or b.len() == 0 { return 0 }
+    int hit = 0
+    for a to x {
+        for b to y { if x == y { hit = hit + 1 } }
+    }
+    int total = a.len() + b.len()
+    if total <= 0 { return 0 }
+    return hit * 200 / total
+}
+
+// 歌名核心相似度（0..100）
+export func title_sim(string t1, string t2): int {
+    string c1 = core_title(t1)
+    string c2 = core_title(t2)
+    if c1 == "" or c2 == "" { return 0 }
+    if c1 == c2 { return 100 }
+    // 长度差太大直接判低（省计算）
+    int l1 = c1.len()
+    int l2 = c2.len()
+    int small = if l1 < l2 then l1 else l2
+    int big = if l1 < l2 then l2 else l1
+    if small * 100 < big * 60 { return 0 }
+    return dice_sim(bigrams(c1), bigrams(c2))
+}
+
+// 歌手是否对得上（有交集 / 包含 / 高度相似；任一方为空 ⇒ 不否决 ✓）
+export func artist_match(string a1, string a2): bool {
+    Array[string] k1 = artist_tokens(a1)
+    Array[string] k2 = artist_tokens(a2)
+    if k1.len() == 0 or k2.len() == 0 { return true }
+    for k1 to x {
+        for k2 to y {
+            if x == y { return true }
+            // 包含（"邓紫棋" vs "gem邓紫棋"）
+            if x.len() >= 2 and y.len() >= 2 and (x.find(y) >= 0 or y.find(x) >= 0) { return true }
+        }
+    }
+    // 整体相似度兜底（拼写略有差异）
+    for k1 to x2 {
+        for k2 to y2 {
+            if dice_sim(bigrams(x2), bigrams(y2)) >= 75 { return true }
+        }
+    }
+    return false
+}
+
+// 两首歌名是否"同一首"（核心一致，或高度相似：名称略有区别 ✓）
+export func similar_title(string t1, string t2): bool {
+    string c1 = core_title(t1)
+    string c2 = core_title(t2)
+    if c1 == "" or c2 == "" { return false }
+    if c1 == c2 { return true }
+    return title_sim(t1, t2) >= 85
+}

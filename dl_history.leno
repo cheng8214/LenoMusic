@@ -20,7 +20,7 @@ import jsons
 import times
 
 // 上限：超出丢**最旧**的（历史只用来"回头看看"，不该无限膨胀 ✓）
-export const int MAX_ITEMS = 500
+export const int MAX_ITEMS = 5000
 
 // ---- 下标契约（唯一事实来源；界面/测试都引这里，不写裸下标 ✓）----
 export const int H_LABEL = 0
@@ -29,6 +29,17 @@ export const int H_SIZE = 2
 export const int H_STATUS = 3
 export const int H_PATH = 4
 export const int H_TIME = 5
+// ★ 2026-12-29：v2 字段（末尾追加；老 6 段记录读取时补空串 ✓）
+export const int H_BYTES = 6      // 精确字节数
+export const int H_SRC = 7        // 音源 id
+export const int H_SONGID = 8     // 平台歌曲 id
+export const int H_ALBUM = 9      // 专辑
+export const int H_QUALITY = 10   // 音质 / 格式
+export const int H_PLAYLIST = 11  // 来源歌单
+export const int H_TITLE = 12     // 歌名（单独存，改名不用拆 label ✓）
+export const int H_ARTIST = 13    // 歌手
+export const int H_MTIME = 14     // 下载完成时文件修改时间（Unix 秒，0 = 未知）
+export const int H_LEN = 15
 
 // 记录目录（与 dl_settings.app_dir 同一份约定；两边各算一遍 ⇒ 互不依赖 ✓）
 func app_dir(): string {
@@ -41,6 +52,11 @@ func app_dir(): string {
         if home == "" { base = _tmpdir() } else { base = dirs.join(home, ".config") }
     }
     return dirs.join(base, "LenoMusicDl")
+}
+
+// 数据目录（历史 / 导入记录共用；与 dl_settings.app_dir 同一口径 ✓）
+export func data_dir(): string {
+    return app_dir()
 }
 
 // 历史文件路径（**导出**：测试与设置共用同一份口径 ✓）
@@ -72,7 +88,7 @@ export func load(): Array[Array[string]] {
             if one != null {
                 Array[string] row = []
                 int k = 0
-                while k < 6 {
+                while k < H_LEN {
                     string v = ""
                     if k < one.len() { v = _str(one[k]) }
                     row.add(v)
@@ -146,7 +162,10 @@ export func remove_at(int idx): bool {
 // ---- 小工具 --------------------------------------------------------------
 
 // 拼一条记录（界面只给"业务字段"，6 段布局收在这里 ✓）
-export func mkrow(string label, string ext, string size, string status, string path, int secs): Array[string] {
+export func mkrow(string label, string ext, string size, string status, string path, int secs,
+                  int nbytes = 0, string src = "", string songid = "", string album = "",
+                  string quality = "", string playlist = "", string title = "", string artist = "",
+                  int mtime = 0): Array[string] {
     Array[string] r = []
     r.add(label)
     r.add(ext)
@@ -154,6 +173,15 @@ export func mkrow(string label, string ext, string size, string status, string p
     r.add(status)
     r.add(path)
     r.add(_str(secs))
+    r.add(_str(nbytes))
+    r.add(src)
+    r.add(songid)
+    r.add(album)
+    r.add(quality)
+    r.add(playlist)
+    r.add(title)
+    r.add(artist)
+    r.add(_str(mtime))
     return r
 }
 
@@ -177,6 +205,14 @@ export func hsize(Array[string] row): string { return at(row, H_SIZE, "") }
 export func hstatus(Array[string] row): string { return at(row, H_STATUS, "") }
 export func hpath(Array[string] row): string { return at(row, H_PATH, "") }
 export func htime_text(Array[string] row): string { return fmt_time(at(row, H_TIME, "")) }
+export func hbytes(Array[string] row): int { return _int_or(at(row, H_BYTES, "0"), 0) }
+export func hsrc(Array[string] row): string { return at(row, H_SRC, "") }
+export func hsongid(Array[string] row): string { return at(row, H_SONGID, "") }
+export func halbum(Array[string] row): string { return at(row, H_ALBUM, "") }
+export func hquality(Array[string] row): string { return at(row, H_QUALITY, "") }
+export func hplaylist(Array[string] row): string { return at(row, H_PLAYLIST, "") }
+export func htitle(Array[string] row): string { return at(row, H_TITLE, "") }
+export func hartist(Array[string] row): string { return at(row, H_ARTIST, "") }
 
 // ★ 2026-12-02：按新的文件名顺序**批量改名**（历史里指向的音频 + 同名 .lrc）
 //   basefn(label) → 新基名（不含扩展名，调用方负责消毒 ✓ 见 dl_engine.label_base）
@@ -216,4 +252,68 @@ export func rename_files(func(string):string basefn): Array[int] {
     }
     saveall(items)
     return [ok, skip]
+}
+
+// ★ 2026-12-29：整理文件后更新路径（按旧路径匹配；找不到给 false）
+export func update_path(string oldp, string newp): bool {
+    return update_paths([[oldp, newp]])
+}
+
+// 批量更新路径（一次读盘 + 一次写盘；整理 700 首不会 O(n²) 读写 ✓）
+//   pairs：[[旧路径, 新路径], ...]
+export func update_paths(Array[Array[string]] pairs): bool {
+    if pairs.len() == 0 { return false }
+    Array[Array[string]] items = load()
+    bool changed = false
+    for pairs to p {
+        if p.len() < 2 { continue }
+        string oldp = p[0]
+        string newp = p[1]
+        if oldp == "" or newp == "" { continue }
+        for items to r {
+            if hpath(r) == oldp {
+                while r.len() < H_LEN { r.add("") }
+                r[H_PATH] = newp
+                changed = true
+            }
+        }
+    }
+    if not changed { return false }
+    return saveall(items)
+}
+
+// 文件被替换 / 改名后更新一条历史（路径、字节数、扩展名、音质、mtime）✓
+export func update_file(string oldp, string newp, int nbytes, string quality, string ext, int mtime): bool {
+    if oldp == "" { return false }
+    Array[Array[string]] items = load()
+    bool changed = false
+    for items to r {
+        if hpath(r) == oldp {
+            while r.len() < H_LEN { r.add("") }
+            if newp != "" { r[H_PATH] = newp }
+            if nbytes > 0 { r[H_BYTES] = _str(nbytes) }
+            if quality != "" { r[H_QUALITY] = quality }
+            if ext != "" { r[H_EXT] = ext }
+            if mtime > 0 { r[H_MTIME] = _str(mtime) }
+            changed = true
+        }
+    }
+    if not changed { return false }
+    return saveall(items)
+}
+
+// 给某条历史改状态（例如「已回收」⇒ 不再算作已下载 ✓）
+export func mark_status(string path, string status): bool {
+    if path == "" { return false }
+    Array[Array[string]] items = load()
+    bool changed = false
+    for items to r {
+        if hpath(r) == path {
+            while r.len() < H_LEN { r.add("") }
+            r[H_STATUS] = status
+            changed = true
+        }
+    }
+    if not changed { return false }
+    return saveall(items)
 }

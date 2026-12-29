@@ -1,0 +1,224 @@
+// test_import.leno — 导入歌单相关纯逻辑回归（离线；不联网 / 不依赖 SDL3 ✓）
+// 跑：leno test/test_import.leno
+import "../import_list.leno" as il
+import "../import_row.leno" as ir
+import "../match_score.leno" as ms
+import "../name_template.leno" as ntpl
+import "../library.leno" as lib
+import "../dedupe.leno" as dd
+import "../import_history.leno" as ih
+import "../dl_history.leno" as hist
+import "../history_organize.leno" as historg
+import files
+import dirs
+
+func chk(bool ok, string what) {
+    if not ok { print("[FAIL] " + what + "\n"); _exit(1) }
+}
+
+main() {
+    print("=== 歌单导入纯逻辑 ===")
+    // ---- CSV（带 BOM / 别名 / 引号 / 时长 mm:ss）----
+    string csvText = "歌名,歌手,专辑,时长(秒),文件名,备注\n晴天,周杰伦,叶惠美,269,晴天.flac,x\n\"Hello, World\",Adele,,4:29,,\n"
+    Array[Array[string]] c1 = il.parse_csv(csvText)
+    chk(c1.len() == 2, "CSV 两行")
+    chk(ir.ititle(c1[0]) == "晴天" and ir.iartist(c1[0]) == "周杰伦", "CSV 歌名/歌手")
+    chk(ir.iduration(c1[0]) == "269", "CSV 时长秒")
+    chk(ir.ititle(c1[1]) == "Hello, World" and ir.iduration(c1[1]) == "269", "CSV 引号与 mm:ss")
+
+    // 表头别名
+    Array[Array[string]] c2 = il.parse_csv("歌曲,艺术家,album\n夜曲,周杰伦,十一月的萧邦\n")
+    chk(c2.len() == 1 and ir.ititle(c2[0]) == "夜曲" and ir.ialbum(c2[0]) == "十一月的萧邦", "CSV 表头别名")
+
+    // ---- M3U8 ----
+    string m3u = "#EXTM3U\n#PLAYLIST:我的歌单\n#EXTINF:269,周杰伦 - 晴天\n#EXTALB:叶惠美\n晴天.flac\n#EXTINF:226,周杰伦 - 夜曲\n"
+    Array[Array[string]] m1 = il.parse_m3u(m3u)
+    chk(m1.len() == 2, "M3U 两首")
+    chk(ir.ititle(m1[0]) == "晴天" and ir.iartist(m1[0]) == "周杰伦" and ir.ialbum(m1[0]) == "叶惠美", "M3U 标签")
+    chk(ir.iplaylist(m1[0]) == "我的歌单", "M3U 歌单名")
+    chk(ir.ifilename(m1[0]) == "晴天.flac", "M3U 文件名")
+
+    // ---- TXT ----
+    Array[Array[string]] t1 = il.parse_txt("晴天 - 周杰伦 | 叶惠美 | 269 | 晴天.flac\n夜曲\t周杰伦\t\t226\t\n# 注释\n")
+    chk(t1.len() == 2, "TXT 两首")
+    chk(ir.iartist(t1[1]) == "周杰伦" and ir.iduration(t1[1]) == "226", "TXT Tab 分隔")
+
+    // ---- 格式识别 ----
+    chk(il.detect_format("a.csv", "") == "csv", "识别 csv")
+    chk(il.detect_format("a.m3u8", "#EXTM3U") == "m3u8", "识别 m3u8")
+    chk(il.detect_format("a.dat", "#EXTINF:1,甲 - 乙\nx.mp3") == "m3u", "内容兜底 m3u")
+    chk(il.detect_format("a.txt", "晴天 - 周杰伦") == "txt", "识别 txt")
+    // 分号分隔 CSV（部分 Excel 区域设置）
+    Array[Array[string]] c3 = il.parse_csv("歌名;歌手\n晴天;周杰伦\n")
+    chk(c3.len() == 1 and ir.ititle(c3[0]) == "晴天" and ir.iartist(c3[0]) == "周杰伦", "分号分隔 CSV")
+    // 单列「歌名」表头
+    Array[Array[string]] c4 = il.parse_csv("歌名\n晴天\n")
+    chk(c4.len() == 1 and ir.ititle(c4[0]) == "晴天", "单列歌名表头")
+    // 导出含平台/平台 ID
+    string ex = il.export_csv([ir.mkrow("晴天", "周杰伦", "", "", "", "netease", "123", "我的歌单", "", "csv")])
+    chk(ex.find("平台") >= 0 and ex.find("123") >= 0, "导出含平台与 ID")
+
+    // ---- 去重 ----
+    Array[Array[string]] d1 = il.dedupe([ir.mkrow("晴天", "周杰伦", "", "", "", "", "", "", "", "csv"),
+                                         ir.mkrow("晴天", "周杰伦", "叶惠美", "", "", "", "", "", "", "csv")])
+    chk(d1.len() == 1, "去重")
+
+    // ---- 匹配打分 ----
+    chk(ms.score("晴天", "周杰伦", "叶惠美", "269", "晴天", "周杰伦", "叶惠美", "269") == 100, "完全一致 100")
+    chk(ms.score("晴天", "周杰伦", "", "", "晴天 (Live)", "周杰伦", "", "258") == 60, "Live 版本不一致扣分")
+    chk(ms.score("晴天", "周杰伦", "", "", "晴天 (伴奏)", "周杰伦", "", "") == 60, "伴奏版本不一致扣分")
+    chk(ms.score("晴天", "周杰伦", "叶惠美", "269", "晴天 (Live)", "周杰伦", "叶惠美", "269") == 69, "版本不一致即使专辑时长都对也不自动选")
+    chk(ms.tier(ms.score("晴天", "周杰伦", "叶惠美", "269", "晴天 (Live)", "周杰伦", "叶惠美", "269"), true, false) == 2, "Live 进低分档")
+    chk(ms.version_tags("Oliver (Discover)").len() == 0, "Discover 不算 cover 版本标记")
+    chk(ms.core_title("Oliver (Discover)") == "oliverdiscover", "Discover 括号保留在歌名里")
+    chk(ms.version_tags("Alive (Live)").len() == 1, "Alive 里的 Live 不算（括号里的 Live 才算）")
+    chk(ms.core_title("Alive (Live)") == "alive", "Alive 歌名不被删")
+    chk(ms.version_tags("晴天 (Live)").len() == 1, "中文括号 Live 识别")
+    chk(ms.score("晴天", "周杰伦", "", "", "晴天", "某翻唱歌手", "", "") == 60, "歌手不符")
+    chk(ms.score("晴天", "", "", "", "晴天", "周杰伦", "", "") == 60, "无歌手")
+    chk(ms.tier(100, false, false) == 2, "无歌手不自动选")
+    chk(ms.tier(100, true, true) == 2, "并列不自动选")
+    chk(ms.tier(82, true, false) == 1, "82 建议核对")
+    chk(ms.tier(100, true, false) == 0, "100 高置信")
+
+    // ---- 文件名 / 目录模板 ----
+    Dict[string, string] ctx = {"title": "晴天", "artist": "周杰伦", "album": "叶惠美", "platform": "网易云",
+                                "quality": "", "playlist": "我的歌单", "track": "3"}
+    chk(ntpl.filename("{title} - {artist}", ctx, "") == "晴天 - 周杰伦", "文件名模板")
+    chk(ntpl.filename("{title} - {artist} [{quality}]", ctx, "") == "晴天 - 周杰伦", "空括号收掉")
+    chk(ntpl.filename("{track:02} {title}", ctx, "") == "03 晴天", "序号补零")
+    chk(ntpl.subdir("{artist}/{album}", ctx) == "周杰伦/叶惠美", "目录模板")
+    chk(ntpl.subdir("{artist}/{year}", ctx) == "周杰伦", "空段跳过")
+    chk(ntpl.validate("{title} - {artist}") == "", "模板校验通过")
+    chk(ntpl.validate("{bad}") != "", "未知变量报错")
+    chk(ntpl.sanitize("CON") == "_CON", "Windows 保留名 CON")
+    chk(ntpl.sanitize("com1.mp3") == "_com1.mp3", "Windows 保留名 COM1")
+    chk(ntpl.sanitize("console") == "console", "普通名字不误伤")
+
+    // ---- 音乐库音质档位 ----
+    chk(lib.rank_of(".flac", 30000000, 240, 44100) == 4, "flac 无损")
+    chk(lib.rank_of(".flac", 30000000, 240, 96000) == 5, "Hi-Res")
+    chk(lib.rank_of(".mp3", 9000000, 240, 44100) == 3, "mp3 320K")
+    chk(lib.rank_of(".mp3", 3000000, 240, 44100) == 1, "mp3 低码率")
+
+    // ---- 模板生成（导入窗口「下载模板…」）----
+    chk(il.parse_csv(il.template_csv()).len() == 3, "CSV 模板 3 行")
+    chk(il.parse_m3u(il.template_m3u8()).len() == 3, "M3U8 模板 3 首")
+    chk(il.parse_txt(il.template_txt()).len() == 3, "TXT 模板 3 首")
+    chk(il.template_for("a.csv") == il.template_csv(), "模板按扩展名选 CSV")
+    chk(il.template_for("a.m3u8") == il.template_m3u8(), "模板按扩展名选 M3U8")
+    chk(il.template_for("a.txt") == il.template_txt(), "模板按扩展名选 TXT")
+
+    // ---- 去重判定 ----
+    chk(dd.same_song("晴天", "周杰伦", "晴天", "周杰伦"), "同歌同歌手")
+    chk(not dd.same_song("晴天 (Live)", "周杰伦", "晴天", "周杰伦"), "Live 与录音室不同")
+    chk(dd.same_song("晴天", "周杰伦、费玉清", "晴天", "周杰伦"), "歌手有交集")
+    chk(not dd.same_song("晴天", "周杰伦", "晴天", "某翻唱歌手"), "歌手不同不算重复")
+    chk(dd.same_song("晴天", "", "晴天", "周杰伦"), "清单没写歌手也可判重")
+
+    // 历史索引（真文件：临时文件存在才算已下载）
+    string tmpf = "/tmp/lenotest_dedupe_track.flac"
+    files.write(tmpf, "x")
+    Array[Array[string]] recs = [hist.mkrow("晴天 - 周杰伦", "flac", "1.00 MB", "完成", tmpf, 1791552000,
+                                            1234, "netease", "123", "叶惠美", "flac", "我的歌单", "晴天", "周杰伦", 0)]
+    chk(dd.history_hit(recs, "晴天", "周杰伦", "netease", "123") == "exact", "同平台同 id = 完全重复")
+    chk(dd.history_hit(recs, "晴天", "周杰伦", "", "") == "same", "同歌名歌手 = 重复")
+    chk(dd.history_hit(recs, "晴天", "周杰伦", "qq", "999") == "same", "换平台仍算重复")
+    chk(dd.history_hit(recs, "晴天", "某翻唱", "", "") == "", "不同歌手不算")
+    Array[string] marks = dd.mark_items([ir.mkrow("晴天", "周杰伦", "", "", "", "", "", "", "", "csv")], recs)
+    chk(marks.len() == 1 and marks[0] == "same", "批量标注")
+    files.delete(tmpf)
+    chk(dd.history_hit(recs, "晴天", "周杰伦", "", "") == "", "文件删了不算已下载")
+
+    // ---- 导入记录（真文件；测完恢复）----
+    bool hadImp = files.exists(ih.store_path())
+    string keepImp = ""
+    if hadImp { keepImp = files.read(ih.store_path()) }
+    ih.clear()
+    chk(ih.sessions().len() == 0, "导入记录清空")
+    ih.record("我的歌单", "文件导入", [ir.mkrow("晴天", "周杰伦", "", "", "", "", "", "", "", "csv"),
+                                      ir.mkrow("夜曲", "周杰伦", "", "", "", "", "", "", "", "csv")])
+    chk(ih.sessions().len() == 1, "记一次导入")
+    chk(ih.last_session_time("我的歌单") != "", "最近导入时间")
+    Array[string] itimes = ih.match_times([ir.mkrow("晴天", "周杰伦", "", "", "", "", "", "", "", "csv"),
+                                           ir.mkrow("后来", "刘若英", "", "", "", "", "", "", "", "csv")])
+    chk(itimes[0] != "" and itimes[1] == "", "曾导入识别")
+    ih.clear()
+    if hadImp {
+        files.write(ih.store_path(), keepImp)
+    } else {
+        files.delete(ih.store_path())
+    }
+
+    // ---- 音乐库「整理 / 迁移所选」计划 ----
+    string orgdir = "/tmp/lenotest_org"
+    dirs.mkdir_p(orgdir)
+    string oldp = orgdir + "/旧名字.mp3"
+    files.write(oldp, "abc")
+    int osz = 3
+    Array[Array[string]] orecs = [hist.mkrow("晴天 - 周杰伦", "mp3", "3 B", "完成", oldp, 1791552000,
+                                             osz, "netease", "1", "叶惠美", "320K", "我的歌单", "晴天", "周杰伦", 0)]
+    Array[Array[string]] opl = historg.plan_paths([oldp], orecs, orgdir + "/out", "{artist}/{album}", "{title} - {artist}")
+    chk(opl.len() == 1 and opl[0][0] == "ok", "历史匹配可整理")
+    chk(opl[0][3].ends_with("周杰伦/叶惠美/晴天 - 周杰伦.mp3"), "目录+文件名模板生效")
+    Array[Array[string]] opl2 = historg.plan_paths([oldp], [], orgdir, "", "{title}")
+    chk(opl2.len() == 1 and opl2[0][0] == "skip", "不在历史中不动")
+    // 同一批两首映射到同一目标 ⇒ 第二首跳过
+    string oldp2 = orgdir + "/旧名字2.mp3"
+    files.write(oldp2, "abc")
+    Array[Array[string]] orecs2 = [hist.mkrow("晴天 - 周杰伦", "mp3", "3 B", "完成", oldp, 1791552000,
+                                              osz, "netease", "1", "叶惠美", "320K", "我的歌单", "晴天", "周杰伦", 0),
+                                   hist.mkrow("晴天 - 周杰伦", "mp3", "3 B", "完成", oldp2, 1791552000,
+                                              osz, "netease", "1", "叶惠美", "320K", "我的歌单", "晴天", "周杰伦", 0)]
+    Array[Array[string]] opl3 = historg.plan_paths([oldp, oldp2], orecs2, orgdir + "/out2", "", "{title} - {artist}")
+    chk(opl3.len() == 2 and opl3[0][0] == "ok" and opl3[1][0] == "skip", "同批重复目标跳过")
+    files.delete(oldp)
+    files.delete(oldp2)
+
+    // ---- 相似度判定（同名不同歌手 / 同歌同歌手名称略有区别）----
+    chk(ms.similar_title("晴天", "晴天 (Live)"), "核心名相同（版本标签另行比较）")
+    chk(not ms.same_set(ms.version_tags("晴天"), ms.version_tags("晴天 (Live)")), "版本标签不同")
+    chk(ms.similar_title("晴天", "晴天"), "同名同歌")
+    chk(ms.similar_title("晴天", "晴 天"), "名称略有区别（多空格）也算同歌")
+    chk(ms.similar_title("夜曲", "夜曲 (Remix)"), "括号版本词不破坏相似")
+    chk(not ms.similar_title("晴天", "后来"), "完全不同的歌不算")
+    chk(ms.artist_match("周杰伦", "周杰伦 Jay Chou"), "歌手包含也算对得上")
+    chk(not ms.artist_match("周杰伦", "某翻唱"), "不同歌手不对")
+    chk(ms.artist_match("", "周杰伦"), "歌手为空不否决")
+    chk(ms.dice_sim(ms.bigrams("晴天"), ms.bigrams("晴天")) == 100, "完全相同相似度 100")
+    // 同歌同歌手、名称略不同 ⇒ 去重命中
+    chk(dd.same_song("晴天", "周杰伦", "晴天", "周杰伦"), "完全一致")
+    chk(dd.same_song("晴天", "周杰伦", "晴天 ", "周杰伦"), "名称略差")
+    chk(not dd.same_song("晴天", "周杰伦", "晴天", "某翻唱"), "同名不同歌手不算")
+    chk(not dd.same_song("晴天", "周杰伦", "晴天 (Live)", "周杰伦"), "版本不同不算")
+    // 历史去重模糊匹配：同歌手 + 名称略差
+    string tmpf2 = "/tmp/lenotest_dedupe_fuzzy.flac"
+    files.write(tmpf2, "x")
+    Array[Array[string]] frecs = [hist.mkrow("晴天 - 周杰伦", "flac", "1.00 MB", "完成", tmpf2, 1791552000,
+                                             1234, "netease", "555", "叶惠美", "flac", "我的歌单", "晴天", "周杰伦", 0)]
+    chk(dd.history_hit(frecs, "晴天 ", "周杰伦", "qq", "9") == "same", "名称略差模糊去重")
+    chk(dd.history_hit(frecs, "晴天", "某翻唱", "qq", "9") == "", "同名不同歌手不去重")
+    files.delete(tmpf2)
+
+    // ---- 音乐库体检 ----
+    Array[Array[string]] hrows = []
+    hrows.add(["/tmp/h_bad.mp3", "晴天", "周杰伦", "", "mp3", "1000", "0", "44100", "1", "低", "g1", "1"])
+    hrows.add(["/tmp/h_dup.mp3", "晴天", "周杰伦", "叶惠美", "flac", "30000000", "269", "44100", "4", "无损", "g1", "0"])
+    Array[Array[string]] hres = lib.health(hrows, [])
+    bool gotSmall = false
+    bool gotDur = false
+    bool gotAlbum = false
+    bool gotDup = false
+    bool gotNoHist = false
+    for hres to hrow {
+        string what = hrow[3]
+        if what == "文件过小（可能损坏）" { gotSmall = true }
+        if what == "无法读取时长" { gotDur = true }
+        if what == "缺少专辑信息" { gotAlbum = true }
+        if what == "重复文件" { gotDup = true }
+        if what == "不在下载记录中" { gotNoHist = true }
+    }
+    chk(gotSmall and gotDur and gotAlbum and gotDup and gotNoHist, "体检项：过小/时长/专辑/重复/不在记录")
+
+    print("test_import passed")
+}

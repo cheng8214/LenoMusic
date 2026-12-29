@@ -91,6 +91,14 @@ export struct DlSettings {
     // ★ 2026-12-28：输入文字自动搜索（打字即搜）—— **默认关**（用户反馈：边打边搜太吵）
     //   开 ⇒ 停手 600ms 自动起搜；关 ⇒ 只按「搜索」按钮或回车起搜 ✓
     bool instantSearch = false
+    // ★ 2026-12-29：导入歌单 / 目录与命名（只追加在末尾；旧配置缺字段走默认 ✓）
+    string pathTpl = ""        // 目录模板（"" = 平铺，老行为）
+    string nameTpl = ""        // 文件名模板（"" = 用 nameorder 的老逻辑）
+    string conflict = "skip"   // 同名冲突：skip / rename / overwrite
+    Array[string] importSrcs = []   // 导入匹配音源（空 = 默认 kuwo/netease/kugou/qq）
+    int importDelay = 1500     // 每次搜索后的间隔（毫秒；风控用）
+    int importLimit = 10       // 每源候选数
+    int importWorkers = 2      // 同时匹配几行
 }
 
 // 界面字号钳位（脏值回落 100 ✓）
@@ -182,6 +190,30 @@ func app_dir(): string {
     return dirs.join(base, "LenoMusicDl")
 }
 
+export func clamp_conflict(string v): string {
+    if v == "rename" { return "rename" }
+    if v == "overwrite" { return "overwrite" }
+    return "skip"
+}
+
+export func clamp_import_delay(int n): int {
+    if n < 0 { return 0 }
+    if n > 10000 { return 10000 }
+    return n
+}
+
+export func clamp_import_limit(int n): int {
+    if n < 3 { return 3 }
+    if n > 30 { return 30 }
+    return n
+}
+
+export func clamp_import_workers(int n): int {
+    if n < 1 { return 1 }
+    if n > 4 { return 4 }
+    return n
+}
+
 export func store_path(): string {
     return dirs.join(app_dir(), "settings.json")
 }
@@ -247,6 +279,25 @@ export func load(): DlSettings {
         if m.has("closeToTray") { s.closeToTray = jsons.get_bool(m, "closeToTray", s.closeToTray) }
         // ★ 2026-12-28：缺键 ⇒ 保持默认关（老配置文件照常能读 ✓）
         if m.has("instantSearch") { s.instantSearch = jsons.get_bool(m, "instantSearch", s.instantSearch) }
+        if m.has("pathTpl") { s.pathTpl = jsons.get_str(m, "pathTpl", "") }
+        if m.has("nameTpl") { s.nameTpl = jsons.get_str(m, "nameTpl", "") }
+        if m.has("conflict") { s.conflict = clamp_conflict(jsons.get_str(m, "conflict", s.conflict)) }
+        if m.has("importSrcs") {
+            var iarr = jsons.get_obj(m, "importSrcs")
+            if iarr is Array => raw2 {
+                Array[string] got2 = []
+                int j2 = 0
+                while j2 < raw2.len() {
+                    string one2 = _str(raw2[j2])
+                    if one2 != "" { got2.add(one2) }
+                    j2 = j2 + 1
+                }
+                s.importSrcs = got2
+            }
+        }
+        if m.has("importDelay") { s.importDelay = clamp_import_delay(jsons.get_int(m, "importDelay", s.importDelay)) }
+        if m.has("importLimit") { s.importLimit = clamp_import_limit(jsons.get_int(m, "importLimit", s.importLimit)) }
+        if m.has("importWorkers") { s.importWorkers = clamp_import_workers(jsons.get_int(m, "importWorkers", s.importWorkers)) }
     }
     return s
 }
@@ -280,7 +331,13 @@ export func save(DlSettings s): bool {
                                         lyricmode: clamp_lyricmode(s.lyricmode),
                                         cover: s.cover, embed: s.embed,
                                         trayEnabled: s.trayEnabled, closeToTray: s.closeToTray,
-                                        instantSearch: s.instantSearch})
+                                        instantSearch: s.instantSearch,
+                                        pathTpl: s.pathTpl, nameTpl: s.nameTpl,
+                                        conflict: clamp_conflict(s.conflict),
+                                        importSrcs: s.importSrcs,
+                                        importDelay: clamp_import_delay(s.importDelay),
+                                        importLimit: clamp_import_limit(s.importLimit),
+                                        importWorkers: clamp_import_workers(s.importWorkers)})
     } catch e {
         return false
     }

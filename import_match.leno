@@ -1,0 +1,284 @@
+// import_match.leno — 导入清单行 → 多音源搜索 + 打分（纯逻辑 + 网络；不 import SDL3 ✓）
+//
+// 复用现有搜索：eng.search_source(src, keyword, limit, ch)（与搜索页同一套音源实现 ✓）
+// 产出候选行（12 段）：
+//   0 匹配度 / 1 音源 / 2 歌曲 id / 3 歌名 / 4 歌手 / 5 专辑 / 6 时长 / 7 格式
+//   8 大小文本 / 9 字节 / 10 直链 / 11 封面
+import strings
+import "./import_row.leno" as ir
+import "./match_score.leno" as ms
+import "./dl_engine.leno" as eng
+import "./songrow.leno" as srow
+
+export const int MR_PCT = 0
+export const int MR_SRC = 1
+export const int MR_ID = 2
+export const int MR_NAME = 3
+export const int MR_ARTIST = 4
+export const int MR_ALBUM = 5
+export const int MR_DURATION = 6
+export const int MR_EXT = 7
+export const int MR_SIZETEXT = 8
+export const int MR_BYTES = 9
+export const int MR_URL = 10
+export const int MR_COVER = 11
+
+func mrat(Array[string] r, int i): string {
+    if i < 0 or i >= r.len() { return "" }
+    return r[i]
+}
+
+export func mr_pct(Array[string] r): int { return _int(mrat(r, MR_PCT)) }
+export func mr_src(Array[string] r): string { return mrat(r, MR_SRC) }
+export func mr_id(Array[string] r): string { return mrat(r, MR_ID) }
+export func mr_name(Array[string] r): string { return mrat(r, MR_NAME) }
+export func mr_artist(Array[string] r): string { return mrat(r, MR_ARTIST) }
+export func mr_album(Array[string] r): string { return mrat(r, MR_ALBUM) }
+export func mr_duration(Array[string] r): string { return mrat(r, MR_DURATION) }
+export func mr_ext(Array[string] r): string { return mrat(r, MR_EXT) }
+export func mr_sizetext(Array[string] r): string { return mrat(r, MR_SIZETEXT) }
+export func mr_bytes(Array[string] r): int { return _int(mrat(r, MR_BYTES)) }
+export func mr_url(Array[string] r): string { return mrat(r, MR_URL) }
+export func mr_cover(Array[string] r): string { return mrat(r, MR_COVER) }
+
+// 把搜索行变成候选行 + 打分
+func make_cand(Array[string] row, int pct): Array[string] {
+    return [_str(pct), srow.rowsrc(row), srow.rowid(row), srow.rowname(row), srow.rowartist(row),
+            srow.rowalbum(row), srow.rowduration(row), srow.rowext(row), srow.rowsizetext(row),
+            _str(srow.rowbytes(row)), srow.rowurl(row), srow.rowcover(row)]
+}
+
+
+// 同分时的音质偏好：无损 > 高码率 mp3 > 其它（仅用于同分排序 ✓）
+func ext_rank(string ext): int {
+    string e = ext.to_lower()
+    if e == "flac" or e == "ape" or e == "wav" { return 4 }
+    if e == "m4a" or e == "alac" { return 3 }
+    if e == "mp3" { return 2 }
+    if e == "ogg" or e == "aac" or e == "opus" { return 1 }
+    return 0
+}
+
+// 两个候选是不是"同一首歌"（歌名核心一致且歌手有交集）—— 用来区分"同曲多源"与"多首相近结果" ✓
+func same_song(Array[string] a, Array[string] b): bool {
+    if ms.core_title(mr_name(a)) == "" or ms.core_title(mr_name(a)) != ms.core_title(mr_name(b)) { return false }
+    Array[string] ka = ms.artist_tokens(mr_artist(a))
+    Array[string] kb = ms.artist_tokens(mr_artist(b))
+    if ka.len() == 0 or kb.len() == 0 { return true }
+    for ka to x {
+        for kb to y { if x == y { return true } }
+    }
+    return false
+}
+
+// 候选排序：分数降序 → 同曲优先音质 → 字节大 → 保持原顺序（音源优先）
+func better(Array[string] a, Array[string] b): bool {
+    if mr_pct(a) != mr_pct(b) { return mr_pct(a) > mr_pct(b) }
+    int ra = ext_rank(mr_ext(a))
+    int rb = ext_rank(mr_ext(b))
+    if ra != rb { return ra > rb }
+    return mr_bytes(a) > mr_bytes(b)
+}
+
+// 给一个音源搜索并打分：返回该音源前 3 名（按分数降序）
+func search_one(string src, string keyword, int limit, string title, string artist, string album, string dur, string wantId): Array[Array[string]] {
+    Array[Array[string]] got = []
+    try {
+        got = eng.search_source(src, keyword, limit, null)
+    } catch e {
+        got = []
+    }
+    Array[Array[string]] cands = []
+    for got to r {
+        int pct = ms.score(title, artist, album, dur,
+                           srow.rowname(r), srow.rowartist(r), srow.rowalbum(r), srow.rowduration(r))
+        // 链接导入带了平台歌曲 id：同平台同 id ⇒ 加 10 分（最高 100）—— 这是强证据 ✓
+        if wantId != "" and srow.rowid(r) == wantId {
+            pct = pct + 10
+            if pct > 100 { pct = 100 }
+        }
+        cands.add(make_cand(r, pct))
+    }
+    // 排序：分数降序（稳定插入排序，候选量小 ✓）
+    Array[Array[string]] sorted = []
+    for cands to c {
+        int pos = sorted.len()
+        int i = 0
+        while i < sorted.len() {
+            if better(c, sorted[i]) {
+                pos = i
+                i = sorted.len()
+            } else {
+                i = i + 1
+            }
+        }
+        sorted.insert(pos, c)
+    }
+    Array[Array[string]] out = []
+    int k = 0
+    while k < sorted.len() and k < 3 {
+        out.add(sorted[k])
+        k = k + 1
+    }
+    return out
+}
+
+// 一行清单 → 所有候选（按分数降序；同分按音源顺序）
+export func match_row(Array[string] row, Array[string] srcs, int limit): Array[Array[string]] {
+    string title = ir.ititle(row)
+    string artist = ir.iartist(row)
+    string album = ir.ialbum(row)
+    string dur = ir.iduration(row)
+    string wantId = ir.iplatform_id(row)
+    string wantSrc = ir.iplatform(row)
+    string keyword = title
+    if artist != "" { keyword = title + " " + artist }
+    Array[Array[string]] all = []
+    for srcs to s0 {
+        string src = _str(s0)
+        Array[Array[string]] one = search_one(src, keyword, limit, title, artist, album, dur, if src == wantSrc then wantId else "")
+        for one to c { all.add(c) }
+    }
+    // 没有歌手 ⇒ 再用「只有歌名」补搜一次（部分音源对“歌名 歌手”召回差）
+    if artist != "" and all.len() == 0 {
+        for srcs to s1 {
+            string src = _str(s1)
+            Array[Array[string]] one = search_one(src, title, limit, title, artist, album, dur, if src == wantSrc then wantId else "")
+            for one to c { all.add(c) }
+        }
+    }
+    // 全局排序：分数降序；同分保持原顺序（音源优先顺序）
+    Array[Array[string]] sorted = []
+    for all to c {
+        int pos = sorted.len()
+        int i = 0
+        while i < sorted.len() {
+            if better(c, sorted[i]) {
+                pos = i
+                i = sorted.len()
+            } else {
+                i = i + 1
+            }
+        }
+        sorted.insert(pos, c)
+    }
+    return sorted
+}
+
+// 手动匹配：用用户改过的关键词搜索（评分仍按原清单的 title / artist ✓）
+export func search_keyword(string kw, string title, string artist, Array[string] srcs, int limit): Array[Array[string]] {
+    string album = ""
+    string dur = ""
+    Array[Array[string]] all = []
+    for srcs to s0 {
+        string src = _str(s0)
+        Array[Array[string]] one = search_one(src, kw, limit, title, artist, album, dur, "")
+        for one to c { all.add(c) }
+    }
+    Array[Array[string]] sorted = []
+    for all to c {
+        int pos = sorted.len()
+        int i = 0
+        while i < sorted.len() {
+            if better(c, sorted[i]) {
+                pos = i
+                i = sorted.len()
+            } else {
+                i = i + 1
+            }
+        }
+        sorted.insert(pos, c)
+    }
+    return sorted
+}
+
+// 线程入口：手动匹配（无延迟、无通道）
+export func manual_worker(string kw, string title, string artist, Array[string] srcs, int limit): Array[Array[string]] {
+    return search_keyword(kw, title, artist, srcs, limit)
+}
+
+// 线程入口：匹配一行，并通过通道报告进度（["src", 行下标, 音源, "", ""]）
+export func match_worker(Array[string] row, int idx, Array[string] srcs, int limit, int delayMs, any ch): Array[Array[string]] {
+    string title = ir.ititle(row)
+    string artist = ir.iartist(row)
+    string album = ir.ialbum(row)
+    string dur = ir.iduration(row)
+    string wantId = ir.iplatform_id(row)
+    string wantSrc = ir.iplatform(row)
+    string keyword = title
+    if artist != "" { keyword = title + " " + artist }
+    Array[Array[string]] all = []
+    for srcs to s0 {
+        string src = _str(s0)
+        if ch is Channel => cc {
+            Array[string] m = ["src", _str(idx), src, "", ""]
+            cc.try_send(m)
+        }
+        Array[Array[string]] one = search_one(src, keyword, limit, title, artist, album, dur, if src == wantSrc then wantId else "")
+        for one to c { all.add(c) }
+        if delayMs > 0 { sleep(delayMs) }
+    }
+    if artist != "" and all.len() == 0 {
+        for srcs to s1 {
+            string src = _str(s1)
+            Array[Array[string]] one = search_one(src, title, limit, title, artist, album, dur, if src == wantSrc then wantId else "")
+            for one to c { all.add(c) }
+            if delayMs > 0 { sleep(delayMs) }
+        }
+    }
+    Array[Array[string]] sorted = []
+    for all to c {
+        int pos = sorted.len()
+        int i = 0
+        while i < sorted.len() {
+            if better(c, sorted[i]) {
+                pos = i
+                i = sorted.len()
+            } else {
+                i = i + 1
+            }
+        }
+        sorted.insert(pos, c)
+    }
+    return sorted
+}
+
+// 候选 → 可下载的 SongRow（导入确认后交给 dl_flow ✓）
+export func to_songrow(Array[string] cand, string playlist): srow.SongRow {
+    srow.SongRow r = new srow.SongRow()
+    r.id = mr_id(cand)
+    r.name = mr_name(cand)
+    r.artist = mr_artist(cand)
+    r.album = mr_album(cand)
+    r.duration = mr_duration(cand)
+    r.ext = mr_ext(cand)
+    r.sizetext = mr_sizetext(cand)
+    r.bytes = mr_bytes(cand)
+    r.src = mr_src(cand)
+    r.url = mr_url(cand)
+    r.cover = mr_cover(cand)
+    r.playlist = playlist
+    return r
+}
+
+// 该音源候选的最佳项（找不到给空）
+export func best_of(Array[Array[string]] cands, string src): Array[string] {
+    for cands to c {
+        if mr_src(c) == src { return c }
+    }
+    return []
+}
+
+// 最高分（无候选给 -1）
+export func top_pct(Array[Array[string]] cands): int {
+    if cands.len() == 0 { return -1 }
+    return mr_pct(cands[0])
+}
+
+// 并列最佳？（第一第二同分 ⇒ 不自动选 ✓）
+export func is_tie(Array[Array[string]] cands): bool {
+    if cands.len() < 2 { return false }
+    if mr_pct(cands[0]) != mr_pct(cands[1]) { return false }
+    // 同一首歌的多源结果不算并列（按音质选一个即可）；不同歌同分才算"多个相近结果" ✓
+    return not same_song(cands[0], cands[1])
+}

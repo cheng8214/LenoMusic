@@ -1,0 +1,429 @@
+// playlist_link.leno — 歌单链接解析（网易云 / QQ 音乐 / 酷狗 的**公开歌单**；不需要登录 ✓）
+//
+// 纯逻辑 + 网络（不 import SDL3 ⇒ 可离线单测「链接识别」部分 ✓）
+// 链接 → [平台, 歌单 id] → 拉歌单元数据 → 统一成 import_row 的行 ✓
+// 私密歌单 / 我喜欢的音乐需要登录：这里**不做**，返回明确提示 ✓
+import strings
+import jsons
+import "WebNet" as net
+import "Web" as web
+import "./import_row.leno" as ir
+
+use net.(Response, HttpClient)
+
+export struct PlaylistResult {
+    bool ok = false
+    string name = ""
+    string platform = ""
+    Array[Array[string]] rows = []
+    string error = ""
+}
+
+// 从一段分享文案里提取所有 http(s) 链接
+export func extract_urls(string text): Array[string] {
+    Array[string] out = []
+    string t = text
+    int i = 0
+    while i < t.len() {
+        int a = t.find("http://", i)
+        int b = t.find("https://", i)
+        int s = -1
+        if a >= 0 and b >= 0 { s = if a < b then a else b }
+        eif a >= 0 { s = a }
+        eif b >= 0 { s = b }
+        if s < 0 { break }
+        int e = s
+        while e < t.len() {
+            string ch = t.slice(e, e)
+            if ch == " " or ch == "\n" or ch == "\r" or ch == "\t" or ch == "）" or ch == ")" or ch == "，" or ch == "。" {
+                break
+            }
+            e = e + 1
+        }
+        string u = t.slice(s, e - 1)
+        if u != "" { out.add(u) }
+        i = e + 1
+    }
+    return out
+}
+
+// 从 URL 里取查询参数值（?id=123&x=1）
+func query_param(string url, string key): string {
+    int q = url.find("?")
+    if q < 0 { return "" }
+    string rest = url.slice(q + 1, url.len() - 1)
+    Array[string] parts = strings.split(rest, "&")
+    for parts to p {
+        string one = _str(p)
+        int eq = one.find("=")
+        if eq > 0 {
+            string k = one.slice(0, eq - 1)
+            if k == key { return one.slice(eq + 1, one.len() - 1) }
+        }
+    }
+    return ""
+}
+
+// 从路径里取 `/playlist/123` 这类数字段
+func path_id(string url, string marker): string {
+    int k = url.find(marker)
+    if k < 0 { return "" }
+    int s = k + marker.len()
+    string out = ""
+    while s < url.len() {
+        string ch = url.slice(s, s)
+        Array[int] cps = strings.to_codepoints(ch)
+        if cps.len() == 0 { break }
+        int c = cps[0]
+        if c < 48 or c > 57 { break }
+        out = out + ch
+        s = s + 1
+    }
+    return out
+}
+
+// 识别平台与歌单 id。返回 [platform, id, error]；platform 空 = 不认识
+export func identify(string url): Array[string] {
+    string u = url.trim()
+    string low = u.to_lower()
+    if low.find("music.163.com") >= 0 or low.find("163cn.tv") >= 0 or low.find("y.qq.com") >= 0
+       or low.find("qq.com") >= 0 or low.find("kugou.com") >= 0 or low.find("kuwo.cn") >= 0 {
+        if low.find("music.163.com") >= 0 or low.find("163cn.tv") >= 0 {
+            string id = query_param(u, "id")
+            if id == "" { id = path_id(u, "/playlist/") }
+            return ["netease", id, ""]
+        }
+        if low.find("y.qq.com") >= 0 or low.find("c6.y.qq.com") >= 0 or low.find("i.y.qq.com") >= 0 {
+            string id = path_id(u, "/playlist/")
+            if id == "" { id = query_param(u, "disstid") }
+            if id == "" and low.find("taoge.html") >= 0 { id = query_param(u, "id") }
+            return ["qq", id, ""]
+        }
+        if low.find("kugou.com") >= 0 {
+            string id = path_id(u, "/special/single/")
+            if id == "" { id = path_id(u, "/plist/list/") }
+            if id == "" { id = query_param(u, "specialid") }
+            return ["kugou", id, ""]
+        }
+        if low.find("kuwo.cn") >= 0 {
+            string id = path_id(u, "/playlist_detail/")
+            if id == "" { id = query_param(u, "pid") }
+            return ["kuwo", id, "酷我歌单需要登录令牌，暂不支持链接导入；可在酷我客户端导出歌单后用文件导入"]
+        }
+    }
+    return ["", "", "无法识别的链接（支持网易云 / QQ 音乐 / 酷狗 公开歌单）"]
+}
+
+// 跟随短链（返回最终地址；失败给原地址）
+func resolve_url(HttpClient client, string url): string {
+    string low = url.to_lower()
+    if low.find("163cn.tv") < 0 and low.find("c6.y.qq.com") < 0 and low.find("t1.kugou.com") < 0
+       and low.find("m.kugou.com") < 0 {
+        return url
+    }
+    string got = ""
+    try {
+        Response r = client.get(url)
+        if r.effectiveUrl != "" { got = r.effectiveUrl }
+    } catch e {
+        got = ""
+    }
+    if got == "" { return url }
+    return got
+}
+
+func client_ready(): HttpClient {
+    HttpClient c = net.createClient()
+    c.setUserAgent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36")
+    c.setTimeout(20000)
+    c.setSSLVerify(false, false)
+    return c
+}
+
+// ---- 网易云 ----
+func netease_fetch(HttpClient client, string id): PlaylistResult {
+    client.addHeaders(["Referer: https://music.163.com/", "Origin: https://music.163.com"])
+    PlaylistResult out = new PlaylistResult()
+    out.platform = "netease"
+    if id == "" {
+        out.error = "网易云歌单链接里没找到 id"
+        return out
+    }
+    string url = "https://music.163.com/api/playlist/detail?id=" + id
+    Response r = client.get(url)
+    if not r.ok() {
+        out.error = "网易云歌单请求失败（HTTP " + _str(r.statusCode) + "）"
+        return out
+    }
+    var root = jsons.decode(r.body) as Dict[string, any]
+    if root == null {
+        out.error = "网易云返回内容无法解析"
+        return out
+    }
+    var res = root["result"] as Dict[string, any]
+    if res == null {
+        out.error = "网易云歌单不存在或需要登录（私密歌单 / 我喜欢的音乐）"
+        return out
+    }
+    out.name = jsons.get_str(res, "name", "")
+    // 曲目 id：优先 trackIds；没有则 tracks[].id
+    Array[string] ids = []
+    var tids = res["trackIds"]
+    if tids is Array {
+        for tids to it {
+            var d = it as Dict[string, any]
+            if d == null { continue }
+            string sid = _str(jsons.get_int(d, "id", 0))
+            if sid != "0" and sid != "" { ids.add(sid) }
+        }
+    }
+    if ids.len() == 0 {
+        var trs = res["tracks"]
+        if trs is Array {
+            for trs to it {
+                var d = it as Dict[string, any]
+                if d == null { continue }
+                string sid = _str(jsons.get_int(d, "id", 0))
+                if sid != "0" and sid != "" { ids.add(sid) }
+            }
+        }
+    }
+    if ids.len() == 0 {
+        out.ok = true
+        return out
+    }
+    // 分批取歌曲详情（每次 100 首）
+    int pos = 0
+    while pos < ids.len() {
+        int end = pos + 100
+        if end > ids.len() { end = ids.len() }
+        Array[string] objs = []
+        int i = pos
+        while i < end {
+            objs.add("{\"id\":" + ids[i] + "}")
+            i = i + 1
+        }
+        string cparam = "[" + strings.join(objs, ",") + "]"
+        string detailUrl = "https://music.163.com/api/v3/song/detail?c=" + net.urlEncode(cparam)
+        Response dr = client.get(detailUrl)
+        if dr.ok() {
+            var djson = jsons.decode(dr.body) as Dict[string, any]
+            if djson != null {
+                var songs = djson["songs"]
+                if songs is Array {
+                    for songs to it {
+                        var s = it as Dict[string, any]
+                        if s == null { continue }
+                        string sid = _str(jsons.get_int(s, "id", 0))
+                        string title = jsons.get_str(s, "name", "")
+                        string artist = ""
+                        var ars = s["ar"]
+                        if ars is Array {
+                            for ars to a {
+                                var ad = a as Dict[string, any]
+                                if ad == null { continue }
+                                if artist != "" { artist = artist + "/" }
+                                artist = artist + jsons.get_str(ad, "name", "")
+                            }
+                        }
+                        string album = ""
+                        var al = s["al"] as Dict[string, any]
+                        if al != null { album = jsons.get_str(al, "name", "") }
+                        int dt = jsons.get_int(s, "dt", 0)
+                        string dur = ""
+                        if dt > 0 { dur = _str(dt / 1000) }
+                        if title != "" {
+                            out.rows.add(ir.mkrow(title, artist, album, dur, "", "netease", sid, out.name, "", "link"))
+                        }
+                    }
+                }
+            }
+        }
+        pos = end
+        if pos < ids.len() { sleep(300) }
+    }
+    out.ok = true
+    return out
+}
+
+// ---- QQ 音乐 ----
+func qq_fetch(HttpClient client, string id): PlaylistResult {
+    client.addHeaders(["Referer: https://y.qq.com/", "Origin: https://y.qq.com"])
+    PlaylistResult out = new PlaylistResult()
+    out.platform = "qq"
+    if id == "" {
+        out.error = "QQ 音乐歌单链接里没找到 id"
+        return out
+    }
+    string url = "https://c.y.qq.com/qzone/fcg-bin/fcg_ucc_getcdinfo_byids_cp.fcg?type=1&json=1&utf8=1&onlysong=0&disstid=" + id + "&format=json&inCharset=utf8&outCharset=utf-8&platform=yqq.json"
+    Response r = client.get(url)
+    if not r.ok() {
+        out.error = "QQ 音乐歌单请求失败（HTTP " + _str(r.statusCode) + "）"
+        return out
+    }
+    var root = jsons.decode(r.body) as Dict[string, any]
+    if root == null {
+        out.error = "QQ 音乐返回内容无法解析"
+        return out
+    }
+    var cds = root["cdlist"]
+    if not (cds is Array) {
+        out.error = "QQ 音乐歌单不存在或需要登录（私密歌单）"
+        return out
+    }
+    var first = null
+    for cds to it {
+        first = it
+        break
+    }
+    var cd = first as Dict[string, any]
+    if cd == null {
+        out.error = "QQ 音乐歌单为空或需要登录"
+        return out
+    }
+    out.name = jsons.get_str(cd, "dissname", "")
+    var songs = cd["songlist"]
+    if songs is Array {
+        for songs to it {
+            var s = it as Dict[string, any]
+            if s == null { continue }
+            string title = jsons.get_str(s, "songname", "")
+            string mid = jsons.get_str(s, "songmid", "")
+            string artist = ""
+            var singers = s["singer"]
+            if singers is Array {
+                for singers to a {
+                    var ad = a as Dict[string, any]
+                    if ad == null { continue }
+                    if artist != "" { artist = artist + "/" }
+                    artist = artist + jsons.get_str(ad, "name", "")
+                }
+            }
+            string album = jsons.get_str(s, "albumname", "")
+            int iv = jsons.get_int(s, "interval", 0)
+            string dur = ""
+            if iv > 0 { dur = _str(iv) }
+            if title != "" {
+                out.rows.add(ir.mkrow(title, artist, album, dur, "", "qq", mid, out.name, "", "link"))
+            }
+        }
+    }
+    out.ok = true
+    return out
+}
+
+// ---- 酷狗 ----
+func kugou_fetch(HttpClient client, string id): PlaylistResult {
+    PlaylistResult out = new PlaylistResult()
+    out.platform = "kugou"
+    if id == "" {
+        out.error = "酷狗歌单链接里没找到 id"
+        return out
+    }
+    // 歌单名（失败不影响曲目解析 ✓）
+    try {
+        string infoUrl = "https://mobilecdn.kugou.com/api/v3/special/info?specialid=" + id
+        Response iresp = client.get(infoUrl)
+        if iresp.ok() {
+            var iroot = jsons.decode(iresp.body) as Dict[string, any]
+            if iroot != null {
+                var idata = iroot["data"] as Dict[string, any]
+                if idata != null {
+                    string nm = jsons.get_str(idata, "specialname", "")
+                    if nm != "" { out.name = nm }
+                }
+            }
+        }
+    } catch e {
+        out.name = ""
+    }
+    int page = 1
+    int total = -1
+    while true {
+        string url = "https://mobilecdn.kugou.com/api/v3/special/song?specialid=" + id + "&page=" + _str(page) + "&pagesize=100"
+        Response r = client.get(url)
+        if not r.ok() {
+            out.error = "酷狗歌单请求失败（HTTP " + _str(r.statusCode) + "）"
+            return out
+        }
+        var root = jsons.decode(r.body) as Dict[string, any]
+        if root == null {
+            out.error = "酷狗返回内容无法解析"
+            return out
+        }
+        var data = root["data"] as Dict[string, any]
+        if data == null {
+            out.error = "酷狗歌单不存在或需要登录"
+            return out
+        }
+        if total < 0 { total = jsons.get_int(data, "total", 0) }
+        var info = data["info"]
+        if not (info is Array) { break }
+        int got = 0
+        for info to it {
+            var s = it as Dict[string, any]
+            if s == null { continue }
+            string filename = jsons.get_str(s, "filename", "")
+            string title = filename
+            string artist = ""
+            int k = filename.find(" - ")
+            if k >= 0 {
+                artist = filename.slice(0, k - 1).trim()
+                title = filename.slice(k + 3, filename.len() - 1).trim()
+            }
+            string hash = jsons.get_str(s, "sqhash", "")
+            if hash == "" { hash = jsons.get_str(s, "320hash", "") }
+            if hash == "" { hash = jsons.get_str(s, "hash", "") }
+            string album = ""
+            int dur = jsons.get_int(s, "duration", 0)
+            string d = ""
+            if dur > 0 { d = _str(dur) }
+            if title != "" {
+                out.rows.add(ir.mkrow(title, artist, album, d, "", "kugou", hash, out.name, "", "link"))
+            }
+            got = got + 1
+        }
+        if got == 0 { break }
+        if total >= 0 and page * 100 >= total { break }
+        page = page + 1
+        if page > 50 { break }
+        sleep(400)
+    }
+    out.ok = true
+    return out
+}
+
+// 主入口：一条链接（或一段分享文案）→ 歌单结果
+//   text 里可能有多条链接：只取第一条（多歌单由界面循环调用 ✓）
+export func fetch(string text): PlaylistResult {
+    Array[string] urls = extract_urls(text)
+    if urls.len() == 0 {
+        PlaylistResult out = new PlaylistResult()
+        out.error = "没有找到链接（请粘贴歌单链接或分享文案）"
+        return out
+    }
+    HttpClient client = client_ready()
+    defer client.close()
+    string url = resolve_url(client, urls[0])
+    Array[string] info = identify(url)
+    string platform = info[0]
+    string id = info[1]
+    string err = info[2]
+    if err != "" {
+        PlaylistResult out = new PlaylistResult()
+        out.error = err
+        return out
+    }
+    try {
+        if platform == "netease" { return netease_fetch(client, id) }
+        if platform == "qq" { return qq_fetch(client, id) }
+        if platform == "kugou" { return kugou_fetch(client, id) }
+    } catch e {
+        PlaylistResult out = new PlaylistResult()
+        out.error = "网络异常或平台接口变化，请稍后重试"
+        return out
+    }
+    PlaylistResult out = new PlaylistResult()
+    out.error = "暂不支持该平台"
+    return out
+}

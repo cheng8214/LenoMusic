@@ -1,0 +1,767 @@
+// library_win.leno — 「音乐库」窗口：扫描 / 查重 / 音质升级 / 整理迁移（界面层；逻辑在 library.leno ✓）
+import "SDL3" as SDL3
+import dirs
+import files
+import strings
+import threads
+import "sdl_filedialog" as fdlg
+import "./dl_settings.leno" as cfg
+import "./library.leno" as lib
+import "./import_match.leno" as im
+import "./match_score.leno" as ms
+import "./dl_history.leno" as hist
+import "./history_organize.leno" as historg
+import "./name_template.leno" as ntpl
+
+use SDL3.(Event, Renderer, Window, TitleBar, Label, Button, Table, VBox, HBox, Scancode, Edit, OverlayDialog, ComboBox)
+
+export struct LibraryWindow {
+    Window dlg
+    bool open = false
+    bool closing = false
+    string root = ""
+    Array[Array[string]] rows = []
+    Array[Array[string]] upCands = []
+    Edit dirEdit
+    Table table
+    Label status
+    Thread? upThread = null
+    bool scanning = false
+    Array[string] scanPaths = []
+    int scanPos = 0
+    int upMode = 0            // 0 空闲 / 1 检查升级 / 2 升级
+    Channel? upCh = null
+    int upDone = 0
+    int upTotal = 0
+    Button checkUpBtn
+    Button upBtn
+    Button recycleBtn
+    Button healthBtn
+    string scanDoneMsg = ""
+    Array[string] srcs = []
+    int limit = 10
+    OverlayDialog? healthOv = null
+    Array[Array[string]] healthRows = []
+
+    // ★ 2026-12-29：整理 / 迁移所选（目录 + 文件名模板；同步更新下载历史）
+    OverlayDialog? orgOv = null
+    bool orgOpen = false
+    Edit orgRootEdit
+    Edit orgPathEdit
+    Edit orgNameEdit
+    Array[Array[string]] orgPlan = []
+
+    func build() {
+        int dw = 980
+        int dh = 600
+        int tbH = SDL3.DIALOG_TB_H
+        dlg = SDL3.createModelessDialog({title: "音乐库 · 查重 / 升级 / 整理", w: dw, h: tbH + dh})
+        dlg.raise()
+        TitleBar tb = SDL3.dialogTitleBar(dlg, "音乐库 · 查重 / 升级 / 整理")
+        var rootBox = SDL3.createVBox({x: 0, y: 0, w: dw, h: dh, pad_x: 16, pad_y: 14, spacing: 8})
+        dlg.setRootAt(rootBox, 0, tb.get_h())
+
+        var s = cfg.load()
+        srcs = s.importSrcs
+        if srcs.len() == 0 { srcs = ["kuwo", "netease", "kugou", "qq"] }
+        limit = s.importLimit
+
+        var row1 = SDL3.createHBox({h: 34, pad_x: 0, pad_y: 0, spacing: 8})
+        row1.add(SDL3.createLabel({text: "扫描目录：", font_size: 13}), {grow: 0, shrink: 0, align: 1})
+        dirEdit = SDL3.createEdit({text: root, w: 600, h: 30, font_size: 13,
+            tip: "默认是输出目录；可以改成任意音乐目录（会递归扫描子目录）"})
+        row1.add(dirEdit, {grow: 1, shrink: 1, align: 3})
+        Button pickBtn = SDL3.createButton({w: 90, h: 30, text: "选择目录…", type: "dark", font_size: 13})
+        pickBtn.on_click(func() {
+            fdlg.showOpenFolderDialog(dlg, func(Array[string] paths, int filter) {
+                if paths != null and paths.len() > 0 { dirEdit.set_text(paths[0]) }
+            }, {default_location: dirEdit.get_text()})
+        })
+        row1.add(pickBtn, {grow: 0, shrink: 0, basis: 90, align: 3})
+        Button scanBtn = SDL3.createButton({w: 90, h: 30, text: "扫描", type: "primary", font_size: 13})
+        scanBtn.set_tip("只读扫描：读取标签 / 时长 / 码率，标出重复与可升级项；不动文件")
+        scanBtn.on_click(func() { start_scan() })
+        row1.add(scanBtn, {grow: 0, shrink: 0, basis: 90, align: 3})
+        rootBox.add(row1, {grow: 0, shrink: 0, align: 3})
+
+        rootBox.add(SDL3.createLabel({text: "说明：重复项建议保留音质最好的一个；删除 = 移到 .recycle 回收目录，不直接删除；升级前先备份原文件。整理 / 迁移只处理下载历史里能匹配到的文件，并同步更新下载记录。",
+                                      font_size: 12, wrap: true, wrap_w: 920.0}),
+                    {grow: 0, shrink: 0, align: 0})
+
+        table = SDL3.createTable({
+            headers: ["", "曲目", "文件", "音质", "大小", "状态"],
+            col_widths: [40.0, 240.0, 300.0, 80.0, 90.0, 160.0],
+            aligns: [1, 0, 0, 1, 2, 0],
+            header_aligns: [1, 0, 0, 1, 2, 0],
+            check_col: 0,
+            zebra: true, item_h: 26, header_h: 28, font_size: 13,
+            sortable: false, col_reorder: false, resizable: false,
+            empty_text: "点「扫描」开始（只读，不会改动文件）"
+        })
+        rootBox.add(table, {grow: 1, shrink: 1, align: 3})
+
+        status = SDL3.dialogLabel("就绪", 12)
+        rootBox.add(status, {grow: 0, shrink: 0, align: 0})
+
+        checkUpBtn = SDL3.createButton({w: 120, h: 32, text: "检查升级所选", type: "dark", font_size: 13})
+        checkUpBtn.set_tip("对选中的文件多源搜索更高音质的同曲（只检查，不下载）")
+        checkUpBtn.on_click(func() { start_check_upgrade() })
+        upBtn = SDL3.createButton({w: 120, h: 32, text: "升级所选", type: "primary", font_size: 13})
+        upBtn.set_tip("下载更高音质并替换原文件（原文件先移到 .recycle）")
+        upBtn.on_click(func() { start_upgrade() })
+        recycleBtn = SDL3.createButton({w: 130, h: 32, text: "移到回收目录", type: "dark", font_size: 13})
+        recycleBtn.set_tip("只移动选中且标记为「可回收」的重复文件；不直接删除")
+        recycleBtn.on_click(func() { recycle_selected() })
+        Button allBtn = SDL3.createButton({w: 70, h: 32, text: "全选", type: "dark", font_size: 13})
+        allBtn.on_click(func() { table.check_all(); SDL3.markFrameRedraw() })
+        Button noneBtn = SDL3.createButton({w: 70, h: 32, text: "全不选", type: "dark", font_size: 13})
+        noneBtn.on_click(func() { table.uncheck_all(); SDL3.markFrameRedraw() })
+        healthBtn = SDL3.createButton({w: 84, h: 32, text: "体检", type: "dark", font_size: 13})
+        healthBtn.set_tip("检查音质偏低 / 重复 / 标签缺失 / 文件过小或损坏 / 不在下载记录等问题")
+        healthBtn.on_click(func() { run_health() })
+        Button orgBtn = SDL3.createButton({w: 130, h: 32, text: "整理 / 迁移所选…", type: "dark", font_size: 13})
+        orgBtn.set_tip("按目录 / 文件名模板迁移或重命名选中的文件（只处理下载历史里能匹配到的；同步更新下载记录）")
+        orgBtn.on_click(func() { open_organize() })
+        Button histOrgBtn = SDL3.createButton({w: 120, h: 32, text: "整理历史文件…", type: "dark", font_size: 13})
+        histOrgBtn.set_tip("按设置里的目录 / 文件名模板，整理下载历史里能匹配到的全部文件；手工拷入的文件不动")
+        histOrgBtn.on_click(func() { organize_history() })
+        Button closeBtn = SDL3.createButton({w: 70, h: 32, text: "关闭", type: "dark", font_size: 13})
+        closeBtn.on_click(func() { close() })
+        rootBox.add(SDL3.dialogButtonRow([healthBtn, orgBtn, histOrgBtn, checkUpBtn, upBtn, recycleBtn, allBtn, noneBtn, closeBtn], 6),
+                    {grow: 0, shrink: 0, align: 3})
+
+        // 整理 / 迁移浮层（只建一次，每次重建 body ✓）
+        OverlayDialog ov = SDL3.createOverlayDialog({w: 760, h: 470, title: "整理 / 迁移所选", title_size: 14, scrim: 60})
+        ov.on_close(func() { orgOpen = false })
+        dlg.addOverlayDialog(ov)
+        orgOv = ov
+
+        // 体检结果浮层（只建一次 ✓）
+        OverlayDialog hov = SDL3.createOverlayDialog({w: 860, h: 520, title: "音乐库体检", title_size: 14, scrim: 60})
+        dlg.addOverlayDialog(hov)
+        healthOv = hov
+
+        tb.on_close(func() { close() })
+        dlg.run(
+            func(Event ev): bool {
+                if ev.isQuit() { return false }
+                if ev.isWindowClose() { close(); return false }
+                if ev.isKeyDown() and ev.scancode() == Scancode.ESCAPE { close(); return false }
+                if closing { return false }
+                return true
+            },
+            func(Renderer r) { SDL3.dialogFramePaint(r, dw, tbH + dh) }
+        )
+        open = true
+        SDL3.markFrameRedraw()
+    }
+
+    func bringToFront() { if dlg.ok { dlg.raise() } }
+    func close() { open = false; closing = true; SDL3.markFrameRedraw() }
+
+    func load_dir(string d) {
+        dirEdit.set_text(d)
+        start_scan()
+    }
+
+    func start_scan() {
+        if scanning { status.set_text("正在扫描中…"); SDL3.markFrameRedraw(); return }
+        string d = dirEdit.get_text().trim()
+        if d == "" or not dirs.exists(d) {
+            status.set_text("目录不存在：" + d)
+            SDL3.markFrameRedraw()
+            return
+        }
+        root = d
+        // 主线程分批扫描（Music 解码器非线程安全）；每帧读几个文件，界面不卡 ✓
+        scanPaths = lib.collect_audio(d)
+        scanPos = 0
+        rows = []
+        upCands = []
+        scanning = true
+        status.set_text("正在扫描 " + d + "（0/" + _str(scanPaths.len()) + "）…")
+        SDL3.markFrameRedraw()
+    }
+
+    func finish_scan() {
+        scanning = false
+        lib.mark_keeps(rows)
+        upCands = []
+        int i = 0
+        while i < rows.len() { Array[string] e = []; upCands.add(e); i = i + 1 }
+        rebuild()
+        if scanDoneMsg != "" {
+            status.set_text(scanDoneMsg)
+            scanDoneMsg = ""
+        } else {
+            status.set_text("扫描完成：共 " + _str(rows.len()) + " 个音频文件（只读，未改动任何文件）")
+        }
+        SDL3.markFrameRedraw()
+    }
+
+    func set_busy(bool b) {
+        checkUpBtn.set_enabled(not b)
+        upBtn.set_enabled(not b)
+        recycleBtn.set_enabled(not b)
+        healthBtn.set_enabled(not b)
+    }
+
+    func rebuild() {
+        Array[Array[string]] tr = []
+        // 统计同 key 数量（Dict 计数，O(n) ✓）
+        Dict[string, int] cnts = {}
+        int z = 0
+        while z < rows.len() {
+            string k = lib.lib_key(rows[z])
+            if cnts.has(k) { cnts[k] = cnts[k] + 1 } else { cnts[k] = 1 }
+            z = z + 1
+        }
+        int i = 0
+        while i < rows.len() {
+            Array[string] r = rows[i]
+            string key = lib.lib_key(r)
+            int cnt = 1
+            if cnts.has(key) { cnt = cnts[key] }
+            string st = "正常"
+            if lib.lib_rank(r) >= 4 { st = "正常（最高档）" }
+            if cnt > 1 {
+                if lib.lib_keep(r) { st = "重复组 · 建议保留" } else { st = "重复组 · 可回收" }
+            }
+            if i < upCands.len() and upCands[i].len() > 0 {
+                Array[string] c = upCands[i]
+                st = st + " · 可升级→" + im.mr_ext(c).to_upper()
+            }
+            string name = lib.lib_title(r) + " - " + lib.lib_artist(r)
+            tr.add(["", name, dirs.basename(lib.lib_path(r)), lib.lib_qname(r),
+                    strings.fmt_size(lib.lib_size(r)), st])
+            i = i + 1
+        }
+        table.set_rows(tr)
+        SDL3.markFrameRedraw()
+    }
+
+    func poll() {
+        if not open { return }
+        // 升级 / 检查进度（线程通过通道报告）
+        if upCh is Channel => cc {
+            var m = cc.try_receive()
+            int guard = 0
+            while m != null and guard < 200 {
+                if m is Array => mv {
+                    if _str(mv[0]) == "p" {
+                        upDone = _int(mv[1])
+                        upTotal = _int(mv[2])
+                        string verb = if upMode == 1 then "检查中" else "升级中"
+                        status.set_text(verb + " " + _str(upDone) + "/" + _str(upTotal) + "…")
+                        SDL3.markFrameRedraw()
+                    }
+                }
+                m = cc.try_receive()
+                guard = guard + 1
+            }
+        }
+        // 分批扫描（每帧 8 个文件 ✓）
+        if scanning {
+            int end = scanPos + 8
+            if end > scanPaths.len() { end = scanPaths.len() }
+            while scanPos < end {
+                rows.add(lib.scan_one(scanPaths[scanPos]))
+                scanPos = scanPos + 1
+            }
+            status.set_text("正在扫描（" + _str(scanPos) + "/" + _str(scanPaths.len()) + "）…")
+            SDL3.markFrameRedraw()
+            if scanPos >= scanPaths.len() { finish_scan() }
+            return
+        }
+        if upThread is Thread => t2 {
+            if t2.state() == "running" { return }
+            var got2 = t2.join() as Array[Array[string]]
+            upThread = null
+            int mode = upMode
+            upMode = 0
+            set_busy(false)
+            if got2 != null {
+                Array[Array[string]] res = got2
+                if mode == 1 {
+                    // 检查结果：[idx, "1", 候选...] 或 [idx, "0", 原因]
+                    int found = 0
+                    int k = 0
+                    while k < res.len() {
+                        int idx = _int(res[k][0])
+                        if res[k][1] == "1" and idx >= 0 and idx < upCands.len() {
+                            Array[string] cand = []
+                            int c = 2
+                            while c < res[k].len() { cand.add(res[k][c]); c = c + 1 }
+                            upCands[idx] = cand
+                            found = found + 1
+                        }
+                        k = k + 1
+                    }
+                    rebuild()
+                    status.set_text("检查完成：" + _str(found) + " 个可升级（表格「状态」列已标出；确认后再点「升级所选」）")
+                } else {
+                    // 升级结果：[idx, "1", 新文件] 或 [idx, "0", 错误] —— 校验与替换在主线程做 ✓
+                    int ok = 0
+                    int fail = 0
+                    Array[string] errs = []
+                    int k2 = 0
+                    while k2 < res.len() {
+                        int idx = _int(res[k2][0])
+                        if res[k2][1] == "1" and idx >= 0 and idx < rows.len() {
+                            Array[string] cm = lib.upgrade_commit(root, rows[idx], res[k2][2])
+                            if cm[0] == "1" { ok = ok + 1 } else {
+                                fail = fail + 1
+                                if errs.len() < 3 { errs.add(cm[1]) }
+                            }
+                        } else {
+                            fail = fail + 1
+                            if res[k2].len() > 2 and errs.len() < 3 { errs.add(res[k2][2]) }
+                        }
+                        k2 = k2 + 1
+                    }
+                    string detail = ""
+                    if errs.len() > 0 {
+                        detail = "（" + strings.join(errs, "；") + "）"
+                    }
+                    scanDoneMsg = "升级完成：成功 " + _str(ok) + " 个，失败 " + _str(fail) + " 个" + detail + "（原文件已移到 .recycle）"
+                    start_scan()
+                }
+            }
+            SDL3.markFrameRedraw()
+        }
+    }
+
+    func selected_rows(): Array[int] {
+        Array[int] sel = table.get_selected_rows()
+        if sel.len() > 0 { return sel }
+        return table.get_checked_rows()
+    }
+
+    func start_check_upgrade() {
+        if upMode != 0 { status.set_text("正在处理中，请稍候…"); SDL3.markFrameRedraw(); return }
+        Array[int] sel = selected_rows()
+        if sel.len() == 0 { status.set_text("请先选中（或勾选）要检查的文件"); SDL3.markFrameRedraw(); return }
+        // 快照（避免线程读 rows 时被扫描/其它操作改掉 ✓）；无损 / Hi-Res 已是最高档 ⇒ 跳过 ✓
+        Array[Array[string]] snapRows = []
+        Array[int] snapSel = []
+        int skippedTop = 0
+        for sel to idx0 {
+            int idx = idx0
+            if idx >= 0 and idx < rows.len() {
+                if lib.lib_rank(rows[idx]) >= 4 {
+                    skippedTop = skippedTop + 1
+                } else {
+                    snapRows.add(rows[idx])
+                    snapSel.add(idx)
+                }
+            }
+        }
+        if snapSel.len() == 0 {
+            status.set_text("所选文件都是无损 / Hi-Res，已是最高音质，无需升级")
+            SDL3.markFrameRedraw()
+            return
+        }
+        upMode = 1
+        upDone = 0
+        upTotal = snapSel.len()
+        upCh = threads.channel(64)
+        Channel pch = upCh
+        set_busy(true)
+        string extra = ""
+        if skippedTop > 0 { extra = "（已跳过 " + _str(skippedTop) + " 个无损/Hi-Res）" }
+        status.set_text("正在检查 " + _str(snapSel.len()) + " 个文件的更高音质版本" + extra + "（多源搜索，可能需要一会儿）…")
+        upThread = threads.start(func(): Array[Array[string]] {
+            Array[Array[string]] res = []
+            int done = 0
+            for snapSel to i0 {
+                int idx = i0
+                if idx >= 0 and idx < snapRows.len() and snapRows[idx].len() > 0 {
+                    Array[string] cand = lib.find_upgrade(snapRows[idx], srcs, limit)
+                    if cand.len() > 0 {
+                        Array[string] row = [_str(idx), "1"]
+                        for cand to c { row.add(c) }
+                        res.add(row)
+                    }
+                }
+                done = done + 1
+                pch.try_send(["p", _str(done), _str(snapSel.len())])
+            }
+            return res
+        })
+        SDL3.markFrameRedraw()
+    }
+
+    func start_upgrade() {
+        if upMode != 0 { status.set_text("正在处理中，请稍候…"); SDL3.markFrameRedraw(); return }
+        Array[int] sel = selected_rows()
+        if sel.len() == 0 { status.set_text("请先选中要升级的文件"); SDL3.markFrameRedraw(); return }
+        Array[int] todo = []
+        for sel to idx0 {
+            int idx = idx0
+            if idx >= 0 and idx < upCands.len() and upCands[idx].len() > 0 and idx < rows.len() and lib.lib_rank(rows[idx]) < 4 { todo.add(idx) }
+        }
+        if todo.len() == 0 {
+            status.set_text("选中的文件没有可升级候选（无损/Hi-Res 已是最高档）—— 先点「检查升级所选」")
+            SDL3.markFrameRedraw()
+            return
+        }
+        SDL3.msgBoxIn(dlg, "升级所选", [
+            "将下载 " + _str(todo.len()) + " 个更高音质版本并替换原文件。",
+            "原文件会先移到 .recycle 回收目录（可恢复），校验失败会保留原文件。",
+            "升级完成后会自动更新下载记录。"
+        ], "开始升级", "取消", false, func() {
+            Array[Array[string]] snapRows = []
+            Array[Array[string]] snapCands = []
+            for todo to i0 {
+                int idx = i0
+                if idx >= 0 and idx < rows.len() { snapRows.add(rows[idx]); snapCands.add(upCands[idx]) } else { snapRows.add([]); snapCands.add([]) }
+            }
+            upMode = 2
+            upDone = 0
+            upTotal = todo.len()
+            upCh = threads.channel(64)
+            Channel pch = upCh
+            set_busy(true)
+            status.set_text("开始升级 " + _str(todo.len()) + " 个文件（下载 → 校验 → 备份原文件 → 替换）…")
+            upThread = threads.start(func(): Array[Array[string]] {
+                Array[Array[string]] res = []
+                int done = 0
+                for todo to i1 {
+                    int idx = i1
+                    if idx >= 0 and idx < snapRows.len() and snapRows[idx].len() > 0 {
+                        Array[string] dl = lib.upgrade_download(root, snapRows[idx], snapCands[idx])
+                        if dl[0] == "1" {
+                            res.add([_str(idx), "1", dl[1]])
+                        } else {
+                            res.add([_str(idx), "0", dl[1]])
+                        }
+                    }
+                    done = done + 1
+                    pch.try_send(["p", _str(done), _str(todo.len())])
+                }
+                return res
+            })
+            SDL3.markFrameRedraw()
+        })
+    }
+
+    func recycle_selected() {
+        Array[int] chk = table.get_checked_rows()
+        Array[int] todo = []
+        for chk to idx0 {
+            int idx = idx0
+            if idx < 0 or idx >= rows.len() { continue }
+            if lib.lib_keep(rows[idx]) { continue }
+            todo.add(idx)
+        }
+        if todo.len() == 0 {
+            status.set_text("没有可回收的文件（建议保留的文件不会移动）")
+            SDL3.markFrameRedraw()
+            return
+        }
+        SDL3.msgBoxIn(dlg, "移到回收目录", [
+            "将把 " + _str(todo.len()) + " 个重复文件移到 .recycle/日期/ 回收目录（不直接删除，可恢复）。",
+            "这些文件对应的下载记录会标为「已回收」，之后不会再被当成已下载。"
+        ], "移到回收目录", "取消", false, func() {
+            int n = 0
+            int fail = 0
+            for todo to i0 {
+                int idx = i0
+                if idx < 0 or idx >= rows.len() { continue }
+                string p = lib.lib_path(rows[idx])
+                string moved = lib.to_recycle(root, p)
+                if moved != "" {
+                    hist.mark_status(p, "已回收")
+                    n = n + 1
+                } else {
+                    fail = fail + 1
+                }
+            }
+            if n == 0 and fail == 0 {
+                status.set_text("没有可回收的文件（建议保留的文件不会移动）")
+            } else {
+                status.set_text("已移到回收目录：" + _str(n) + " 个，失败 " + _str(fail) + " 个（.recycle 下可恢复）")
+                start_scan()
+            }
+            SDL3.markFrameRedraw()
+        })
+    }
+
+    // ==================== ★ 音乐库体检（2026-12-29）====================
+    func run_health() {
+        if rows.len() == 0 {
+            status.set_text("先扫描目录再体检")
+            SDL3.markFrameRedraw()
+            return
+        }
+        healthRows = lib.health(rows, hist.load())
+        int nSuggest = 0
+        int nInfo = 0
+        for healthRows to r0 {
+            if r0.len() > 2 and r0[2] == "建议" { nSuggest = nSuggest + 1 } else { nInfo = nInfo + 1 }
+        }
+        status.set_text("体检完成：共 " + _str(rows.len()) + " 个文件，发现 " + _str(healthRows.len())
+                        + " 条问题（建议处理 " + _str(nSuggest) + " · 提示 " + _str(nInfo) + "）")
+        if not (healthOv is OverlayDialog) { SDL3.markFrameRedraw(); return }
+        var body = SDL3.createVBox({x: 0, y: 0, w: 820, h: 460, pad_x: 14, pad_y: 8, spacing: 8})
+        Table ht = SDL3.createTable({
+            headers: ["曲目", "级别", "问题", "说明", "文件"],
+            col_widths: [180.0, 50.0, 120.0, 240.0, 200.0],
+            aligns: [0, 1, 0, 0, 0], header_aligns: [0, 1, 0, 0, 0],
+            zebra: true, item_h: 26, header_h: 28, font_size: 12,
+            sortable: false, col_reorder: false, resizable: false,
+            empty_text: "没有发现问题 —— 音乐库很健康"
+        })
+        Array[Array[string]] tr = []
+        for healthRows to r {
+            string p = ""
+            string t = ""
+            string lv = ""
+            string issue = ""
+            string det = ""
+            if r.len() > 0 { p = r[0] }
+            if r.len() > 1 { t = r[1] }
+            if r.len() > 2 { lv = r[2] }
+            if r.len() > 3 { issue = r[3] }
+            if r.len() > 4 { det = r[4] }
+            tr.add([t, lv, issue, det, dirs.basename(p)])
+        }
+        ht.set_rows(tr)
+        body.add(ht, {grow: 1, shrink: 1, align: 3})
+        body.add(SDL3.dialogLabel("建议处理 " + _str(nSuggest) + " 条 · 提示 " + _str(nInfo) + " 条（只读检查，不会改动文件）", 12),
+                 {grow: 0, shrink: 0, align: 0})
+        Button closeHBtn = SDL3.createButton({w: 80, h: 32, text: "关闭", type: "dark", font_size: 13})
+        closeHBtn.on_click(func() { if healthOv is OverlayDialog => hov2 { hov2.close() } })
+        body.add(SDL3.dialogButtonRow([closeHBtn], 10), {grow: 0, shrink: 0, align: 3})
+        if healthOv is OverlayDialog => ov {
+            ov.set_body(body)
+            ov.show()
+        }
+        SDL3.markFrameRedraw()
+    }
+
+    // ==================== ★ 整理 / 迁移所选（2026-12-29）====================
+    //   按目录 / 文件名模板迁移或重命名选中的文件（含下载文件夹名与歌曲文件名）；
+    //   只处理下载历史里能匹配到的文件；完成后 historg.apply 会同步更新下载记录 ✓
+    func open_organize() {
+        Array[int] sel = table.get_checked_rows()
+        if sel.len() == 0 { sel = table.get_selected_rows() }
+        if sel.len() == 0 {
+            status.set_text("请先在音乐库表里勾选（或选中）要整理的文件")
+            SDL3.markFrameRedraw()
+            return
+        }
+        if not (orgOv is OverlayDialog) { return }
+        var s = cfg.load()
+        string baseRoot = root
+        if baseRoot == "" { baseRoot = dirEdit.get_text().trim() }
+        orgOpen = true
+
+        var body = SDL3.createVBox({x: 0, y: 0, w: 720, h: 420, pad_x: 14, pad_y: 8, spacing: 8})
+
+        // ---- 目标根目录 ----
+        var r1 = SDL3.createHBox({h: 32, pad_x: 0, pad_y: 0, spacing: 8})
+        r1.add(SDL3.createLabel({text: "目标根目录：", font_size: 13}), {grow: 0, shrink: 0, align: 1})
+        orgRootEdit = SDL3.createEdit({text: baseRoot, w: 470, h: 28, font_size: 12,
+            tip: "按「目标根目录 / 目录模板 / 文件名模板」迁移；留空 = 原地只改名"})
+        r1.add(orgRootEdit, {grow: 1, shrink: 1, align: 3})
+        Button pickBtn = SDL3.createButton({w: 84, h: 28, text: "选择目录…", type: "dark", font_size: 12})
+        pickBtn.on_click(func() {
+            fdlg.showOpenFolderDialog(dlg, func(Array[string] paths, int filter) {
+                if paths != null and paths.len() > 0 {
+                    orgRootEdit.set_text(paths[0])
+                    updPrev()
+                }
+            }, {default_location: orgRootEdit.get_text()})
+        })
+        r1.add(pickBtn, {grow: 0, shrink: 0, basis: 84, align: 3})
+        body.add(r1, {grow: 0, shrink: 0, align: 3})
+
+        // ---- 目录模板 ----
+        Array[Array[string]] ppres = ntpl.path_presets()
+        Array[string] pitems = []
+        for ppres to p0 { pitems.add(_str(p0[1])) }
+        pitems.add("自定义")
+        int psel = pitems.len() - 1
+        int pi = 0
+        while pi < ppres.len() {
+            if s.pathTpl == _str(ppres[pi][2]) { psel = pi }
+            pi = pi + 1
+        }
+        var r2 = SDL3.createHBox({h: 32, pad_x: 0, pad_y: 0, spacing: 8})
+        r2.add(SDL3.createLabel({text: "目录模板：", font_size: 13}), {grow: 0, shrink: 0, align: 1})
+        ComboBox pathBox = SDL3.createComboBox({w: 190, h: 30, font_size: 13, item_h: 26,
+            selected: psel, items: pitems, tip: "平铺 = 直接放目标根目录"})
+        r2.add(pathBox, {grow: 0, shrink: 0, basis: 190, align: 3})
+        orgPathEdit = SDL3.createEdit({text: s.pathTpl, w: 360, h: 28, font_size: 12,
+            tip: "可用变量：{artist} {album} {platform} {playlist} {quality}；用 / 分隔，最多 6 级"})
+        r2.add(orgPathEdit, {grow: 1, shrink: 1, align: 3})
+        body.add(r2, {grow: 0, shrink: 0, align: 3})
+
+        // ---- 文件名模板 ----
+        Array[Array[string]] npres = ntpl.name_presets()
+        Array[string] nitems = []
+        for npres to n0 { nitems.add(_str(n0[1])) }
+        nitems.add("自定义")
+        int nsel = nitems.len() - 1
+        int ni = 0
+        while ni < npres.len() {
+            if s.nameTpl == _str(npres[ni][2]) { nsel = ni }
+            ni = ni + 1
+        }
+        var r3 = SDL3.createHBox({h: 32, pad_x: 0, pad_y: 0, spacing: 8})
+        r3.add(SDL3.createLabel({text: "文件名模板：", font_size: 13}), {grow: 0, shrink: 0, align: 1})
+        ComboBox nameBox = SDL3.createComboBox({w: 190, h: 30, font_size: 13, item_h: 26,
+            selected: nsel, items: nitems, tip: "不含扩展名；默认 = 歌名 - 歌手"})
+        r3.add(nameBox, {grow: 0, shrink: 0, basis: 190, align: 3})
+        orgNameEdit = SDL3.createEdit({text: s.nameTpl, w: 360, h: 28, font_size: 12,
+            tip: "可用变量：{title} {artist} {artists} {album} {year} {platform} {quality} {playlist} {track:02}"})
+        r3.add(orgNameEdit, {grow: 1, shrink: 1, align: 3})
+        body.add(r3, {grow: 0, shrink: 0, align: 3})
+
+        // ---- 预览（用选中第一首的真实信息 ✓）----
+        string t0 = ""
+        string a0 = ""
+        string al0 = ""
+        if sel[0] >= 0 and sel[0] < rows.len() {
+            t0 = lib.lib_title(rows[sel[0]])
+            a0 = lib.lib_artist(rows[sel[0]])
+            al0 = rows[sel[0]][3]
+        }
+        if t0 == "" { t0 = "晴天" }
+        if a0 == "" { a0 = "周杰伦" }
+        if al0 == "" { al0 = "叶惠美" }
+        Label prev = SDL3.dialogLabel("", 12)
+        func updPrev() {
+            Dict[string, string] pctx = {"title": t0, "artist": a0, "artists": a0, "album": al0,
+                                         "year": "", "platform": "网易云", "quality": "FLAC",
+                                         "playlist": "我的歌单", "track": "3"}
+            string pt = orgPathEdit.get_text().trim()
+            string nt = orgNameEdit.get_text().trim()
+            string root0 = orgRootEdit.get_text().trim()
+            string sub = ntpl.subdir(pt, pctx)
+            string fn = ntpl.filename(nt, pctx, t0 + " - " + a0)
+            string r = fn + ".flac"
+            if sub != "" { r = sub + "/" + r }
+            if root0 != "" { r = root0 + "/" + r }
+            prev.set_text("预览：" + r)
+            SDL3.markFrameRedraw()
+        }
+        pathBox.on_change(func(int idx) {
+            if idx >= 0 and idx < ppres.len() { orgPathEdit.set_text(_str(ppres[idx][2])) }
+            updPrev()
+        })
+        nameBox.on_change(func(int idx) {
+            if idx >= 0 and idx < npres.len() { orgNameEdit.set_text(_str(npres[idx][2])) }
+            updPrev()
+        })
+        orgPathEdit.on_change(func() { updPrev() })
+        orgNameEdit.on_change(func() { updPrev() })
+        orgRootEdit.on_change(func() { updPrev() })
+        body.add(prev, {grow: 0, shrink: 0, align: 0})
+        updPrev()
+
+        body.add(SDL3.createLabel({text: "只处理下载历史里能匹配到的文件（按路径，或文件名+精确字节数唯一匹配）；手工拷入、历史里没有的文件不动。目标已存在会跳过；同名 .lrc / .lrcx / .jpg 跟随；完成后自动更新下载记录。",
+                                   font_size: 11, wrap: true, wrap_w: 680.0}), {grow: 0, shrink: 0, align: 0})
+        body.add(SDL3.dialogSpacer(), {grow: 1, shrink: 1, align: 0})
+
+        Button runBtn = SDL3.createButton({w: 140, h: 32, text: "生成计划并整理", type: "primary", font_size: 13})
+        runBtn.on_click(func() { run_organize() })
+        Button cancelBtn = SDL3.createButton({w: 80, h: 32, text: "取消", type: "dark", font_size: 13})
+        cancelBtn.on_click(func() { if orgOv is OverlayDialog => ov0 { ov0.close() }; orgOpen = false })
+        body.add(SDL3.dialogButtonRow([runBtn, cancelBtn], 10), {grow: 0, shrink: 0, align: 3})
+
+        if orgOv is OverlayDialog => ov {
+            ov.set_body(body)
+            ov.show()
+        }
+        SDL3.markFrameRedraw()
+    }
+
+    func run_organize() {
+        string target = orgRootEdit.get_text().trim()
+        string pt = orgPathEdit.get_text().trim()
+        string nt = orgNameEdit.get_text().trim()
+        string perr = ntpl.validate(pt)
+        string nerr = ntpl.validate(nt)
+        if perr != "" or nerr != "" {
+            status.set_text("模板有误：" + perr + " " + nerr)
+            SDL3.markFrameRedraw()
+            return
+        }
+        Array[int] sel = table.get_checked_rows()
+        if sel.len() == 0 { sel = table.get_selected_rows() }
+        Array[string] paths = []
+        for sel to i {
+            if i >= 0 and i < rows.len() { paths.add(lib.lib_path(rows[i])) }
+        }
+        if paths.len() == 0 {
+            status.set_text("没有选中文件")
+            SDL3.markFrameRedraw()
+            return
+        }
+        Array[Array[string]] recs = hist.load()
+        orgPlan = historg.plan_paths(paths, recs, target, pt, nt)
+        int nok = 0
+        int nskip = 0
+        Array[string] lines = ["只处理下载历史里能匹配到的文件；手工拷入的不动；目标已存在跳过；同名 .lrc / .lrcx / .jpg 跟随；完成后自动更新下载记录。"]
+        for orgPlan to r {
+            if r[0] == "ok" {
+                nok = nok + 1
+                if lines.len() < 8 {
+                    lines.add(dirs.basename(r[2]) + "  →  " + r[3])
+                }
+            } else {
+                nskip = nskip + 1
+            }
+        }
+        lines.add("可整理 " + _str(nok) + " 个，跳过 " + _str(nskip) + " 个。")
+        if nok == 0 {
+            status.set_text("没有可整理的文件：选中的文件都不在下载历史中（或无需调整 / 目标已存在）")
+            SDL3.markFrameRedraw()
+            return
+        }
+        SDL3.msgBoxIn(dlg, "整理 / 迁移所选", lines, "开始整理", "取消", false, func() {
+            Array[int] res = historg.apply(orgPlan)
+            if orgOv is OverlayDialog => ov1 { ov1.close() }
+            orgOpen = false
+            start_scan()
+            status.set_text("整理完成：成功 " + _str(res[0]) + " 个，跳过 " + _str(res[1]) + " 个，失败 " + _str(res[2]) + " 个（下载记录已同步）")
+            SDL3.markFrameRedraw()
+        })
+    }
+
+    // 整理历史文件（原设置 → 目录页签里的入口，移到音乐库 ✓）
+    func organize_history() {
+        string d = dirEdit.get_text().trim()
+        if d == "" or not dirs.exists(d) {
+            status.set_text("先选择扫描目录")
+            SDL3.markFrameRedraw()
+            return
+        }
+        var s = cfg.load()
+        Array[Array[string]] recs = hist.load()
+        Array[Array[string]] pl0 = historg.plan(recs, d, s.pathTpl, s.nameTpl)
+        int nok = 0
+        int nskip = 0
+        for pl0 to r0 { if r0[0] == "ok" { nok = nok + 1 } else { nskip = nskip + 1 } }
+        SDL3.msgBoxIn(dlg, "整理历史文件", [
+            "将按设置里的目录 / 文件名模板整理下载历史里的文件。",
+            "只处理历史记录里能匹配到的文件；手工拷入、不在历史里的文件不会被处理。",
+            "目标已存在会跳过，不覆盖；完成后自动更新下载记录。",
+            "可整理 " + _str(nok) + " 个，跳过 " + _str(nskip) + " 个。"
+        ], "开始整理", "取消", false, func() {
+            Array[int] r = historg.apply(pl0)
+            start_scan()
+            status.set_text("整理完成：成功 " + _str(r[0]) + " 个，跳过 " + _str(r[1]) + " 个，失败 " + _str(r[2]) + " 个（下载记录已同步）")
+            SDL3.markFrameRedraw()
+        })
+    }
+}
+
+export func create_library_window(string root): LibraryWindow {
+    LibraryWindow w = new LibraryWindow()
+    w.root = root
+    w.build()
+    return w
+}

@@ -1,0 +1,1088 @@
+// import_win.leno — 「导入歌单」窗口（链接 / 文件清单 → 批量搜索 → 匹配确认 → 交给现有下载 ✓）
+//
+// 界面层（import SDL3）；解析 / 匹配 / 打分都在纯逻辑模块里（可离线单测 ✓）
+// 不引入登录：链接只支持公开歌单；私密歌单给出明确提示 ✓
+import "SDL3" as SDL3
+import dirs
+import files
+import strings
+import threads
+import times
+import jsons
+import "sdl_filedialog" as fdlg
+import "./dl_settings.leno" as cfg
+import "./dl_engine.leno" as eng
+import "./songrow.leno" as srow
+import "./import_row.leno" as ir
+import "./import_list.leno" as il
+import "./import_match.leno" as im
+import "./playlist_link.leno" as pl
+import "./match_score.leno" as ms
+import "./dl_history.leno" as hist
+import "./dedupe.leno" as dd
+import "./import_history.leno" as ih
+
+use SDL3.(Event, Renderer, Window, TitleBar, Label, Button, Table, VBox, HBox, Scancode, OverlayDialog, Edit, ComboBox)
+
+export struct ImportWindow {
+    Window dlg
+    bool open = false
+    bool closing = false
+    string outdir = ""
+    func(Array[srow.SongRow]):void onStart
+
+    // 数据
+    Array[Array[string]] items = []
+    Array[Array[Array[string]]] cands = []
+    Array[int] chosen = []
+    Array[bool] checked = []
+    string playlistName = ""
+    // ★ 2026-12-29：筛选 / 手动排序
+    Array[int] viewIdx = []          // 表格显示行 → items 下标
+    Array[int] origOrder = []        // 清单原始顺序（恢复顺序用）
+    int filterMode = 0               // 0 全部 / 1 高置信 / 2 建议核对 / 3 低分 / 4 未匹配 / 5 已下载过
+    ComboBox filterBox
+
+    // 控件
+    Edit linkEdit
+    Edit playlistEdit
+    Table table
+    Label status
+
+    // 匹配状态
+    Array[Thread] activeThreads = []
+    Array[int] activeIdx = []
+    Array[int] queue = []
+    Channel? ch = null
+    bool matching = false
+    bool restoring = false
+    int doneCount = 0
+    int totalCount = 0
+    int delayMs = 1500
+    int limit = 10
+    int maxWorkers = 2
+    Array[string] srcs = []
+
+    // 去重 / 导入记录（★ 2026-12-29）
+    Array[string] dupKind = []       // "" / "exact"（同平台同 id）/ "same"（同歌名核心+版本+歌手）
+    Array[string] dupTime = []       // 以前导入过的时间（"" = 没导入过）
+    bool paused = false
+    bool stopping = false
+    Button pauseBtn
+    Thread? linkThread = null
+    bool linkBusy = false
+    OverlayDialog? histOv = null
+    bool histOpen = false
+    Table histTable
+    Label histStat
+
+    // 手动匹配浮层
+    OverlayDialog? manualOv = null
+    bool manualOpen = false
+    int manualRow = -1
+    Edit manualKw
+    Table manualTable
+    Label manualStat
+    Array[Array[string]] manualCands = []
+    Thread? manualThread = null
+
+    // ==================== 构建 ====================
+    func build() {
+        int dw = 980
+        int dh = 600
+        int tbH = SDL3.DIALOG_TB_H
+        dlg = SDL3.createModelessDialog({title: "导入歌单", w: dw, h: tbH + dh})
+        dlg.raise()
+        TitleBar tb = SDL3.dialogTitleBar(dlg, "导入歌单")
+        var root = SDL3.createVBox({x: 0, y: 0, w: dw, h: dh, pad_x: 16, pad_y: 14, spacing: 8})
+        dlg.setRootAt(root, 0, tb.get_h())
+
+        // 读设置（每次打开读一次 ✓）
+        var s = cfg.load()
+        delayMs = s.importDelay
+        limit = s.importLimit
+        maxWorkers = s.importWorkers
+        srcs = s.importSrcs
+        if srcs.len() == 0 { srcs = ["kuwo", "netease", "kugou", "qq"] }
+
+        // ---- 第一行：歌单链接 ----
+        var row1 = SDL3.createHBox({h: 34, pad_x: 0, pad_y: 0, spacing: 8})
+        row1.add(SDL3.createLabel({text: "歌单链接：", font_size: 13}), {grow: 0, shrink: 0, align: 1})
+        linkEdit = SDL3.createEdit({text: "", w: 560, h: 30, font_size: 13,
+            placeholder: "粘贴网易云 / QQ 音乐 / 酷狗 公开歌单链接或分享文案（不需要登录）"})
+        row1.add(linkEdit, {grow: 1, shrink: 1, align: 3})
+        Button parseLinkBtn = SDL3.createButton({w: 100, h: 30, text: "解析链接", type: "primary", font_size: 13})
+        parseLinkBtn.on_click(func() { parse_link() })
+        row1.add(parseLinkBtn, {grow: 0, shrink: 0, basis: 100, align: 3})
+        root.add(row1, {grow: 0, shrink: 0, align: 3})
+
+        // ---- 第二行：本地清单 ----
+        var row2 = SDL3.createHBox({h: 34, pad_x: 0, pad_y: 0, spacing: 8})
+        row2.add(SDL3.createLabel({text: "本地清单：", font_size: 13}), {grow: 0, shrink: 0, align: 1})
+        Button pickFileBtn = SDL3.createButton({w: 110, h: 30, text: "选择清单文件…", type: "dark", font_size: 13})
+        pickFileBtn.set_tip("支持 CSV / M3U / M3U8 / TXT（按扩展名与内容自动识别）")
+        pickFileBtn.on_click(func() { pick_file() })
+        row2.add(pickFileBtn, {grow: 0, shrink: 0, basis: 110, align: 3})
+        Button tplBtn = SDL3.createButton({w: 96, h: 30, text: "下载模板…", type: "dark", font_size: 13})
+        tplBtn.set_tip("保存一份 CSV / M3U8 / M3U / TXT 模板（填好歌曲后再用「选择清单文件…」导入）")
+        tplBtn.on_click(func() { save_template() })
+        row2.add(tplBtn, {grow: 0, shrink: 0, basis: 96, align: 3})
+        Button histBtn = SDL3.createButton({w: 96, h: 30, text: "导入记录", type: "dark", font_size: 13})
+        histBtn.set_tip("查看以前的导入记录（歌单名 / 时间 / 首数）；曾导入的歌会在列表里标出")
+        histBtn.on_click(func() { open_hist_records() })
+        row2.add(histBtn, {grow: 0, shrink: 0, basis: 96, align: 3})
+        row2.add(SDL3.createLabel({text: "支持 CSV（默认）/ M3U / M3U8 / TXT；自动识别编码", font_size: 12}), {grow: 1, shrink: 1, align: 1})
+        root.add(row2, {grow: 0, shrink: 0, align: 3})
+
+        // ---- 第三行：歌单名 + 音源说明 ----
+        var row3 = SDL3.createHBox({h: 32, pad_x: 0, pad_y: 0, spacing: 8})
+        row3.add(SDL3.createLabel({text: "歌单名：", font_size: 13}), {grow: 0, shrink: 0, align: 1})
+        playlistEdit = SDL3.createEdit({text: "", w: 220, h: 28, font_size: 13,
+            tip: "用于「按歌单」目录模板的 {playlist}；导入时自动填，可改"})
+        playlistEdit.on_change(func() { playlistName = playlistEdit.get_text().trim() })
+        row3.add(playlistEdit, {grow: 0, shrink: 0, basis: 220, align: 3})
+        string srcinfo = ""
+        for srcs to s0 {
+            if srcinfo != "" { srcinfo = srcinfo + " / " }
+            srcinfo = srcinfo + eng.srcname(_str(s0))
+        }
+        row3.add(SDL3.createLabel({text: "匹配音源：" + srcinfo + "（可在设置里调整）", font_size: 12}), {grow: 1, shrink: 1, align: 1})
+        root.add(row3, {grow: 0, shrink: 0, align: 3})
+
+        // ---- 筛选 / 排序行（★ 2026-12-29）----
+        var row4 = SDL3.createHBox({h: 30, pad_x: 0, pad_y: 0, spacing: 8})
+        row4.add(SDL3.createLabel({text: "筛选：", font_size: 12}), {grow: 0, shrink: 0, align: 1})
+        filterBox = SDL3.createComboBox({w: 130, h: 28, font_size: 12, item_h: 24,
+            selected: 0, items: ["全部", "高置信", "建议核对", "低分", "未匹配", "已下载过"],
+            tip: "按匹配情况筛选显示"})
+        filterBox.on_change(func(int idx) {
+            filterMode = idx
+            if table != null { table.set_row_reorder(filterMode == 0) }
+            rebuild()
+            refresh_summary()
+        })
+        row4.add(filterBox, {grow: 0, shrink: 0, basis: 130, align: 3})
+        Button sortScoreBtn = SDL3.createButton({w: 120, h: 28, text: "按匹配度排序", type: "dark", font_size: 12})
+        sortScoreBtn.set_tip("高置信在前、未匹配在后（同分保持原顺序）")
+        sortScoreBtn.on_click(func() { sort_by_score() })
+        row4.add(sortScoreBtn, {grow: 0, shrink: 0, basis: 120, align: 3})
+        Button sortOrigBtn = SDL3.createButton({w: 100, h: 28, text: "恢复清单顺序", type: "dark", font_size: 12})
+        sortOrigBtn.set_tip("恢复成清单里原来的顺序")
+        sortOrigBtn.on_click(func() { restore_order() })
+        row4.add(sortOrigBtn, {grow: 0, shrink: 0, basis: 100, align: 3})
+        row4.add(SDL3.createLabel({text: "筛选为「全部」时可拖拽行手动排序", font_size: 11}), {grow: 1, shrink: 1, align: 1})
+        root.add(row4, {grow: 0, shrink: 0, align: 3})
+
+        // ---- 匹配结果表 ----
+        table = SDL3.createTable({
+            headers: ["", "原清单曲目", "匹配度", "匹配曲目", "平台", "格式", "大小", "下载记录"],
+            col_widths: [40.0, 180.0, 95.0, 210.0, 76.0, 52.0, 84.0, 150.0],
+            aligns: [1, 0, 1, 0, 1, 1, 2, 1],
+            header_aligns: [1, 0, 1, 0, 1, 1, 2, 1],
+            check_col: 0,
+            zebra: true, item_h: 26, header_h: 28, font_size: 13,
+            sortable: false, col_reorder: false, resizable: false,
+            empty_text: "还没有清单 —— 在上面粘贴歌单链接，或选择 CSV / M3U / TXT 文件"
+        })
+        table.on_check(func(int col, Array[int] checkedRows) { sync_checked() })
+        table.set_row_reorder(true)
+        table.on_row_reorder(func(int a, int b) { on_row_reorder(a, b) })
+        root.add(table, {grow: 1, shrink: 1, align: 3})
+
+        status = SDL3.dialogLabel("就绪：粘贴歌单链接，或选择本地清单文件", 12)
+        root.add(status, {grow: 0, shrink: 0, align: 0})
+
+        // ---- 按钮行 ----
+        Button matchBtn = SDL3.createButton({w: 100, h: 32, text: "开始匹配", type: "primary", font_size: 13})
+        matchBtn.set_tip("按清单逐首搜索并打分（默认低速、带间隔，适合长跑）")
+        matchBtn.on_click(func() { start_matching(false) })
+        Button rematchBtn = SDL3.createButton({w: 120, h: 32, text: "重匹配未匹配", type: "dark", font_size: 13})
+        rematchBtn.set_tip("只对未匹配 / 低分的条目重新搜索")
+        rematchBtn.on_click(func() { start_matching(true) })
+        Button manualBtn = SDL3.createButton({w: 120, h: 32, text: "手动匹配所选…", type: "dark", font_size: 13})
+        manualBtn.set_tip("改关键词重新搜索，并从候选里手动选一首")
+        manualBtn.on_click(func() { open_manual_selected() })
+        Button swapBtn = SDL3.createButton({w: 80, h: 32, text: "换平台", type: "dark", font_size: 13})
+        swapBtn.set_tip("在已搜到的候选里，换到下一个音乐平台")
+        swapBtn.on_click(func() { swap_platform() })
+        Button allBtn = SDL3.createButton({w: 70, h: 32, text: "全选", type: "dark", font_size: 13})
+        allBtn.on_click(func() { table.check_all(); sync_checked(); refresh_summary() })
+        Button noneBtn = SDL3.createButton({w: 70, h: 32, text: "全不选", type: "dark", font_size: 13})
+        noneBtn.on_click(func() { table.uncheck_all(); sync_checked(); refresh_summary() })
+        Button addBtn = SDL3.createButton({w: 120, h: 32, text: "加入下载队列", type: "primary", font_size: 13})
+        addBtn.set_tip("把勾选且已匹配的歌曲交给下载窗口（仍可在下载窗口取消 / 改）")
+        addBtn.on_click(func() { add_to_download() })
+        Button exportBtn = SDL3.createButton({w: 90, h: 32, text: "导出清单", type: "dark", font_size: 13})
+        exportBtn.set_tip("把当前清单导出为 CSV（也可另存为 M3U8）")
+        exportBtn.on_click(func() { export_list() })
+        Button closeBtn = SDL3.createButton({w: 80, h: 32, text: "关闭", type: "dark", font_size: 13})
+        closeBtn.on_click(func() { close() })
+        pauseBtn = SDL3.createButton({w: 90, h: 32, text: "暂停匹配", type: "dark", font_size: 13})
+        pauseBtn.set_tip("暂停批量匹配：已在跑的搜索会做完，之后不再开新行；再点一次继续")
+        pauseBtn.on_click(func() { toggle_pause() })
+        Button stopBtn = SDL3.createButton({w: 90, h: 32, text: "停止匹配", type: "dark", font_size: 13})
+        stopBtn.set_tip("停止批量匹配：已完成的结果保留，剩余未匹配的可以稍后再点「开始匹配」")
+        stopBtn.on_click(func() { stop_matching() })
+        root.add(SDL3.dialogButtonRow([matchBtn, rematchBtn, pauseBtn, stopBtn, manualBtn, swapBtn], 8),
+                 {grow: 0, shrink: 0, align: 3})
+        root.add(SDL3.dialogButtonRow([allBtn, noneBtn, addBtn, exportBtn, closeBtn], 8),
+                 {grow: 0, shrink: 0, align: 3})
+
+        // 手动匹配浮层（只建一次，每次重建 body ✓）
+        OverlayDialog ov = SDL3.createOverlayDialog({w: 820, h: 540, title: "手动匹配", title_size: 14, scrim: 60})
+        ov.on_close(func() { manualOpen = false })
+        dlg.addOverlayDialog(ov)
+        manualOv = ov
+
+        // 导入记录浮层（只建一次，每次重建 body ✓）
+        OverlayDialog hov = SDL3.createOverlayDialog({w: 760, h: 500, title: "导入记录", title_size: 14, scrim: 60})
+        hov.on_close(func() { histOpen = false })
+        dlg.addOverlayDialog(hov)
+        histOv = hov
+
+        tb.on_close(func() { close() })
+        dlg.run(
+            func(Event ev): bool {
+                if ev.isQuit() { return false }
+                if ev.isWindowClose() { close(); return false }
+                if ev.isKeyDown() and ev.scancode() == Scancode.ESCAPE { close(); return false }
+                if closing { return false }
+                return true
+            },
+            func(Renderer r) { SDL3.dialogFramePaint(r, dw, tbH + dh) }
+        )
+        open = true
+        SDL3.markFrameRedraw()
+    }
+
+    func bringToFront() {
+        if dlg.ok { dlg.raise() }
+    }
+
+    func close() {
+        // 正在匹配时关闭：通知线程别再开新行（已在跑的搜索自然结束；结果不再回填 ✓）
+        if matching {
+            stopping = true
+            paused = false
+            queue = []
+        }
+        open = false
+        closing = true
+        SDL3.markFrameRedraw()
+    }
+
+    // ==================== 解析 ====================
+    func load_rows(Array[Array[string]] rows, string pname, string fromWhat) {
+        items = il.dedupe(rows)
+        cands = []
+        chosen = []
+        checked = []
+        int i = 0
+        while i < items.len() {
+            Array[Array[string]] empty = []
+            cands.add(empty)
+            chosen.add(-1)
+            checked.add(false)
+            i = i + 1
+        }
+        playlistName = pname
+        if playlistEdit is Edit { playlistEdit.set_text(pname) }
+        origOrder = []
+        int oi = 0
+        while oi < items.len() { origOrder.add(oi); oi = oi + 1 }
+        // 去重标注：下载历史（已下载）+ 导入记录（曾导入）
+        dupKind = dd.mark_items(items, hist.load())
+        dupTime = ih.match_times(items)
+        int ndup = 0
+        int nimp = 0
+        int di = 0
+        while di < dupKind.len() {
+            if dupKind[di] != "" { ndup = ndup + 1 }
+            if di < dupTime.len() and dupTime[di] != "" { nimp = nimp + 1 }
+            di = di + 1
+        }
+        // 记一次导入（供下次识别"曾导入"；空清单不记 ✓）
+        if items.len() > 0 { ih.record(pname, fromWhat, items) }
+        rebuild()
+        refresh_summary()
+        if items.len() == 0 {
+            status.set_text(fromWhat + "：没有解析到歌曲（检查文件格式或链接是否正确）")
+        } else {
+            string extra = ""
+            if ndup > 0 { extra = extra + "；其中 " + _str(ndup) + " 首已下载过（默认不勾选）" }
+            if nimp > 0 { extra = extra + "；" + _str(nimp) + " 首曾导入过" }
+            status.set_text(fromWhat + "：已载入 " + _str(items.len()) + " 首" + extra + " —— 点「开始匹配」")
+        }
+        SDL3.markFrameRedraw()
+    }
+
+    func parse_link() {
+        if linkBusy { status.set_text("正在解析中，请稍候…"); SDL3.markFrameRedraw(); return }
+        string text = linkEdit.get_text().trim()
+        if text == "" {
+            status.set_text("请先粘贴歌单链接或分享文案")
+            SDL3.markFrameRedraw()
+            return
+        }
+        linkBusy = true
+        status.set_text("正在解析歌单链接…（公开歌单；私密歌单需要登录，暂不支持；可继续其它操作）")
+        SDL3.markFrameRedraw()
+        linkThread = threads.start(func(): pl.PlaylistResult {
+            return pl.fetch(text)
+        })
+    }
+
+    func poll_link() {
+        if not linkBusy { return }
+        if linkThread is Thread => t {
+            if t.state() == "running" { return }
+            var r = t.join() as pl.PlaylistResult
+            linkThread = null
+            linkBusy = false
+            if r == null {
+                status.set_text("解析失败：网络异常或链接无法访问")
+            } eif not r.ok {
+                status.set_text("解析失败：" + r.error)
+            } else {
+                load_rows(r.rows, r.name, "链接导入")
+            }
+            SDL3.markFrameRedraw()
+        }
+    }
+
+    // 自检 / 外部调用：直接按路径载入清单（与文件选择同一套解析 ✓）
+    func load_file_path(string p) {
+        if p.starts_with("http://") or p.starts_with("https://") {
+            var pr = pl.fetch(p)
+            if not pr.ok {
+                status.set_text("解析失败：" + pr.error)
+                SDL3.markFrameRedraw()
+                return
+            }
+            load_rows(pr.rows, pr.name, "链接导入")
+            return
+        }
+        Array[Array[string]] rows = il.parse_file(p)
+        string nm = dirs.stem(dirs.basename(p))
+        load_rows(rows, nm, "文件导入")
+    }
+
+    func pick_file() {
+        fdlg.showOpenFileDialog(dlg, func(Array[string] paths, int filter) {
+            if paths == null or paths.len() == 0 { return }
+            string p = paths[0]
+            Array[Array[string]] rows = il.parse_file(p)
+            string nm = dirs.stem(dirs.basename(p))
+            load_rows(rows, nm, "文件导入")
+        }, {filters: [
+            {name: "歌单清单", pattern: "*.csv"},
+            {name: "M3U 播放列表", pattern: "*.m3u;*.m3u8"},
+            {name: "文本清单", pattern: "*.txt"},
+            {name: "全部文件", pattern: "*.*"}
+        ]})
+    }
+
+    // ==================== 表格刷新 ====================
+    func sync_checked() {
+        if table == null or restoring { return }
+        Array[int] got = table.get_checked_rows()
+        // 只更新当前可见行（筛选隐藏的行保持原勾选状态 ✓）
+        Dict[int, bool] on = {}
+        for got to idx0 { on[idx0] = true }
+        int d = 0
+        while d < viewIdx.len() {
+            int item = viewIdx[d]
+            if item >= 0 and item < checked.len() { checked[item] = on.has(d) }
+            d = d + 1
+        }
+    }
+
+    func item_tier(int i): int {
+        if i < 0 or i >= items.len() { return 3 }
+        if i < cands.len() and cands[i].len() > 0 {
+            int pct = im.mr_pct(cands[i][0])
+            return ms.tier(pct, ir.iartist(items[i]) != "", im.is_tie(cands[i]))
+        }
+        return 3
+    }
+
+    func match_filter(int i): bool {
+        if filterMode == 0 { return true }
+        if filterMode == 5 { return i < dupKind.len() and dupKind[i] != "" }
+        int t = item_tier(i)
+        if filterMode == 1 { return t == 0 }
+        if filterMode == 2 { return t == 1 }
+        if filterMode == 3 { return t == 2 }
+        if filterMode == 4 { return t == 3 }
+        return true
+    }
+
+    func on_row_reorder(int srcRow, int dstRow) {
+        // 只有「全部」时才允许拖拽（表里 row 与 item 一一对应 ✓）
+        if filterMode != 0 { rebuild(); return }
+        if srcRow < 0 or dstRow < 0 or srcRow >= items.len() or dstRow >= items.len() or srcRow == dstRow { return }
+        int insertAt = dstRow
+        if dstRow > srcRow { insertAt = dstRow - 1 }
+        if insertAt < 0 { insertAt = 0 }
+        if insertAt >= items.len() { insertAt = items.len() - 1 }
+        Array[string] it = items[srcRow]
+        Array[Array[string]] cd = []
+        if srcRow < cands.len() { cd = cands[srcRow] }
+        int ch = -1
+        if srcRow < chosen.len() { ch = chosen[srcRow] }
+        bool ck = false
+        if srcRow < checked.len() { ck = checked[srcRow] }
+        string dk = ""
+        if srcRow < dupKind.len() { dk = dupKind[srcRow] }
+        string dt = ""
+        if srcRow < dupTime.len() { dt = dupTime[srcRow] }
+        items.remove(srcRow)
+        if srcRow < cands.len() { cands.remove(srcRow) }
+        if srcRow < chosen.len() { chosen.remove(srcRow) }
+        if srcRow < checked.len() { checked.remove(srcRow) }
+        if srcRow < dupKind.len() { dupKind.remove(srcRow) }
+        if srcRow < dupTime.len() { dupTime.remove(srcRow) }
+        items.insert(insertAt, it)
+        if cands.len() >= insertAt { cands.insert(insertAt, cd) }
+        if chosen.len() >= insertAt { chosen.insert(insertAt, ch) }
+        if checked.len() >= insertAt { checked.insert(insertAt, ck) }
+        if dupKind.len() >= insertAt { dupKind.insert(insertAt, dk) }
+        if dupTime.len() >= insertAt { dupTime.insert(insertAt, dt) }
+        // 同步原始顺序（按当前 items 重新编号）
+        origOrder = []
+        int oi = 0
+        while oi < items.len() { origOrder.add(oi); oi = oi + 1 }
+        rebuild()
+    }
+
+    func sort_by_score() {
+        // 按分档 → 匹配度降序（稳定插入排序）
+        Array[int] order = []
+        int n = items.len()
+        int i = 0
+        while i < n { order.add(i); i = i + 1 }
+        Array[int] sorted = []
+        for order to idx {
+            int pos = sorted.len()
+            int k = 0
+            while k < sorted.len() {
+                int a = sorted[k]
+                int ta = item_tier(a)
+                int tb = item_tier(idx)
+                bool before = false
+                if tb != ta { before = tb < ta }
+                else {
+                    int pa = -1
+                    int pb = -1
+                    if a < cands.len() and cands[a].len() > 0 { pa = im.mr_pct(cands[a][0]) }
+                    if idx < cands.len() and cands[idx].len() > 0 { pb = im.mr_pct(cands[idx][0]) }
+                    before = pb > pa
+                }
+                if before { pos = k; k = sorted.len() } else { k = k + 1 }
+            }
+            sorted.insert(pos, idx)
+        }
+        apply_order(sorted)
+    }
+
+    func restore_order() {
+        Array[int] sorted = []
+        for origOrder to idx {
+            bool seen = false
+            for sorted to x { if x == idx { seen = true } }
+            if not seen and idx >= 0 and idx < items.len() { sorted.add(idx) }
+        }
+        int i = 0
+        while i < items.len() {
+            bool seen = false
+            for sorted to x2 { if x2 == i { seen = true } }
+            if not seen { sorted.add(i) }
+            i = i + 1
+        }
+        apply_order(sorted)
+    }
+
+    // 按给定顺序重排所有并行数组（items / cands / chosen / checked / dupKind / dupTime）
+    func apply_order(Array[int] order) {
+        Array[Array[string]] ni = []
+        Array[Array[Array[string]]] nc = []
+        Array[int] nch = []
+        Array[bool] nck = []
+        Array[string] ndk = []
+        Array[string] ndt = []
+        for order to idx {
+            if idx < 0 or idx >= items.len() { continue }
+            ni.add(items[idx])
+            Array[Array[string]] empty = []
+            if idx < cands.len() { nc.add(cands[idx]) } else { nc.add(empty) }
+            int vch = -1
+            if idx < chosen.len() { vch = chosen[idx] }
+            bool vck = false
+            if idx < checked.len() { vck = checked[idx] }
+            string vdk = ""
+            if idx < dupKind.len() { vdk = dupKind[idx] }
+            string vdt = ""
+            if idx < dupTime.len() { vdt = dupTime[idx] }
+            nch.add(vch)
+            nck.add(vck)
+            ndk.add(vdk)
+            ndt.add(vdt)
+        }
+        items = ni
+        cands = nc
+        chosen = nch
+        checked = nck
+        dupKind = ndk
+        dupTime = ndt
+        origOrder = []
+        int oi = 0
+        while oi < items.len() { origOrder.add(oi); oi = oi + 1 }
+        rebuild()
+        refresh_summary()
+    }
+
+    func rebuild() {
+        if table == null { return }
+        Array[Array[string]] rows = []
+        viewIdx = []
+        int i = 0
+        while i < items.len() {
+            if match_filter(i) {
+                Array[string] item = items[i]
+                string mtext = "未匹配"
+                string mtitle = "—"
+                string plat = "—"
+                string ext = "—"
+                string size = "—"
+                if i < chosen.len() and chosen[i] >= 0 and i < cands.len() and chosen[i] < cands[i].len() {
+                    Array[string] c = cands[i][chosen[i]]
+                    int pct = im.mr_pct(c)
+                    int tier = ms.tier(pct, ir.iartist(item) != "", im.is_tie(cands[i]))
+                    mtext = _str(pct) + "% " + ms.tier_name(tier)
+                    mtitle = im.mr_name(c) + " - " + im.mr_artist(c)
+                    plat = eng.srcname(im.mr_src(c))
+                    ext = im.mr_ext(c)
+                    if ext == "" { ext = "—" }
+                    size = im.mr_sizetext(c)
+                    if size == "" { size = "—" }
+                }
+                string recTxt = ""
+                if i < dupKind.len() and dupKind[i] == "exact" { recTxt = "已下载" }
+                eif i < dupKind.len() and dupKind[i] == "same" { recTxt = "可能已下载" }
+                if i < dupTime.len() and dupTime[i] != "" {
+                    if recTxt != "" { recTxt = recTxt + " · 曾导入" } else { recTxt = "曾导入" }
+                }
+                rows.add(["", ir.label(item), mtext, mtitle, plat, ext, size, recTxt])
+                viewIdx.add(i)
+            }
+            i = i + 1
+        }
+        table.set_rows(rows)
+        // 恢复勾选（set_rows 会清掉 ✓）；restoring 防止 set_row_checked 触发的 on_check 反过来覆盖 checked ✓
+        restoring = true
+        int k = 0
+        while k < viewIdx.len() and k < rows.len() {
+            if checked[viewIdx[k]] { table.set_row_checked(k, true) }
+            k = k + 1
+        }
+        restoring = false
+        SDL3.markFrameRedraw()
+    }
+
+    func refresh_summary() {
+        int hi = 0
+        int mid = 0
+        int low = 0
+        int none = 0
+        int i = 0
+        while i < items.len() {
+            if i < cands.len() and cands[i].len() > 0 {
+                int pct = im.mr_pct(cands[i][0])
+                int tier = ms.tier(pct, ir.iartist(items[i]) != "", im.is_tie(cands[i]))
+                if tier == 0 { hi = hi + 1 }
+                eif tier == 1 { mid = mid + 1 }
+                eif tier == 2 { low = low + 1 }
+                else { none = none + 1 }
+            } else {
+                none = none + 1
+            }
+            i = i + 1
+        }
+        int ndup = 0
+        int k = 0
+        while k < dupKind.len() {
+            if dupKind[k] != "" { ndup = ndup + 1 }
+            k = k + 1
+        }
+        string s = "共 " + _str(items.len()) + " 首 · 高置信 " + _str(hi) + " · 建议核对 " + _str(mid)
+                   + " · 低分 " + _str(low) + " · 未匹配 " + _str(none)
+        if ndup > 0 { s = s + " · 已下载过 " + _str(ndup) }
+        status.set_text(s)
+        SDL3.markFrameRedraw()
+    }
+
+    // ==================== 批量匹配 ====================
+    func start_matching(bool onlyBad) {
+        if matching {
+            if paused { toggle_pause(); return }
+            status.set_text("正在匹配中，请稍候…（可点「暂停匹配」或「停止匹配」）")
+            SDL3.markFrameRedraw()
+            return
+        }
+        if items.len() == 0 { status.set_text("还没有清单 —— 先导入链接或文件"); SDL3.markFrameRedraw(); return }
+        sync_checked()
+        queue = []
+        int i = 0
+        while i < items.len() {
+            bool need = true
+            if onlyBad and i < cands.len() and cands[i].len() > 0 {
+                int pct = im.mr_pct(cands[i][0])
+                int tier = ms.tier(pct, ir.iartist(items[i]) != "", im.is_tie(cands[i]))
+                need = tier >= 2
+            }
+            if need { queue.add(i) }
+            i = i + 1
+        }
+        if queue.len() == 0 {
+            status.set_text("没有需要重新匹配的条目")
+            SDL3.markFrameRedraw()
+            return
+        }
+        matching = true
+        paused = false
+        stopping = false
+        pauseBtn.set_text("暂停匹配")
+        doneCount = 0
+        totalCount = queue.len()
+        activeThreads = []
+        activeIdx = []
+        ch = threads.channel(4096)
+        status.set_text("开始匹配 " + _str(totalCount) + " 首（" + _str(maxWorkers) + " 路，每次搜索间隔 "
+                        + _str(delayMs) + "ms）…")
+        SDL3.markFrameRedraw()
+    }
+
+    func start_next() {
+        if paused or stopping { return }
+        while activeThreads.len() < maxWorkers and queue.len() > 0 {
+            int idx = queue[0]
+            Array[int] rest = []
+            int k = 1
+            while k < queue.len() { rest.add(queue[k]); k = k + 1 }
+            queue = rest
+            Array[string] row = items[idx]
+            Thread t = threads.start(im.match_worker, row, idx, srcs, limit, delayMs, ch)
+            activeThreads.add(t)
+            activeIdx.add(idx)
+        }
+    }
+
+    func poll_matching() {
+        if not matching { return }
+        // 通道消息：只更新状态行
+        if ch is Channel => cc {
+            var msg = cc.try_receive()
+            int n = 0
+            while msg != null and n < 2000 {
+                if msg is Array => mv {
+                    if _str(mv[0]) == "src" {
+                        int idx = _int(mv[1])
+                        string srcName = eng.srcname(_str(mv[2]))
+                        status.set_text("匹配中 " + _str(doneCount) + "/" + _str(totalCount) + "：第 "
+                                        + _str(idx + 1) + " 首 · " + srcName + "…")
+                    }
+                }
+                msg = cc.try_receive()
+                n = n + 1
+            }
+        }
+        // 回收已完成的线程
+        Array[Thread] keepT = []
+        Array[int] keepI = []
+        bool changed = false
+        int k = 0
+        while k < activeThreads.len() {
+            Thread t = activeThreads[k]
+            int idx = activeIdx[k]
+            if t.state() == "running" {
+                keepT.add(t)
+                keepI.add(idx)
+            } else {
+                var got = t.join() as Array[Array[string]]
+                if got != null {
+                    cands[idx] = got
+                    Array[string] item = items[idx]
+                    if got.len() > 0 {
+                        int pct = im.mr_pct(got[0])
+                        int tier = ms.tier(pct, ir.iartist(item) != "", im.is_tie(got))
+                        bool dup = idx < dupKind.len() and dupKind[idx] != ""
+                        if tier <= 1 {
+                            chosen[idx] = 0
+                            checked[idx] = not dup      // 已下载过的默认不勾（避免重复下载 ✓）
+                        } else {
+                            chosen[idx] = -1
+                            checked[idx] = false
+                        }
+                    } else {
+                        chosen[idx] = -1
+                        checked[idx] = false
+                    }
+                }
+                doneCount = doneCount + 1
+                changed = true
+            }
+            k = k + 1
+        }
+        activeThreads = keepT
+        activeIdx = keepI
+        start_next()
+        // 只有真的有线程结束时才重建表格 / 刷新汇总（长歌单不卡；进度文字不被覆盖 ✓）
+        if changed {
+            rebuild()
+            if not stopping and not paused { refresh_summary() }
+        }
+        if stopping {
+            status.set_text("正在停止：等待当前在跑的搜索结束…（已完成 " + _str(doneCount) + "/" + _str(totalCount) + "）")
+        } eif paused {
+            status.set_text("已暂停：已完成 " + _str(doneCount) + "/" + _str(totalCount) + "（点「继续匹配」恢复）")
+        }
+        if activeThreads.len() == 0 and queue.len() == 0 {
+            bool wasStopped = stopping
+            matching = false
+            stopping = false
+            paused = false
+            pauseBtn.set_text("暂停匹配")
+            if ch is Channel => cc2 { cc2.close() }
+            ch = null
+            if wasStopped {
+                status.set_text("已停止匹配：已完成 " + _str(doneCount) + "/" + _str(totalCount)
+                                + " 首（结果保留；剩余的可稍后点「开始匹配」或手动匹配）")
+            } else {
+                status.set_text("匹配完成：共 " + _str(items.len()) + " 首 —— 高置信 / 建议核对的已自动勾选（已下载过的默认不勾）；"
+                                + "低分或未匹配的请用「手动匹配所选…」或改清单后重试")
+            }
+            SDL3.markFrameRedraw()
+        }
+    }
+
+    // 暂停 / 继续（★ 2026-12-29 用户反馈：歌单歌曲多时要有暂停/停止入口，不能只能关窗口）
+    func toggle_pause() {
+        if not matching {
+            status.set_text("当前没有在匹配")
+            SDL3.markFrameRedraw()
+            return
+        }
+        if stopping { return }
+        paused = not paused
+        if paused {
+            pauseBtn.set_text("继续匹配")
+            status.set_text("已暂停：已完成 " + _str(doneCount) + "/" + _str(totalCount)
+                            + "，正在跑的搜索会做完，之后不再开新行（点「继续匹配」恢复）")
+        } else {
+            pauseBtn.set_text("暂停匹配")
+            status.set_text("已继续匹配…（" + _str(doneCount) + "/" + _str(totalCount) + "）")
+            start_next()
+        }
+        SDL3.markFrameRedraw()
+    }
+
+    // 停止：清空待匹配队列；已在跑的搜索等它自然结束（不硬杀线程 ✓）
+    func stop_matching() {
+        if not matching {
+            status.set_text("当前没有在匹配")
+            SDL3.markFrameRedraw()
+            return
+        }
+        stopping = true
+        paused = false
+        queue = []
+        pauseBtn.set_text("暂停匹配")
+        status.set_text("正在停止：等待当前在跑的搜索结束（已完成的结果会保留）…")
+        SDL3.markFrameRedraw()
+    }
+
+    func tick() {
+        if not open { return }
+        poll_link()
+        poll_matching()
+        poll_manual()
+    }
+
+    // ==================== 手动匹配 ====================
+    func selected_row(): int {
+        Array[int] sel = table.get_selected_rows()
+        if sel.len() == 0 { return -1 }
+        int d = sel[0]
+        if d < 0 or d >= viewIdx.len() { return -1 }
+        return viewIdx[d]
+    }
+
+    func open_manual_selected() {
+        int r = selected_row()
+        if r < 0 or r >= items.len() {
+            status.set_text("请先在匹配结果表里选中一行")
+            SDL3.markFrameRedraw()
+            return
+        }
+        open_manual(r)
+    }
+
+    func open_manual(int r) {
+        if not (manualOv is OverlayDialog) { return }
+        manualRow = r
+        manualCands = []
+        manualOpen = true
+        Array[string] item = items[r]
+        string kw0 = ir.ititle(item)
+        if ir.iartist(item) != "" { kw0 = kw0 + " " + ir.iartist(item) }
+        var body = SDL3.createVBox({x: 0, y: 0, w: 780, h: 480, pad_x: 14, pad_y: 8, spacing: 8})
+        var row = SDL3.createHBox({h: 32, pad_x: 0, pad_y: 0, spacing: 8})
+        row.add(SDL3.createLabel({text: "关键词：", font_size: 13}), {grow: 0, shrink: 0, align: 1})
+        manualKw = SDL3.createEdit({text: kw0, w: 500, h: 30, font_size: 13,
+            tip: "可以改成更准确的关键词，例如「晴天 周杰伦」"})
+        row.add(manualKw, {grow: 1, shrink: 1, align: 3})
+        Button sBtn = SDL3.createButton({w: 90, h: 30, text: "搜索", type: "primary", font_size: 13})
+        sBtn.on_click(func() { manual_search() })
+        row.add(sBtn, {grow: 0, shrink: 0, basis: 90, align: 3})
+        body.add(row, {grow: 0, shrink: 0, align: 3})
+        manualTable = SDL3.createTable({
+            headers: ["匹配度", "歌名", "歌手", "平台", "格式", "大小"],
+            col_widths: [100.0, 220.0, 140.0, 90.0, 60.0, 100.0],
+            aligns: [1, 0, 0, 1, 1, 2], header_aligns: [1, 0, 0, 1, 1, 2],
+            zebra: true, item_h: 26, header_h: 28, font_size: 13,
+            sortable: false, col_reorder: false, resizable: false,
+            empty_text: "点「搜索」列出候选（不默认选第一条）"
+        })
+        body.add(manualTable, {grow: 1, shrink: 1, align: 3})
+        manualStat = SDL3.dialogLabel("原清单：" + ir.label(item), 12)
+        body.add(manualStat, {grow: 0, shrink: 0, align: 0})
+        Button useBtn = SDL3.createButton({w: 110, h: 32, text: "使用所选", type: "primary", font_size: 13})
+        useBtn.on_click(func() { manual_use() })
+        Button cancelBtn = SDL3.createButton({w: 80, h: 32, text: "取消", type: "dark", font_size: 13})
+        cancelBtn.on_click(func() { if manualOv is OverlayDialog => ov { ov.close() }; manualOpen = false })
+        body.add(SDL3.dialogButtonRow([useBtn, cancelBtn], 10), {grow: 0, shrink: 0, align: 3})
+        if manualOv is OverlayDialog => ov {
+            ov.set_body(body)
+            ov.show()
+        }
+        SDL3.markFrameRedraw()
+        manual_search()
+    }
+
+    func manual_search() {
+        if manualRow < 0 or manualRow >= items.len() { return }
+        string kw = manualKw.get_text().trim()
+        if kw == "" { manualStat.set_text("请输入关键词"); return }
+        Array[string] item = items[manualRow]
+        manualStat.set_text("正在搜索「" + kw + "」…（" + _str(srcs.len()) + " 个音源）")
+        manualThread = threads.start(im.manual_worker, kw, ir.ititle(item), ir.iartist(item), srcs, limit)
+        SDL3.markFrameRedraw()
+    }
+
+    func poll_manual() {
+        if manualThread is Thread => t {
+            if t.state() == "running" { return }
+            var got = t.join() as Array[Array[string]]
+            manualThread = null
+            if got != null {
+                manualCands = got
+                Array[Array[string]] rows = []
+                for got to c {
+                    rows.add([_str(im.mr_pct(c)) + "%", im.mr_name(c), im.mr_artist(c),
+                              eng.srcname(im.mr_src(c)), im.mr_ext(c), im.mr_sizetext(c)])
+                }
+                manualTable.set_rows(rows)
+                if rows.len() == 0 {
+                    manualStat.set_text("没有搜到候选 —— 换个关键词再试")
+                } else {
+                    manualStat.set_text("共 " + _str(rows.len()) + " 个候选；请选中一首后点「使用所选」")
+                }
+                SDL3.markFrameRedraw()
+            }
+        }
+    }
+
+    func manual_use() {
+        if manualRow < 0 or manualRow >= items.len() { return }
+        Array[int] sel = manualTable.get_selected_rows()
+        if sel.len() == 0 {
+            manualStat.set_text("请先在候选表里选中一首（点一下那一行）")
+            SDL3.markFrameRedraw()
+            return
+        }
+        int ci = sel[0]
+        if ci < 0 or ci >= manualCands.len() { return }
+        cands[manualRow] = manualCands
+        chosen[manualRow] = ci
+        checked[manualRow] = true
+        rebuild()
+        refresh_summary()
+        if manualOv is OverlayDialog => ov { ov.close() }
+        manualOpen = false
+        status.set_text("已手动匹配：" + ir.label(items[manualRow]) + " → " + im.mr_name(manualCands[ci]) + " - " + im.mr_artist(manualCands[ci]))
+        SDL3.markFrameRedraw()
+    }
+
+    // ==================== 换平台 ====================
+    func swap_platform() {
+        int r = selected_row()
+        if r < 0 or r >= items.len() { status.set_text("请先选中一行"); SDL3.markFrameRedraw(); return }
+        if r >= cands.len() or cands[r].len() == 0 { status.set_text("这一行还没有候选，先点「开始匹配」"); SDL3.markFrameRedraw(); return }
+        string cur = ""
+        if chosen[r] >= 0 and chosen[r] < cands[r].len() { cur = im.mr_src(cands[r][chosen[r]]) }
+        int found = -1
+        int i = 0
+        while i < cands[r].len() {
+            if im.mr_src(cands[r][i]) != cur { found = i; break }
+            i = i + 1
+        }
+        if found < 0 {
+            status.set_text("这一行没有其它平台的候选")
+        } else {
+            chosen[r] = found
+            checked[r] = true
+            rebuild()
+            refresh_summary()
+            status.set_text("已换平台：" + eng.srcname(im.mr_src(cands[r][found])) + " · " + im.mr_name(cands[r][found]))
+        }
+        SDL3.markFrameRedraw()
+    }
+
+    // ==================== 加入下载 / 导出 ====================
+    func add_to_download() {
+        sync_checked()
+        Array[srow.SongRow] jobs = []
+        int forced = 0
+        int i = 0
+        while i < items.len() {
+            if i < checked.len() and checked[i] and i < chosen.len() and chosen[i] >= 0 {
+                Array[string] c = cands[i][chosen[i]]
+                srow.SongRow j = im.to_songrow(c, playlistName)
+                j.track = i + 1      // 歌单内序号（{track:02} 用 ✓）
+                // 已下载过但仍被用户勾选 ⇒ 视为明确要求重下（绕过下载入口的去重 ✓）
+                if i < dupKind.len() and dupKind[i] != "" {
+                    j.force = true
+                    forced = forced + 1
+                }
+                jobs.add(j)
+            }
+            i = i + 1
+        }
+        if jobs.len() == 0 {
+            status.set_text("没有可加入的歌曲 —— 请勾选已匹配的行（未匹配的先手动匹配）")
+            SDL3.markFrameRedraw()
+            return
+        }
+        if onStart != null { onStart(jobs) }
+        string fnote = ""
+        if forced > 0 { fnote = "（其中 " + _str(forced) + " 首已下载过，你已手动勾选，将重新下载）" }
+        status.set_text("已把 " + _str(jobs.len()) + " 首加入下载队列" + fnote + " —— 请到下载窗口点「开始下载」")
+        SDL3.markFrameRedraw()
+    }
+
+    func export_list() {
+        if items.len() == 0 { status.set_text("还没有清单可导出"); SDL3.markFrameRedraw(); return }
+        fdlg.showSaveFileDialog(dlg, func(Array[string] paths, int filter) {
+            if paths == null or paths.len() == 0 { return }
+            string p = paths[0]
+            string text = ""
+            if p.to_lower().ends_with(".m3u8") or p.to_lower().ends_with(".m3u") {
+                text = il.export_m3u8(items, playlistName)
+            } else {
+                text = il.export_csv(items)
+            }
+            try {
+                files.write(p, text)
+                status.set_text("已导出：" + p)
+            } catch e {
+                status.set_text("导出失败：" + p)
+            }
+            SDL3.markFrameRedraw()
+        }, {filters: [
+            {name: "CSV 清单", pattern: "*.csv"},
+            {name: "M3U8 播放列表", pattern: "*.m3u8"}
+        ], default_filename: "歌单清单.csv"})
+    }
+
+    // ==================== 下载模板 / 导入记录（★ 2026-12-29） ====================
+    func save_template() {
+        fdlg.showSaveFileDialog(dlg, func(Array[string] paths, int filter) {
+            if paths == null or paths.len() == 0 { return }
+            string p = paths[0]
+            string text = il.template_for(p)
+            try {
+                files.write(p, text)
+                status.set_text("模板已保存：" + p + "（填好歌曲后用「选择清单文件…」导入）")
+            } catch e {
+                status.set_text("模板保存失败：" + p)
+            }
+            SDL3.markFrameRedraw()
+        }, {filters: [
+            {name: "CSV 模板（推荐，AI 填表）", pattern: "*.csv"},
+            {name: "M3U8 模板（播放器通用）", pattern: "*.m3u8"},
+            {name: "M3U 模板", pattern: "*.m3u"},
+            {name: "TXT 模板（极简）", pattern: "*.txt"}
+        ], default_filename: "歌单导入模板.csv"})
+    }
+
+    func open_hist_records() {
+        if not (histOv is OverlayDialog) { return }
+        histOpen = true
+        Array[Array[string]] ss = ih.sessions()
+        var body = SDL3.createVBox({x: 0, y: 0, w: 720, h: 440, pad_x: 14, pad_y: 8, spacing: 8})
+        histTable = SDL3.createTable({
+            headers: ["导入时间", "歌单名", "来源", "首数"],
+            col_widths: [150.0, 300.0, 120.0, 70.0],
+            aligns: [1, 0, 1, 1], header_aligns: [1, 0, 1, 1],
+            zebra: true, item_h: 26, header_h: 28, font_size: 13,
+            sortable: false, col_reorder: false, resizable: false,
+            empty_text: "还没有导入记录 —— 导入一次歌单（链接或文件）就会记在这儿"
+        })
+        Array[Array[string]] rows = []
+        for ss to r {
+            string tm = ""
+            string nm = ""
+            string src = ""
+            string cnt = ""
+            if r.len() > 0 { tm = hist.fmt_time(r[0]) }
+            if r.len() > 1 { nm = r[1] }
+            if r.len() > 2 { src = r[2] }
+            if r.len() > 3 { cnt = r[3] }
+            rows.add([tm, nm, src, cnt])
+        }
+        histTable.set_rows(rows)
+        body.add(histTable, {grow: 1, shrink: 1, align: 3})
+        histStat = SDL3.dialogLabel("共 " + _str(rows.len()) + " 条导入记录（只记歌单与歌曲信息，不涉及账号/登录）", 12)
+        body.add(histStat, {grow: 0, shrink: 0, align: 0})
+        Button clearBtn = SDL3.createButton({w: 110, h: 32, text: "清空记录", type: "dark", font_size: 13})
+        clearBtn.on_click(func() {
+            SDL3.msgBoxIn(dlg, "清空导入记录", [
+                "将清空全部导入记录（歌单名 / 时间 / 曾导入歌曲）。",
+                "不会删除下载历史，也不会删除已下载的文件。"
+            ], "清空", "取消", true, func() {
+                ih.clear()
+                if histOv is OverlayDialog => hov0 { hov0.close() }
+                histOpen = false
+                status.set_text("导入记录已清空（不影响下载历史与已下载文件）")
+                SDL3.markFrameRedraw()
+            })
+        })
+        Button closeBtn2 = SDL3.createButton({w: 80, h: 32, text: "关闭", type: "dark", font_size: 13})
+        closeBtn2.on_click(func() { if histOv is OverlayDialog => hov1 { hov1.close() }; histOpen = false })
+        body.add(SDL3.dialogButtonRow([clearBtn, closeBtn2], 10), {grow: 0, shrink: 0, align: 3})
+        if histOv is OverlayDialog => ov {
+            ov.set_body(body)
+            ov.show()
+        }
+        SDL3.markFrameRedraw()
+    }
+}
+
+// 工厂：创建导入窗口（outdir 仅用于提示；onStart 把确认后的歌曲交给下载流程 ✓）
+export func create_import_window(string outdir, func(Array[srow.SongRow]):void onStart): ImportWindow {
+    ImportWindow w = new ImportWindow()
+    w.outdir = outdir
+    w.onStart = onStart
+    w.build()
+    return w
+}

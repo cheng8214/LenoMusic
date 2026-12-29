@@ -60,6 +60,8 @@ import "./songrow.leno" as srow             // 行字段的**具名存取**（�
 import "./dl_window.leno" as dlw
 import "./dl_settings.leno" as dlset        // 设置：读/写/钳位（纯逻辑 ⇒ 能被 test/ 单测 ✓）
 import "./dl_settings_win.leno" as dlswin    // "设置"弹窗（SDL3）—— 标题栏右侧 ⚙ 打开 ✓
+import "./import_win.leno" as iw           // ★ 2026-12-29：导入歌单窗口（批量搜索）
+import "./library_win.leno" as lw          // ★ 2026-12-29：音乐库窗口（查重 / 升级 / 整理）
 import "./dl_about_win.leno" as dlabout     // "关于"弹窗（SDL3）—— 标题栏右侧那个 ⓘ 打开 ✓
 import "./player_bar.leno" as pb             // 播放条（嵌在主界面里 ✓ 见它的文件头）
 import "./player.leno" as pl                 // 只为了 strip_ext（删歌时顺带删同名 .lrc ✓）
@@ -73,6 +75,8 @@ use SDL3.(Event, Renderer, Window, TitleBar, Label, Button, CheckBox, Table, Pro
 use dlw.DlWindow
 use pb.PlayerBar
 use dlset.DlSettings
+use iw.ImportWindow
+use lw.LibraryWindow
 use spg.SearchPage
 use dlf.DlFlow
 
@@ -174,6 +178,10 @@ struct MusicDlApp {
     //   ★ `dl_worker_shard` 仍留在**本文件**（入口集中是组织方式 ✓ 见顶部 ★）—— 当值交给它 ✓
     DlFlow? flow = null
 
+    // ===== ★ 2026-12-29：导入歌单窗口（非模态；只建一次、复用 ✓）=====
+    ImportWindow? impWin = null
+    LibraryWindow? libWin = null
+
     // ===== 播放条（player.leno 管规则 + player_bar.leno 画界面 ✓）=====
     //   ★ 嵌在主界面里（表格**下方**、状态栏上方 ✓）—— **不另开窗口** ✓；每 120ms 调它的 tick() ✓
     PlayerBar? pbar = null
@@ -201,6 +209,10 @@ struct MusicDlApp {
     Channel? updateCh = null
     string updateVer = ""
     string updateUrl = ""
+    // ★ 2026-12-29：下载进行中（含后台）⇒ 标题栏下载图标闪烁 + 提示进度
+    int dlFlashTick = 0
+    bool dlFlashOn = false
+    bool dlWasDownloading = false
 
     // ==================== 界面上"可记忆项"的落盘（2026-10-08 ✓ / 2026-10-11 扩面 ✓）====================
     //   ★ 记什么（全部在这里现取一遍界面状态 ✓）：每源条数 / 音源勾选 / 「同时下载歌词」勾选
@@ -257,6 +269,8 @@ struct MusicDlApp {
     func onTick() {
         // ★ 边下边播（2026-09 起）：播放器要歌 ⇒ 起**单任务**下载 + 排空回信通道（编排搬去 dl_flow.leno ✓）
         if flow is DlFlow => f { f.tick_playback() }
+        if impWin is ImportWindow => iw0 { iw0.tick() }
+        if libWin is LibraryWindow => lw0 { lw0.poll() }
         // ★ 2026-12-26：系统托盘意图（菜单回调只置标志 ⇒ 这里在主循环消费 ✓ 见 tray.leno）
         if trayOk {
             tray.poll()
@@ -400,6 +414,24 @@ struct MusicDlApp {
             if page is SearchPage => sp6 { sp6.tick() }
             // 下载窗口点了"开始" ⇒ 由 dl_flow 起线程（worker 是本文件的函数值 ✓）+ 排空通道刷窗口 ✓
             if flow is DlFlow => f { f.tick_download() }
+            // ★ 2026-12-29：下载进行中（含后台）⇒ 标题栏下载图标闪烁 + 悬停提示进度
+            if downloadingNow() {
+                dlFlashTick = dlFlashTick + 1
+                if dlFlashTick >= 4 {
+                    dlFlashTick = 0
+                    dlFlashOn = not dlFlashOn
+                    titleBar.set_action_icon("download", if dlFlashOn then "dot" else "download")
+                }
+                if flow is DlFlow => f2 { titleBar.set_action_tip("download", f2.download_tip()) }
+                dlWasDownloading = true
+            } eif dlWasDownloading {
+                dlWasDownloading = false
+                dlFlashTick = 0
+                dlFlashOn = false
+                titleBar.set_action_icon("download", "download")
+                titleBar.set_action_tip("download", "下载勾选的歌（打开下载窗口；已开着就切到前台）")
+                SDL3.markFrameRedraw()
+            }
             // 播放条：同一拍推进（放完自动下一首 + 刷进度/时间/按钮态 ✓）
             if pbar is PlayerBar => b { b.tick() }
             // ★ 设置落盘的攒批（见 mark_dirty ✓）：连续 8 拍（≈1 秒）没人再动 ⇒ 写一次盘
@@ -551,6 +583,11 @@ struct MusicDlApp {
     //     空任务由窗口自己表达（见 dl_flow.start_download 与 dl_window.build 的注释 ✓）
     //     ★ 2026-10-10：工具栏「下载勾选」**也**改成了随时可点（同一口径 ✓ 见 updateCount）
     func onDownloadAction() {
+        // ★ 2026-12-29：有下载在跑（含后台）⇒ 图标/入口直接回到下载窗口，不抢任务
+        if downloadingNow() {
+            if flow is DlFlow => f0 { f0.reopen_dl_window() }
+            return
+        }
         if flow is DlFlow => f { f.start_download(to_jobs(search_picked_all())) }
     }
 
@@ -849,6 +886,27 @@ struct MusicDlApp {
     //   · 线程数只影响**下一次**开始下载（正在下的那批照旧 ✓）—— 设置浮层里也写着这句
     //   · 纯逻辑（读/写/钳位）在 dl_settings.leno，画界面在 dl_settings_win.leno ✓
     //   ★ 2026-12-02：设置改成**窗口内浮层**（与 Aria 同款）⇒ 保存结果走回调（不再有同步返回值）
+    // 打开「导入歌单」窗口（已开着就置前 ✓）—— 解析 / 匹配 / 确认都在那个窗口里
+    func openLibraryWindow() {
+        if libWin is LibraryWindow => w {
+            if w.open { w.bringToFront(); return }
+        }
+        libWin = lw.create_library_window(outdir)
+        stateLbl.set_text("音乐库：扫描目录 → 查重 / 音质升级 / 整理迁移（只读扫描，确认后才动文件）")
+        SDL3.markFrameRedraw()
+    }
+
+    func openImportWindow() {
+        if impWin is ImportWindow => w {
+            if w.open { w.bringToFront(); return }
+        }
+        impWin = iw.create_import_window(outdir, func(Array[srow.SongRow] jobs) {
+            if flow is DlFlow => f { f.start_download(jobs) }
+        })
+        stateLbl.set_text("导入歌单：粘贴歌单链接或选择 CSV / M3U / TXT 清单")
+        SDL3.markFrameRedraw()
+    }
+
     func onSettings() {
         dlswin.show_settings_overlay(win, cache_dir_now(), func(DlSettings s) {
             cfg = s
@@ -857,6 +915,7 @@ struct MusicDlApp {
             if flow is DlFlow => f0 { f0.cfg = s }
             eng.set_name_order(cfg.nameorder)      // 设置里改了顺序 ⇒ 立刻对新下载生效 ✓
             eng.set_lyric_mode(cfg.lyricmode)      // 歌词模式同理（下一首歌词生效 ✓）
+            eng.set_templates(cfg.pathTpl, cfg.nameTpl, cfg.conflict)   // ★ 2026-12-29：模板立即生效 ✓
             // ★ 2026-10-08 修：设置里改了「默认同时保存歌词」⇒ **当场回灌**主窗口那个勾选框 ✓
             //   先前只在启动时套一次（见文件末尾 setupUI 之后那句 ✓）⇒ 用户在设置里取消勾选、
             //   回头看主窗口**还勾着** ✗（用户实测就是这条 ✓）
@@ -981,6 +1040,8 @@ struct MusicDlApp {
             spg0.set_on_dirty(func() { mark_dirty() })
             spg0.set_on_dl_checked(func() { onDownloadChecked() })
             spg0.set_on_dl_selected(func() { onDownloadSelected() })
+            spg0.set_import_handler(func() { openImportWindow() })
+            spg0.set_library_handler(func() { openLibraryWindow() })
             spg0.set_on_dbl_play(func(int row) { playFrom(row) })
             spg0.set_on_ctx_menu(func(int row) { buildMenu(row) })
             spg0.set_on_ctx_select(func(int row, string id) { onMenu(row, id) })
@@ -1076,7 +1137,7 @@ struct MusicDlApp {
     func onTrayExit() {
         if downloadingNow() {
             SDL3.showMessageBox("LenoMusic",
-                "还有下载在跑 —— 先在下载窗口点「取消」（或关掉它）再退出，免得留下半截文件", 0)
+                "还有下载在跑（关闭下载窗口只是转入后台继续）—— 先在下载窗口点「取消」再退出，免得留下半截文件", 0)
             return
         }
         flush_settings()
@@ -1109,7 +1170,7 @@ struct MusicDlApp {
         if (winClose or escQuit) and downloadingNow() {
             if winClose { win.cancelClose() }      // 只有窗口关闭需要走 cancelClose（框架机制 ✓）
             titleBar.clear_close_request()
-            stateLbl.set_text("还有下载在跑 —— 先在下载窗口点「取消」（或关掉它）再退出，免得留下半截文件")
+            stateLbl.set_text("还有下载在跑（关闭下载窗口只是转入后台继续）—— 先在下载窗口点「取消」再退出，免得留下半截文件")
             SDL3.markFrameRedraw()
             return true
         }
@@ -1166,6 +1227,7 @@ struct MusicDlApp {
         // ★ 2026-12-02：下载文件名顺序要在**任何下载发生之前**交给引擎（线程里读模块级变量 ✓）
         eng.set_name_order(cfg.nameorder)
         eng.set_lyric_mode(cfg.lyricmode)      // ★ 2026-12-02：歌词模式（原文 / 译文 / 双语）
+        eng.set_templates(cfg.pathTpl, cfg.nameTpl, cfg.conflict)   // ★ 2026-12-29：目录/文件名模板
         // ★ 2026-12-02：界面字号（设置里的百分比）—— 必须在**建任何控件之前**设好，
         //   否则先创建的字体是旧比例（框架层统一乘系数，见 sdl_font.set_ui_font_scale ✓）
         SDL3.setUIFontScale(_float(cfg.fontscale) / 100.0)

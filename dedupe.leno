@@ -1,0 +1,191 @@
+// dedupe.leno — 下载去重判定（纯逻辑；不 import SDL3 ⇒ 可离线单测 ✓）
+//
+// 用户口径：重复不一定是"完全一样"—— 可能是歌名、歌手一样（专辑 / 音源 / 格式不同）。
+// 判定分两档：
+//   · exact：同一平台同一首歌 id（最强证据）
+//   · same ：歌名核心（去掉 Live/伴奏 等版本括号）+ 版本标记一致 + 歌手有交集
+// 只把"下载历史里状态=完成且文件还在"的记录算作已下载（删了文件 ⇒ 允许重下 ✓）
+import files
+import strings
+import "./dl_history.leno" as hist
+import "./match_score.leno" as ms
+import "./import_row.leno" as ir
+
+func split_label(string label): Array[string] {
+    int k = label.find(" - ")
+    if k < 0 { return [label, ""] }
+    return [label.slice(0, k - 1).trim(), label.slice(k + 3, label.len() - 1).trim()]
+}
+
+// 历史记录里的歌名 / 歌手（v2 有独立字段；老记录从 label 拆 ✓）
+export func rec_title(Array[string] rec): string {
+    string t = hist.htitle(rec)
+    if t != "" { return t }
+    Array[string] p = split_label(hist.hlabel(rec))
+    return p[0]
+}
+
+export func rec_artist(Array[string] rec): string {
+    string a = hist.hartist(rec)
+    if a != "" { return a }
+    Array[string] p = split_label(hist.hlabel(rec))
+    return p[1]
+}
+
+// 版本标记的稳定键（排序后拼接，与出现顺序无关 ✓）
+func tags_key(string title): string {
+    Array[string] ts = ms.version_tags(title)
+    Array[string] sorted = []
+    for ts to t {
+        int pos = sorted.len()
+        int i = 0
+        while i < sorted.len() {
+            if t < sorted[i] {
+                pos = i
+                i = sorted.len()
+            } else {
+                i = i + 1
+            }
+        }
+        sorted.insert(pos, t)
+    }
+    return strings.join(sorted, "+")
+}
+
+// 两首歌是否"同一首"（版本一致 + 歌名核心一致或高度相似 + 歌手对得上）
+//   ★ 2026-12-29：加入相似度判定 —— 名称略有区别（如全半角/标点/括号说明差异）也算同一首；
+//     歌名相同但歌手完全不同（翻唱）不算同一首 ✓
+export func same_song(string t1, string a1, string t2, string a2): bool {
+    string c1 = ms.core_title(t1)
+    string c2 = ms.core_title(t2)
+    if c1 == "" or c2 == "" { return false }
+    if tags_key(t1) != tags_key(t2) { return false }
+    if not ms.similar_title(t1, t2) { return false }
+    if not ms.artist_match(a1, a2) { return false }
+    return true
+}
+
+// 历史索引（一次构建，多次查询 ✓ 长歌单 × 500 条历史也不会卡）
+//   byId    ：src|songid → "exact"
+//   byKey   ：core|tags|歌手 token → "same"（历史记录歌手为空的进 byAny）
+//   byAny   ：core|tags → "same"
+export struct HistoryIndex {
+    Dict[string, string] byId = {}
+    Dict[string, string] byKey = {}
+    Dict[string, string] byAny = {}
+    Dict[string, string] byTitle = {}   // core|tags → "same"（不看歌手；清单没写歌手时用）
+    // ★ 2026-12-29：模糊匹配（歌名略有区别）—— 二元组倒排 + 历史标题/歌手
+    Array[string] fTitle = []
+    Array[string] fArtist = []
+    Array[string] fTags = []
+    Dict[string, Array[int]] fBig = {}
+}
+
+func add_fuzzy(HistoryIndex idx, string title, string artist): void {
+    string c = ms.core_title(title)
+    if c == "" { return }
+    int id = idx.fTitle.len()
+    idx.fTitle.add(title)
+    idx.fArtist.add(artist)
+    idx.fTags.add(tags_key(title))
+    Array[string] bgs = ms.bigrams(c)
+    for bgs to bg {
+        if not idx.fBig.has(bg) { idx.fBig[bg] = [] }
+        idx.fBig[bg].add(id)
+    }
+}
+
+// 模糊查：歌名相似度 ≥85 且版本一致且歌手对得上 ⇒ "same"
+func fuzzy_hit(HistoryIndex idx, string title, string artist): bool {
+    string c = ms.core_title(title)
+    if c == "" or idx.fTitle.len() == 0 { return false }
+    string tk = tags_key(title)
+    Array[string] bgs = ms.bigrams(c)
+    if bgs.len() == 0 { return false }
+    Dict[int, int] cands = {}
+    for bgs to bg {
+        if idx.fBig.has(bg) {
+            for idx.fBig[bg] to id { cands[id] = 1 }
+        }
+    }
+    for cands to id0 {
+        if id0 < 0 or id0 >= idx.fTitle.len() { continue }
+        if idx.fTags[id0] != tk { continue }
+        if ms.title_sim(title, idx.fTitle[id0]) < 85 { continue }
+        if not ms.artist_match(artist, idx.fArtist[id0]) { continue }
+        return true
+    }
+    return false
+}
+
+export func build_index(Array[Array[string]] recs): HistoryIndex {
+    HistoryIndex idx = new HistoryIndex()
+    for recs to r {
+        if not strings.has(hist.hstatus(r), "完成") { continue }
+        string p = hist.hpath(r)
+        if p == "" { continue }
+        bool exists = false
+        try { exists = files.exists(p) } catch e { exists = false }
+        if not exists { continue }
+        string src = hist.hsrc(r)
+        string sid = hist.hsongid(r)
+        if src != "" and sid != "" {
+            string ik = src + "|" + sid
+            if not idx.byId.has(ik) { idx.byId[ik] = "exact" }
+        }
+        string t = rec_title(r)
+        if ms.core_title(t) == "" { continue }
+        string base = ms.core_title(t) + "|" + tags_key(t)
+        if not idx.byTitle.has(base) { idx.byTitle[base] = "same" }
+        add_fuzzy(idx, t, rec_artist(r))
+        Array[string] toks = ms.artist_tokens(rec_artist(r))
+        if toks.len() == 0 {
+            if not idx.byAny.has(base) { idx.byAny[base] = "same" }
+        } else {
+            for toks to tk {
+                string k = base + "|" + tk
+                if not idx.byKey.has(k) { idx.byKey[k] = "same" }
+            }
+        }
+    }
+    return idx
+}
+
+// 查一首歌是否已下载：返回 "" / "exact" / "same"
+export func index_hit(HistoryIndex idx, string title, string artist, string src, string songid): string {
+    if src != "" and songid != "" {
+        string ik = src + "|" + songid
+        if idx.byId.has(ik) { return "exact" }
+    }
+    string c = ms.core_title(title)
+    if c == "" { return "" }
+    string base = c + "|" + tags_key(title)
+    Array[string] toks = ms.artist_tokens(artist)
+    if toks.len() == 0 {
+        // 清单没写歌手：只要历史里有同核心 + 同版本的任意一条，就提示可能已下载
+        if idx.byTitle.has(base) { return "same" }
+        if fuzzy_hit(idx, title, artist) { return "same" }
+        return ""
+    }
+    for toks to tk {
+        if idx.byKey.has(base + "|" + tk) { return "same" }
+    }
+    if idx.byAny.has(base) { return "same" }
+    if fuzzy_hit(idx, title, artist) { return "same" }
+    return ""
+}
+
+// 一步到位（小批量用）：直接查历史数组
+export func history_hit(Array[Array[string]] recs, string title, string artist, string src, string songid): string {
+    return index_hit(build_index(recs), title, artist, src, songid)
+}
+
+// 给导入窗口批量标注：每个 item 返回 "" / "exact" / "same"
+export func mark_items(Array[Array[string]] items, Array[Array[string]] recs): Array[string] {
+    HistoryIndex idx = build_index(recs)
+    Array[string] out = []
+    for items to it {
+        out.add(index_hit(idx, ir.ititle(it), ir.iartist(it), ir.iplatform(it), ir.iplatform_id(it)))
+    }
+    return out
+}
