@@ -769,6 +769,10 @@ export struct Player {
         // ⚠ 用 `stop_all()`（停 + 清流式状态）而不是 `close()`：后者会销毁音频对象 ⇒ 引擎引用归 0
         //   ⇒ 紧接着的第一次播放要**重新打开音频设备**（几百毫秒的停顿 ✗ 见 swap_sound ✓）
         stop_all()
+        // 切换到搜索结果后，旧目录扫描完成时不能再把选中的行改回第一首。
+        scanBusy = false
+        scanPending = []
+        scanAt = 0
         qName = names
         qLocal = localPaths
         qTag = tags
@@ -944,7 +948,8 @@ export struct Player {
     func open_local(string path): bool {
         var s = audio.createSound(path)
         if not s.isInit() {
-            // ⚠ 这里**不销毁**旧对象（打开失败时把原来的留着更稳；引擎引用计数也别掉到 0 ✓）
+            // 新文件打不开时清掉旧声，避免按播放后又恢复上一首。
+            close_sound()
             playing = false
             err = "打不开这首音频（文件坏了？或本机没有可用的音频设备）"
             return false

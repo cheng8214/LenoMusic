@@ -17,6 +17,7 @@ import strings
 import times
 import dirs
 import files
+import "Crypto" as crypto
 import "Sys" as Sys            // Sys.orDefault：失败/抛异常就返回默认值的通用写法（2026-10-23 ✓）
 import "WebNet" as net
 import "./parsing.leno" as parsing
@@ -227,6 +228,16 @@ export func songlabel(Array[string] row): string {
 export func base_of(Array[string] row): string {
     if not srow.has_field(row, srow.F_ARTIST) { return "" }   // 同上：段数不够 ⇒ 整条空串
     return kuwo.sanitizefilename(name_base(srow.rowname(row), srow.rowartist(row)))
+}
+
+// 试听按音源、曲目和音质分开缓存。复合编号可能含文件名禁用字符，临时直链也会变化。
+export func preview_base(srow.SongRow job): string {
+    string id = job.id
+    if id == "" { id = job.name + "\n" + job.artist + "\n" + job.album + "\n" + job.duration }
+    string key = job_src(job) + "\n" + id + "\n" + job.ext + "\n" + _str(job.bytes)
+    string label = kuwo.sanitizefilename(job.name + " - " + job.artist)
+    if label.len() > 64 { label = label.take(0, 64) }
+    return "[" + crypto.sha256(key).take(0, 24) + "] " + label
 }
 
 // 歌曲行 → 期望字节数（列表标注；可能为 0/偏低，仅用于进度分母的初值）
@@ -872,6 +883,7 @@ export func dl_entry_shard(Array[srow.SongRow] jobs, string outdir, any ch, any 
     if mine < 0 { mine = 0 }
     bool wantlyric = hasflag(flags, "lyric") or hasflag(flags, "lyriconly")
     bool lyriconly = hasflag(flags, "lyriconly")
+    bool preview = hasflag(flags, "preview")
     // ★ 2026-12-25：封面 / 内嵌（只下歌词模式不碰音频 ⇒ 也不下封面 ✓）
     bool wantcover = hasflag(flags, "cover") and not lyriconly
     bool wantembed = hasflag(flags, "embed") and not lyriconly
@@ -906,12 +918,14 @@ export func dl_entry_shard(Array[srow.SongRow] jobs, string outdir, any ch, any 
         //   ⚠ 保持原口径：歌手为空也照样留" - "（与player 拆文件名的口径一致，见 player 头注✓）
         string base = kuwo.sanitizefilename(name_base(job.name, job.artist))
         // ★ 2026-12-29：文件名模板（设置里选了模板才用；否则保持老逻辑 ✓）
+        //   试听缓存（preview）不走模板/子目录：它按曲目标识的哈希文件名隔离在缓存目录里 ✓
         Dict[string, string] ctx = tpl_ctx(job)
-        if use_tpl and NAME_TPL != "" { base = ntpl.filename(NAME_TPL, ctx, base) }
+        if preview { base = preview_base(job) }
+        if not preview and use_tpl and NAME_TPL != "" { base = ntpl.filename(NAME_TPL, ctx, base) }
         // 目录模板：按歌 / 歌手 / 专辑 / 平台 / 歌单等建子目录；空 = 平铺（老行为 ✓）
         string sub = ""
-        if use_tpl and PATH_TPL != "" { sub = ntpl.subdir(PATH_TPL, ctx) }
-        if sub == "" and job.subdir != "" { sub = job.subdir }
+        if not preview and use_tpl and PATH_TPL != "" { sub = ntpl.subdir(PATH_TPL, ctx) }
+        if sub == "" and not preview and job.subdir != "" { sub = job.subdir }
         string outdir2 = outdir
         if sub != "" { outdir2 = outdir + _sep() + sub.replace("/", _sep()) }
         string lrcout = outdir2 + _sep() + base + ".lrc"
@@ -1155,12 +1169,14 @@ func hasflag(Array[string] flags, string name): bool {
 // 本地有没有这一首（找到 ⇒ 完整路径；没有 ⇒ ""）—— 给界面的"定位 / 删除"用 ✓
 //   ⚠ 为什么不"按搜索行的格式列拼一个确切文件名" ✗：落盘的扩展名由**服务端给的格式**定
 //     （`realext` ✓ 见 dl_entry_shard 里那段），跟搜索行里的"格式"列**不一定一致** ⇒ 拼名字会漏 ✗
-//   ⇒ 按"<歌名> - <歌手>.*"扫目录前缀匹配 ✓（顺手排掉 .lrc ✓ 那是歌词不是音频 ✓）
+//   ⇒ 只匹配完整基名和音频扩展名，避免把同名前缀的歌曲或封面交给播放器。
 // ⚠ 签名保持**行**：调用方是界面（`musicdl_gui` 的"在资源管理器里定位"），
 //   它拿的是搜索结果行，不属于下载任务路径 ⇒ 不跟着 SongRow 改。
-// 歌词文件（干净版 `.lrc` / 逐字旁车 `.lrcx`）—— 扫"本地已有音频"时两者都要排除 ✓
-func is_lyric_name(string s): bool {
-    return s.ends_with(".lrc") or s.ends_with(".lrcx")
+func audio_base(string name): string {
+    if name.starts_with("@") { return "" }
+    string ext = dirs.extname(name)
+    if ext.len() < 2 or not kuwo.playable_format(ext.slice(1, ext.len())) { return "" }
+    return name.take(0, name.len() - ext.len())
 }
 
 // ★ 2026-12-02：整理**旧下载**里带逐字标签的 `.lrc`
@@ -1205,15 +1221,9 @@ export func find_local(Array[string] job, string outdir): string {
     var names = dirs.listdir(outdir)
     for names to nm {
         string s = _str(nm)
-        if s.slice(0, 0) == "@" { continue }     // ★ `@` = 还没下完的半截文件 ⇒ **不算"已有"** ✓（见落盘处）
-        if s.len() > base.len() + 1 {
-            if s.take(0, base.len()) == base {
-                if not is_lyric_name(s) {
-                    string full = dirs.join(outdir, s)
-                    if files.exists(full) { return full }
-                }
-            }
-        }
+        if audio_base(s) != base { continue }
+        string full = dirs.join(outdir, s)
+        if dirs.is_file(full) { return full }
     }
     return ""
 }
@@ -1230,59 +1240,68 @@ func trial_local_file(string full): bool {
     }
 }
 
-// 一次列目录，把**每一行**"本地是否已有这一首"解析出来（有 ⇒ 完整路径；没有 ⇒ ""）
-//   ★ 2026-10-09（移植自二创 LenoMusic-main ✓）：播放队列来源改成"当前界面那张表"之后，
-//     入队时要给每行标出"要不要边下边播" ⇒ 几十上百行逐行调 find_local 会退化成
-//     O(行数 × 目录项数) ✗ ⇒ 这里**只扫一次目录**，再拿每行的消毒基名去前缀匹配 ✓
-//   ⚠ 判据与 find_local **逐字一致**：`<基名>` 前缀 + 非 .lrc + 文件真的在 ⇒ 才算
-//     —— 这样"播放队列认为本地有没有"与"右键定位/删除认为有没有"永远同口径 ✓
+// 每个目录只扫一次。同一个基名可以有多个格式，后缀以实际文件为准。
+func audio_index(string dir): Dict[string, Array[string]] {
+    Dict[string, Array[string]] index = {}
+    if dir == "" or not dirs.exists(dir) { return index }
+    var entries = dirs.listdir(dir)
+    for entries to item {
+        string name = _str(item)
+        string base = audio_base(name)
+        if base == "" { continue }
+        string path = dirs.join(dir, name)
+        var paths = index[base] as Array[string]
+        if paths == null { index[base] = [path] } else { paths.add(path) }
+    }
+    return index
+}
+
+func local_match(Dict[string, Array[string]] index, string base, int expected): string {
+    var paths = index[base] as Array[string]
+    if paths == null { return "" }
+    for paths to path {
+        if not dirs.is_file(path) or trial_local_file(path) { continue }
+        if expected > 0 and fsize(path) != expected { continue }
+        return path
+    }
+    return ""
+}
+
 export func resolve_locals(Array[Array[string]] rows, string outdir): Array[string] {
-    Array[string] out = []
-    Array[string] names = []
-    if dirs.exists(outdir) {
-        var ls = dirs.listdir(outdir)
-        for ls to nm {
-            string s = _str(nm)
-            if s.slice(0, 0) == "@" { continue }   // ★ `@` = 还没下完 ⇒ 不算"本地已有"（否则双击会播半截 ✗）
-            if s.len() > 4 and not is_lyric_name(s) { names.add(s) }
-        }
-    }
-    int i = 0
-    while i < rows.len() {
-        string base = base_of(rows[i])
-        string hit = ""
-        if base != "" {
-            int k = 0
-            while k < names.len() {
-                string s = names[k]
-                if s.len() > base.len() + 1 and s.take(0, base.len()) == base {
-                    string full = dirs.join(outdir, s)
-                    if files.exists(full) and not trial_local_file(full) {
-                        hit = full
-                        k = names.len()        // 命中即收手 ✓
-                    }
-                }
-                k = k + 1
-            }
-        }
-        out.add(hit)
-        i = i + 1
-    }
-    return out
+    return resolve_locals2(rows, outdir, "")
 }
 
 // 手动下载目录 + 试听缓存目录：**先**认手动下好的，没有再认试听缓存里的 ✓
 //   ★ 2026-10-22（群友反馈）：试听自动下载的文件原来和手动下载混在同一个目录，
 //     列表里全是没主动下过的歌，看着很乱 ⇒ 试听文件改落 `<输出目录>/试听缓存/` ✓
 export func resolve_locals2(Array[Array[string]] rows, string manualDir, string cacheDir): Array[string] {
-    Array[string] a = resolve_locals(rows, manualDir)
-    Array[string] b = resolve_locals(rows, cacheDir)
-    int i = 0
-    while i < a.len() {
-        if a[i] == "" and i < b.len() { a[i] = b[i] }
-        i = i + 1
+    var manual = audio_index(manualDir)
+    var cache = audio_index(cacheDir)
+    // 手动下载和旧缓存没有曲目编号。只有大小相符且能唯一对应一个版本时才复用。
+    Dict[string, string] owners = {}
+    Array[string] keys = rows.map(func(Array[string] r) { return preview_base(srow.from_row(r)) })
+    for rows.len() to i {
+        string signature = base_of(rows[i]) + "\n" + _str(srow.rowbytes(rows[i]))
+        if owners.has(signature) and owners[signature] != keys[i] {
+            owners[signature] = ""
+        } else {
+            owners[signature] = keys[i]
+        }
     }
-    return a
+    Array[string] out = []
+    for rows.len() to i {
+        string base = base_of(rows[i])
+        int expected = srow.rowbytes(rows[i])
+        string signature = base + "\n" + _str(expected)
+        bool unique = owners[signature] == keys[i]
+        bool legacy = unique and (expected > 0 or not srow.has_field(rows[i], srow.F_BYTES))
+        string hit = ""
+        if legacy { hit = local_match(manual, base, expected) }
+        if hit == "" { hit = local_match(cache, keys[i], 0) }
+        if hit == "" and legacy { hit = local_match(cache, base, expected) }
+        out.add(hit)
+    }
+    return out
 }
 
 export func errmsg(any e): string {

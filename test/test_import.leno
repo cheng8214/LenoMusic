@@ -160,7 +160,7 @@ main() {
                                              osz, "netease", "1", "叶惠美", "320K", "我的歌单", "晴天", "周杰伦", 0)]
     Array[Array[string]] opl = historg.plan_paths([oldp], orecs, orgdir + "/out", "{artist}/{album}", "{title} - {artist}")
     chk(opl.len() == 1 and opl[0][0] == "ok", "历史匹配可整理")
-    chk(opl[0][3].ends_with("周杰伦/叶惠美/晴天 - 周杰伦.mp3"), "目录+文件名模板生效")
+    chk(opl[0][3].replace("\\", "/").ends_with("周杰伦/叶惠美/晴天 - 周杰伦.mp3"), "目录+文件名模板生效")
     Array[Array[string]] opl2 = historg.plan_paths([oldp], [], orgdir, "", "{title}")
     chk(opl2.len() == 1 and opl2[0][0] == "skip", "不在历史中不动")
     // 同一批两首映射到同一目标 ⇒ 第二首跳过
