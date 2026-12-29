@@ -300,6 +300,11 @@ export struct DlFlow {
         SDL3.markFrameRedraw()
     }
 
+    // ★ 2026-12-29：主题切换时刷新已打开的下载窗口（它是独立 Window ✓）
+    func refresh_theme() {
+        if dl is DlWindow => w { w.refresh_theme() }
+    }
+
     // 只下歌词（右键菜单 / 已有音频时用）；空任务的提示由宿主先说 ✓
     func open_lyric_only(Array[srow.SongRow] jobs) {
         // ★ 2026-12-02：与 start_download 同一口径 —— 空闲的歌词窗口直接换批（不再显示上一批）

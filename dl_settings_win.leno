@@ -22,7 +22,7 @@ import "./dl_settings.leno" as cfg
 import "./dl_history.leno" as hist      // ★ 2026-12-02：批量改名走历史记录（见 rename_files）
 import "./dl_engine.leno" as eng       // 文件名顺序 / 历史 label → 基名
 import "./name_template.leno" as ntpl
-use SDL3.(Window, OverlayDialog, Label, Button, SpinBox, CheckBox, Edit, HBox, VBox, ComboBox, ScrollView)
+use SDL3.(Window, OverlayDialog, Label, Button, SpinBox, CheckBox, Edit, HBox, VBox, ComboBox, ScrollView, Theme)
 use cfg.DlSettings
 
 // 缓存目录里**直接**文件的总大小（不递归；试听缓存目前是平铺 ✓）
@@ -163,6 +163,11 @@ func build_body(Window parent, string defaultCache, OverlayDialog ov, func(DlSet
     ScrollView svUi = SDL3.createScrollView({w: dw - 32, h: 292, border: false, bar_w: 8.0,
                                              fit_w: true, fit_h: true, bg_color: #00000000})
     var rootUi = SDL3.createVBox({x: 0, y: 0, w: dw - 52, h: 1, pad_x: 4, pad_y: 0, spacing: 6})
+
+    // ---- 黑夜模式（★ 2026-12-29；issue #33：类似手机深色模式，保存后立即生效 ✓）----
+    CheckBox ckDark = SDL3.createCheckBox({text: "黑夜模式（深色界面）", checked: cur.dark, font_size: 13})
+    ckDark.set_tip("整个界面切成深色配色（标题栏 / 表格 / 播放条 / 设置等一并生效）；保存后立即切换 ✓")
+    rootUi.add(ckDark, {grow: 0, shrink: 0, align: 1})
 
     // ---- 界面字号（★ 2026-12-02：小屏/笔记本）----
     var rowFont = SDL3.createHBox({h: 34, pad_x: 0, pad_y: 0, spacing: 10})
@@ -349,8 +354,11 @@ func build_body(Window parent, string defaultCache, OverlayDialog ov, func(DlSet
     svImp.set_content(rootImp)
     pageImp.add(svImp, {grow: 1, shrink: 1, align: 3})
 
+    // 页签底色跟随当前主题（浅色保留原 #F5F6F8，深色用主题 bg ✓）
+    Theme uiTh = SDL3.getTheme()
     var tabs = SDL3.createTabControl({x: 0, y: 0, w: dw - 32, h: 340, tabs: ["下载", "界面", "缓存", "目录", "导入"], active: 0,
-                                      show_header: true, border: false, bg_color: #F5F6F8FF})
+                                      show_header: true, border: false,
+                                      bg_color: (if uiTh.name == "dark" then uiTh.bg else #F5F6F8FF)})
     tabs.setPageLayout(0, pageDl)
     tabs.setPageLayout(1, pageUi)
     tabs.setPageLayout(2, pageCache)
@@ -439,6 +447,7 @@ func build_body(Window parent, string defaultCache, OverlayDialog ov, func(DlSet
         ckEmbed.set_checked(d.embed)
         ckTray.set_checked(d.trayEnabled)
         ckCloseTray.set_checked(d.closeToTray)
+        ckDark.set_checked(d.dark)
         nameBox.set_selected(0)
         fontBox.set_selected(1)
         lyricBox.set_selected(0)
@@ -486,6 +495,7 @@ func build_body(Window parent, string defaultCache, OverlayDialog ov, func(DlSet
         s.embed = ckEmbed.is_checked()
         s.trayEnabled = ckTray.is_checked()
         s.closeToTray = ckCloseTray.is_checked()
+        s.dark = ckDark.is_checked()
         // 缓存目录：等于默认值 ⇒ 存 ""（跟随输出目录；以后改输出目录缓存也跟着走 ✓）
         string cd = cacheEdit.get_text().trim()
         if cd == defaultCache { cd = "" }

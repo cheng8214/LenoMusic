@@ -40,7 +40,7 @@ import "./match_score.leno" as ms        // ★ 2026-12-29：版本 / 相似度�
 //   为什么不在 eng 里改成 SongRow 版本：`songlabel` 还有 12 个**搜索侧**调用点，
 //   那边拿的还是行；这里只是本地小工具，不新增跨模块 API。
 func lbl(srow.SongRow r): string { return r.name + " - " + r.artist }
-use SDL3.(Event, Renderer, Window, TitleBar, Label, Button, Table, ProgressBar, VBox, HBox, TabControl, Scancode, ComboBox)
+use SDL3.(Event, Renderer, Window, TitleBar, Label, Button, Table, ProgressBar, VBox, HBox, TabControl, Scancode, ComboBox, Theme)
 
 // flags 里有没有某项（与主界面、引擎层的同名私有函数各管各的，不跨模块 ✓）
 func hasflag(Array[string] flags, string name): bool {
@@ -464,8 +464,11 @@ export struct DlWindow {
         page0.add(SDL3.dialogButtonRow([startBtn, pauseBtn, cancelBtn, clearBtn, altBtn, openBtn, closeBtn], 8), {grow: 0, shrink: 0, align: 3})
 
         // ---- 页签：0 = 下载（上面那整套）/ 1 = 历史 / 2 = 已下载（★ 2026-12-02）----
+        // 页签底色跟随主题（浅色保留原 #F5F6F8；深色用主题 bg ✓ 2026-12-29）
+        Theme dTh = SDL3.getTheme()
         tabs = SDL3.createTabControl({x: 0, y: 0, w: dw - 32, h: dh - 30, tabs: ["下载", "历史", "已下载"], active: 0,
-                                      show_header: true, border: false, bg_color: #F5F6F8FF})
+                                      show_header: true, border: false,
+                                      bg_color: (if dTh.name == "dark" then dTh.bg else #F5F6F8FF)})
         tabs.setPageLayout(0, page0)
         tabs.setPageLayout(1, buildHistoryPage())
         tabs.setPageLayout(2, buildFilesPage())
@@ -592,6 +595,11 @@ export struct DlWindow {
         background = false
         closing = false
         build()
+    }
+
+    // ★ 2026-12-29：主题切换时刷新下载窗口（独立 Window，主窗口 applyThemeAll 管不到它 ✓）
+    func refresh_theme() {
+        if dlg.ok { dlg.applyThemeAll(SDL3.getTheme()) }
     }
 
     // 排空下载通道 + 刷新控件（主界面每 120ms 调一次 ✓）

@@ -51,6 +51,11 @@ export struct LibraryWindow {
     Edit orgNameEdit
     Array[Array[string]] orgPlan = []
 
+    // ★ 2026-12-29：主题切换时刷新窗口控件（独立 Window，不随主窗口 applyThemeAll ✓）
+    func refresh_theme() {
+        if dlg.ok { dlg.applyThemeAll(SDL3.getTheme()) }
+    }
+
     func build() {
         int dw = 980
         int dh = 600

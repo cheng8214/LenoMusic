@@ -44,13 +44,14 @@
 //      用户正拖着时还会被反拽 ✗ ⇒ 本文件 **tick 绝不碰滑块的值**（只刷显示用标签 ✓）
 //   ② 唱片的转动靠 33ms 的 `animate()`（120ms 一拍太卡 ✗）；不播时立刻返回 ⇒ 不白转 ✓
 import dirs
+import files
 import maths
 import times
 import SDL3
 import "sdl_progress" as prgb          // 复用"画进任意矩形"的观感（与进度条控件同源 ✓）
 import "./player.leno" as pl
 use pl.Player
-use SDL3.(Event, Renderer, Label, Button, Slider, ProgressBar, Canvas, ListBox, AnchorBox, HBox, VBox, Scancode, Font, SDL_Rect)
+use SDL3.(Event, Renderer, Label, Button, Slider, ProgressBar, Canvas, ListBox, AnchorBox, HBox, VBox, Scancode, Font, SDL_Rect, Theme, Color)
 
 // 浮层尺寸与行高（✓）
 const float LIST_H = 154.0
@@ -77,6 +78,9 @@ const float INFO_W = 200.0
 // 进度条"点在条上"的手感余量（上下各放宽这么多像素 ⇒ 条子很细也不至于"差一点就点不中"✗）
 //   ★ 2026-10-11：用户口径 = **只有点在进度条那一条上才跳转**，画布里别处只给涟漪 ✓（见 on_click）
 const float SEEK_HIT_SLACK = 5.0
+
+// ★ 2026-12-29：主题判定（黑夜模式 / 浅色）—— 自绘颜色按当前主题取，切换后下一帧即生效 ✓
+func is_dark(): bool { return SDL3.getTheme().name == "dark" }
 
 export struct PlayerBar {
     // ===== 控件（build 之后才有值；字段默认值只能是常量 ⇒ 这里不初始化 ✓）=====
@@ -236,7 +240,7 @@ export struct PlayerBar {
                 if p is Player => qh {
                     string h = stream_hint(qh)
                     if h != "" and barHintFont.ok {
-                        r.drawText(barHintFont, h, ox + 2.0, oy + ch * 0.5 + 9.0, #6A7183FF)
+                        r.drawText(barHintFont, h, ox + 2.0, oy + ch * 0.5 + 9.0, SDL3.getTheme().txtDim)
                     }
                 }
             })
@@ -499,7 +503,47 @@ export struct PlayerBar {
                 notify_state()          // ★ 用户改了音量 ⇒ 让宿主记住（见 set_on_state_change ✓）
             })
             sync_icons(q)
+            refresh_theme()
         }
+    }
+
+    // ★ 2026-12-29：主题切换后重设本播放条里显式给过颜色的控件 + 透明画布底；
+    //   自绘颜色在 draw_* 里每帧现读当前主题 ✓
+    func refresh_theme() {
+        Theme th = SDL3.getTheme()
+        bool dk = th.name == "dark"
+        Color ibg = if dk then th.bg else #F0F0F5FF
+        Color ihov = if dk then SDL3.brighten(th.bg, 16) else #E2E5EBFF
+        Color iprs = if dk then SDL3.brighten(th.bg, 28) else #D3D7DEFF
+        btnPrev.set_bg_color(ibg); btnPrev.set_hover_color(ihov); btnPrev.set_pressed_color(iprs)
+        btnNext.set_bg_color(ibg); btnNext.set_hover_color(ihov); btnNext.set_pressed_color(iprs)
+        btnList.set_bg_color(ibg); btnList.set_hover_color(ihov); btnList.set_pressed_color(iprs)
+        btnLrc.set_bg_color(ibg); btnLrc.set_hover_color(ihov); btnLrc.set_pressed_color(iprs)
+        btnLoop.set_bg_color(ibg); btnLoop.set_hover_color(ihov); btnLoop.set_pressed_color(iprs)
+        if dk {
+            btnPlay.set_bg_color(#24384FFF); btnPlay.set_hover_color(#2C4561FF); btnPlay.set_pressed_color(#1E3145FF)
+        } else {
+            btnPlay.set_bg_color(#E6EEFAFF); btnPlay.set_hover_color(#D6E4F7FF); btnPlay.set_pressed_color(#C6DAF4FF)
+        }
+        if p is Player => q {
+            if q.loopMode != pl.LOOP_OFF { btnLoop.set_bg_color(if dk then SDL3.brighten(th.bg, 20) else #E4E6EAFF) }
+            btnPrev.set_image(icon_path("prev"))
+            btnNext.set_image(icon_path("next"))
+            btnList.set_image(icon_path("list"))
+            btnLrc.set_image(icon_path("lrc"))
+            btnLoop.set_image(icon_path(if q.loopMode == pl.LOOP_ONE then "loop_one" else "loop_all"))
+            btnPlay.set_image(icon_path(if q.playing then "pause" else "play"))
+        }
+        // 音量滑块（框架 Slider 原先没有颜色 setter；2026-12-29 已补 ✓）
+        volSld.set_track_color(#3A4050FF)
+        volSld.set_fill_color(th.accent)
+        volSld.set_thumb_color(if dk then #E6EAF2FF else #D8DCE8FF)
+        // Canvas.applyTheme 会把画布底设成不透明 bgInput ⇒ 这四块透明底必须再盖回透明 ✓
+        seekBar.set_bg_color(#00000000)
+        disc.set_bg_color(#00000000)
+        capSink.set_bg_color(#00000000)
+        lrcView.set_bg_color(#00000000)
+        SDL3.markFrameRedraw()
     }
 
     // 建一个"只有图标"的按钮（24px 图标 1:1 显示 ⇒ 最清晰 ✓）
@@ -533,8 +577,13 @@ export struct PlayerBar {
     }
 
     func icon_path(string name): string {
-        if imgDir == "" { return name + ".png" }
-        return dirs.join(imgDir, name + ".png")
+        string base = if imgDir == "" then name + ".png" else dirs.join(imgDir, name + ".png")
+        // 黑夜模式用浅色版图标（`*_dark.png`，由原图标反色/提亮而来；缺失则回退原图 ✓）
+        if is_dark() {
+            string dp = if imgDir == "" then name + "_dark.png" else dirs.join(imgDir, name + "_dark.png")
+            if files.exists(dp) { return dp }
+        }
+        return base
     }
 
     // 歌单要显示的曲目名（与 `Player.list` **同序** ⇒ 下标一一对应 ✓）
@@ -841,9 +890,27 @@ export struct PlayerBar {
     //   ⚠ 平滑上滚：整块按 `lrcSmooth`（句内进度 ✓，折行的当前句按行数摊平 ✓）+ `lrcWheel` 平移 ✓
     func draw_lyrics(Renderer r, float ox, float oy, float cw, float ch) {
         if cw < 60.0 or ch < 60.0 { return }
-        r.setColor(#FFFFFFFF)
+        Theme th = SDL3.getTheme()
+        bool dk = th.name == "dark"
+        Color cCard = if dk then th.bgAlt else #FFFFFFFF          // 歌词卡片底
+        Color cEdge = if dk then th.border else #E2E5EBFF
+        Color cDim = if dk then #9AA3B2FF else #9AA0AEFF
+        Color cPillBg = if dk then #243447FF else #EAF1FCFF
+        Color cPillBd = if dk then #3D5A80FF else #C8D9F2FF
+        Color cPillTx = if dk then #7FBFFFFF else #2A6CC8FF
+        Color cHint = if dk then #9AA3B2FF else #B6BCC8FF
+        Color cFar = if dk then #6F7B90FF else #A9B7CCFF
+        Color cCur = if dk then #F2F5FAFF else #1B2233FF
+        Color cNear = if dk then #9AA4B5FF else #6A7183FF
+        Color cTiny = if dk then #8A93A5AA else #A2A8B5AA
+        Color cPill2Tx = if dk then #D0D6E2FF else #4A5566FF
+        Color cPinOffTx = if dk then #A9B2C0FF else #7A8494FF
+        float ar = _float(SDL3.colorR(th.accent)) / 255.0
+        float ag = _float(SDL3.colorG(th.accent)) / 255.0
+        float ab = _float(SDL3.colorB(th.accent)) / 255.0
+        r.setColor(cCard)
         r.fillRoundedRect(ox, oy, cw, ch, 10.0)
-        r.setColor(#E2E5EBFF)
+        r.setColor(cEdge)
         r.drawRoundedRect(ox + 0.5, oy + 0.5, cw - 1.0, ch - 1.0, 10.0)
         pinX = -1.0
         pinY = -1.0
@@ -855,19 +922,19 @@ export struct PlayerBar {
         if p is Player => q { n = q.lyric_count() }
         if n <= 0 {
             // ---- 没歌词：给一句说明 + **一颗能直接下歌词的药丸**（复用宿主的"只下歌词"流程 ✓）----
-            r.drawTextCentered(lrcFontMid, "这首歌没有歌词", ox, cw, oy + ch * 0.5 - 40.0, #9AA0AEFF)
+            r.drawTextCentered(lrcFontMid, "这首歌没有歌词", ox, cw, oy + ch * 0.5 - 40.0, cDim)
             float bw = 138.0
             float bh = 32.0
             float bx = ox + (cw - bw) * 0.5
             float by = oy + ch * 0.5 - 4.0
-            r.setColor(#EAF1FCFF)
+            r.setColor(cPillBg)
             r.fillRoundedRect(bx, by, bw, bh, 16.0)
-            r.setColor(#C8D9F2FF)
+            r.setColor(cPillBd)
             r.drawRoundedRect(bx + 0.5, by + 0.5, bw - 1.0, bh - 1.0, 16.0)
-            r.drawTextCentered(lrcFontMid, "立即下载歌词", ox, cw, by + (bh - lrcHMid) * 0.5, #2A6CC8FF)
+            r.drawTextCentered(lrcFontMid, "立即下载歌词", ox, cw, by + (bh - lrcHMid) * 0.5, cPillTx)
             pillFetchX = bx - ox
             pillFetchY = by - oy
-            r.drawTextCentered(lrcFontSmall, "（拿不到这首的行信息时，请到搜索结果里右键「下载歌词」）", ox, cw, by + bh + 12.0, #B6BCC8FF)
+            r.drawTextCentered(lrcFontSmall, "（拿不到这首的行信息时，请到搜索结果里右键「下载歌词」）", ox, cw, by + bh + 12.0, cHint)
             return
         }
         // 浮层刚开、或 tick 还没轮到 ⇒ 就地补算一次（不然会画成空白 ✗）
@@ -891,7 +958,7 @@ export struct PlayerBar {
             float bandH = _float(lrcCurRows) * LRC_ROW - 6.0
             float bandTop = centerY + rowsC * LRC_ROW - shift - bandH * 0.5
             float a = lrcFade
-            r.setColorFloat(0.24, 0.51, 0.86, 0.30 + 0.60 * a)
+            r.setColorFloat(ar, ag, ab, 0.30 + 0.60 * a)
             r.fillRoundedRect(ox + 10.0, bandTop + 6.0, 3.0, bandH - 12.0, 1.5)
         }
         // ---- ②③④ 逐"文本行"画字 ----
@@ -914,7 +981,7 @@ export struct PlayerBar {
                     var[float, float](w0, _h0) = lrcFontBig.measureString(tx)
                     float tx0 = ox + (cw - w0) * 0.5
                     float y0 = y - lrcHBig * 0.5                // ★ 按**实测行高**居中（先前写死 -12 ⇒ 偏下 ✗）
-                    r.drawText(lrcFontBig, tx, tx0, y0, #A9B7CCFF)
+                    r.drawText(lrcFontBig, tx, tx0, y0, cFar)
                     int rch = tx.len()
                     if rch > 0 {
                         float here = sungF - _float(charsBefore)   // 本行"已唱多少字"（浮点 ✓ 亚字素 ✓）
@@ -931,25 +998,28 @@ export struct PlayerBar {
                             rc2.w = _int(wx + 1.0)
                             rc2.h = _int(ch)
                             r.pushClipRect(rc2.to_ptr())      // push/pop 会 flush 批次 ⇒ 裁剪对文字生效 ✓
-                            r.drawText(lrcFontBig, tx, tx0, y0, #1B2233FF)
+                            r.drawText(lrcFontBig, tx, tx0, y0, cCur)
                             r.popClipRect()
                             rc2.free()                        // 一次一分配一释放（框架本身也是这么干的 ✓ 不漏 ✗）
                         }
                     }
                     charsBefore = charsBefore + rch
                 } eif dist == 1 {
-                    r.drawTextCentered(lrcFontMid, tx, ox, cw, y - lrcHMid * 0.5, #6A7183FF)
+                    r.drawTextCentered(lrcFontMid, tx, ox, cw, y - lrcHMid * 0.5, cNear)
                 } else {
-                    r.drawTextCentered(lrcFontSmall, tx, ox, cw, y - lrcHSmall * 0.5, #A2A8B5AA)
+                    r.drawTextCentered(lrcFontSmall, tx, ox, cw, y - lrcHSmall * 0.5, cTiny)
                 }
             }
             ri = ri + 1
         }
         // ---- ⑤ 上下渐隐带 ----
         int k = 0
+        float cbr = _float(SDL3.colorR(cCard)) / 255.0
+        float cbg = _float(SDL3.colorG(cCard)) / 255.0
+        float cbb = _float(SDL3.colorB(cCard)) / 255.0
         while k < 5 {
             float fa = 0.92 - _float(k) * 0.185
-            r.setColorFloat(1.0, 1.0, 1.0, fa)
+            r.setColorFloat(cbr, cbg, cbb, fa)
             r.fillRect(ox + 1.0, oy + 1.0 + _float(k) * 5.0, cw - 2.0, 5.0)
             r.fillRect(ox + 1.0, oy + ch - 6.0 - _float(k) * 5.0, cw - 2.0, 5.0)
             k = k + 1
@@ -960,12 +1030,12 @@ export struct PlayerBar {
             float bh2 = 26.0
             float bx2 = ox + cw - bw2 - 12.0
             float by2 = oy + ch - bh2 - 10.0
-            r.setColorFloat(0.55, 0.62, 0.74, 0.22)
+            if dk { r.setColorFloat(0.72, 0.77, 0.86, 0.16) } else { r.setColorFloat(0.55, 0.62, 0.74, 0.22) }
             r.fillRoundedRect(bx2, by2, bw2, bh2, 13.0)
             //   ★ 纯文本歌词没有"当前句" ⇒ 这颗药丸的意思是"回到**开头**"（同一件事：lrcWheel 归零 ✓）
             string pillTx = "回到当前句"
             if lrcUntimed { pillTx = "回到开头" }
-            r.drawTextCentered(lrcFontSmall, pillTx, bx2, bw2, by2 + (bh2 - lrcHSmall) * 0.5, #4A5566FF)
+            r.drawTextCentered(lrcFontSmall, pillTx, bx2, bw2, by2 + (bh2 - lrcHSmall) * 0.5, cPill2Tx)
             pillBackX = bx2 - ox
             pillBackY = by2 - oy
         }
@@ -983,17 +1053,17 @@ export struct PlayerBar {
             float pxx = ox + cw - 10.0
             float pyt = oy + 14.0
             float ph = ch - 28.0
-            r.setColorFloat(0.42, 0.48, 0.58, 0.30)
+            if dk { r.setColorFloat(0.62, 0.68, 0.78, 0.26) } else { r.setColorFloat(0.42, 0.48, 0.58, 0.30) }
             r.fillRoundedRect(pxx, pyt, pw, ph, 2.0)
             float pr = posL / dur
             if pr > 1.0 { pr = 1.0 }
             if pr < 0.0 { pr = 0.0 }
-            r.setColorFloat(0.24, 0.51, 0.86, 0.75)
+            r.setColorFloat(ar, ag, ab, 0.80)
             r.fillRoundedRect(pxx, pyt, pw, ph * pr, 2.0)
         }
         // ---- ⑦ 空档提示（顶部居中；画在渐隐带**之后** ✓ 免得被压暗 ✗）----
         if lrcStage != "" {
-            r.drawTextCentered(lrcFontSmall, lrcStage, ox, cw, oy + 7.0, #9AA0AEFF)
+            r.drawTextCentered(lrcFontSmall, lrcStage, ox, cw, oy + 7.0, cDim)
         }
         // ---- ⑬ "固定"药丸（右上角 ✓ 点一下 = 点别处不自动收 ✓）----
         float pw3 = 52.0
@@ -1001,13 +1071,13 @@ export struct PlayerBar {
         float px3 = ox + cw - pw3 - 12.0
         float py3 = oy + 7.0
         if lrcPinned {
-            r.setColorFloat(0.24, 0.51, 0.86, 0.22)
+            r.setColorFloat(ar, ag, ab, 0.28)
             r.fillRoundedRect(px3, py3, pw3, ph3, 11.0)
-            r.drawTextCentered(lrcFontSmall, "已固定", px3, pw3, py3 + (ph3 - lrcHSmall) * 0.5, #2A6CC8FF)
+            r.drawTextCentered(lrcFontSmall, "已固定", px3, pw3, py3 + (ph3 - lrcHSmall) * 0.5, cPillTx)
         } else {
-            r.setColorFloat(0.55, 0.62, 0.74, 0.14)
+            if dk { r.setColorFloat(0.72, 0.77, 0.86, 0.14) } else { r.setColorFloat(0.55, 0.62, 0.74, 0.14) }
             r.fillRoundedRect(px3, py3, pw3, ph3, 11.0)
-            r.drawTextCentered(lrcFontSmall, "固定", px3, pw3, py3 + (ph3 - lrcHSmall) * 0.5, #7A8494FF)
+            r.drawTextCentered(lrcFontSmall, "固定", px3, pw3, py3 + (ph3 - lrcHSmall) * 0.5, cPinOffTx)
         }
         pinX = px3 - ox
         pinY = py3 - oy
@@ -1174,14 +1244,14 @@ export struct PlayerBar {
             lastLoopMode = q.loopMode
             if q.loopMode == pl.LOOP_ONE {
                 btnLoop.set_image(icon_path("loop_one"))
-                btnLoop.set_bg_color(#E4E6EAFF)          // 激活态：比页面深一档 ✓
+                btnLoop.set_bg_color(if is_dark() then SDL3.brighten(SDL3.getTheme().bg, 20) else #E4E6EAFF)  // 激活态 ✓
             } eif q.loopMode == pl.LOOP_ALL {
                 btnLoop.set_image(icon_path("loop_all"))
-                btnLoop.set_bg_color(#E4E6EAFF)          // 同上 ✓
+                btnLoop.set_bg_color(if is_dark() then SDL3.brighten(SDL3.getTheme().bg, 20) else #E4E6EAFF)  // 同上 ✓
             } else {
                 // "循环：关" = 跟其它图标按钮/页面**同款背景色** ⇒ 看着就是"普通按钮、没开循环" ✓
                 btnLoop.set_image(icon_path("loop_all"))
-                btnLoop.set_bg_color(#F0F0F5FF)
+                btnLoop.set_bg_color(if is_dark() then SDL3.getTheme().bg else #F0F0F5FF)
             }
         }
     }
@@ -1512,19 +1582,27 @@ export struct PlayerBar {
 
     func draw_seek(Renderer r, float ox, float oy, float cw, float ch, float ratio, bool playing) {
         if cw <= 2.0 or ch <= 2.0 { return }
+        Theme th = SDL3.getTheme()
+        bool dk = th.name == "dark"
+        Color cTrk = if dk then #3A4050FF else #D5D9E0FF
+        Color cHi = if dk then #4A5060FF else #EBEEF3FF
+        Color cTop = if dk then #74B8FFFF else #5FA0ECFF
+        float ar = _float(SDL3.colorR(th.accent)) / 255.0
+        float ag = _float(SDL3.colorG(th.accent)) / 255.0
+        float ab = _float(SDL3.colorB(th.accent)) / 255.0
         float bh = seek_bar_h()                        // 悬停变粗（与命中判定共用一处 ✓）
         float by = oy + (ch - bh) * 0.5                // 垂直居中 ✓（在行里跟文字对齐 ✓）
         float rad = bh * 0.5
         float rt = ratio
         if rt < 0.0 { rt = 0.0 }
         if rt > 1.0 { rt = 1.0 }
-        prgb.drawBar(r, ox, by, cw, bh, rt, #D5D9E0FF, #3C82DCFF)   // ① 底（含已播段 ✓）
-        r.setColor(#EBEEF3FF)                                        // ② 上缘高光
+        prgb.drawBar(r, ox, by, cw, bh, rt, cTrk, th.accent)   // ① 底（含已播段 ✓）
+        r.setColor(cHi)                                        // ② 上缘高光
         r.fillRoundedRect(ox + rad, by + bh * 0.20, cw - rad * 2.0, bh * 0.26, bh * 0.13)
         float fw = cw * rt
         if fw < bh { fw = bh }
         if rt > 0.0 {
-            r.setColor(#5FA0ECFF)                                    // ③ 伪渐变（上半档更亮 ✓）
+            r.setColor(cTop)                                    // ③ 伪渐变（上半档更亮 ✓）
             r.fillRoundedRect(ox + rad * 0.35, by + bh * 0.16, fw - rad * 0.7, bh * 0.34, bh * 0.17)
         }
         if playing and fw > 8.0 {                                    // ④ 扫光（播放中才有 ✓）
@@ -1544,11 +1622,11 @@ export struct PlayerBar {
             float hy = by + rad
             float pulse = 0.5 + 0.5 * maths.sin(fxT * 2.6)
             float glow = rad * (if playing then 1.15 + 1.25 * pulse else 1.5)
-            r.setColorFloat(0.24, 0.51, 0.86, 0.32)
+            r.setColorFloat(ar, ag, ab, 0.32)
             r.fillCircle(hx, hy, glow)
             r.setColor(#FFFFFFFF)
             r.fillCircle(hx, hy, rad * 0.88)
-            r.setColor(#3C82DCFF)
+            r.setColor(th.accent)
             r.fillCircle(hx, hy, rad * 0.42)
         }
         if clickFx >= 0.0 {                                          // ⑥ 点击涟漪（两圈描边 ✓）
@@ -1559,7 +1637,7 @@ export struct PlayerBar {
             float ry = by + rad
             if clickCy >= 0.0 { ry = oy + clickCy }
             float rr2 = rad * (1.6 + 9.0 * clickT)
-            r.setColorFloat(0.24, 0.51, 0.86, 0.55 * (1.0 - clickT))
+            r.setColorFloat(ar, ag, ab, 0.55 * (1.0 - clickT))
             r.drawCircle(rx, ry, rr2)
             r.drawCircle(rx, ry, rr2 - 1.5)
         }

@@ -9,7 +9,7 @@ import "SDL3" as SDL3
 import dirs
 import "Sys" as Sys          // ★ 2026-12-02：发行页链接点一下用系统浏览器打开
 import "./dl_version.leno" as ver  // ★ 2026-12-28：版本号唯一事实来源（CLI/标题栏/关于同源 ✓）
-use SDL3.(Window, OverlayDialog, VBox, ScrollView, LinkButton)
+use SDL3.(Window, OverlayDialog, VBox, ScrollView, LinkButton, Theme, Color)
 
 const APP_VERSION = ver.APP_VERSION
 
@@ -53,10 +53,8 @@ const Array[string] DISCLAIMER = [
     "· 若权利人认为本工具不妥，请联系作者删除。"
 ]
 
-// 次要文字色（与主界面同一口径：#5A5A5A 在浅色底上够清楚又不抢主文字 ✓）
-const COLOR_DIM = #5A5A5AFF
-// 分隔线色（与标题栏那条发丝线同色 ⇒ 全应用一个观感 ✓）
-const COLOR_LINE = #D5D8DFFF
+// ★ 2026-12-29：次要文字色 / 分隔线色改为跟随当前主题（见 build_body 的 cDim / cLine）；
+//   原来写死浅色 #5A5A5A / #D5D8DF ⇒ 黑夜模式下文字发糊、分隔线刺眼 ✗
 
 // 数组 → 多行文本（Label 认 `\n` ✓ 见 sdl_label 的 wrap/多行那条路 ✓）
 func joinlines(Array[string] ls): string {
@@ -98,6 +96,9 @@ export func show_about_overlay(Window parent) {
 }
 
 func build_body(OverlayDialog ov): VBox {
+    Theme bth = SDL3.getTheme()
+    Color cDim = bth.txtDim
+    Color cLine = bth.sep
     int dw = 560
     int dh = 400
     // ★ 2026-12-02：内容加了「LenoLang 发行信息」后超过卡片高度 ⇒ 正文放 ScrollView（底部关闭按钮固定 ✓）
@@ -115,31 +116,31 @@ func build_body(OverlayDialog ov): VBox {
     var htext = SDL3.createVBox({pad_x: 0, pad_y: 0, spacing: 2})
     htext.add(SDL3.createLabel({text: "Leno 音乐下载器", font_size: 18}), {grow: 0, shrink: 0, align: 0})
     htext.add(SDL3.createLabel({text: "v" + APP_VERSION + " · Apache-2.0 许可 · 搜索 / 试听 / 下载 / 播放（GUI 与 CLI 共用同一套引擎）",
-                                font_size: 11, text_color: COLOR_DIM, wrap: true, wrap_w: innerW - 56.0}),
+                                font_size: 11, text_color: cDim, wrap: true, wrap_w: innerW - 56.0}),
               {grow: 0, shrink: 0, align: 0})
     head.add(htext, {grow: 1, shrink: 1, align: 1})
     root.add(head, {grow: 0, shrink: 0, align: 3})
 
     // ---- ② 致谢 ----
-    root.add(SDL3.createSeparator({w: 100, color: COLOR_LINE}), {grow: 0, shrink: 0, align: 3})
+    root.add(SDL3.createSeparator({w: 100, color: cLine}), {grow: 0, shrink: 0, align: 3})
     root.add(SDL3.createLabel({text: "致谢（这份工具的每一块都不是凭空来的）", font_size: 13}),
              {grow: 0, shrink: 0, align: 0})
-    root.add(SDL3.createLabel({text: joinlines(CREDITS), font_size: 12, text_color: COLOR_DIM,
+    root.add(SDL3.createLabel({text: joinlines(CREDITS), font_size: 12, text_color: cDim,
                                wrap: true, wrap_w: innerW}),
              {grow: 0, shrink: 0, align: 0})
 
     // ---- ③ 免责声明 ----
-    root.add(SDL3.createSeparator({w: 100, color: COLOR_LINE}), {grow: 0, shrink: 0, align: 3})
+    root.add(SDL3.createSeparator({w: 100, color: cLine}), {grow: 0, shrink: 0, align: 3})
     root.add(SDL3.createLabel({text: "免责声明", font_size: 13}), {grow: 0, shrink: 0, align: 0})
-    root.add(SDL3.createLabel({text: joinlines(DISCLAIMER), font_size: 12, text_color: COLOR_DIM,
+    root.add(SDL3.createLabel({text: joinlines(DISCLAIMER), font_size: 12, text_color: cDim,
                                wrap: true, wrap_w: innerW}),
              {grow: 0, shrink: 0, align: 0})
 
     // ---- ④ 开发环境：LenoLang 最新发行版（★ 2026-12-02）----
-    root.add(SDL3.createSeparator({w: 100, color: COLOR_LINE}), {grow: 0, shrink: 0, align: 3})
+    root.add(SDL3.createSeparator({w: 100, color: cLine}), {grow: 0, shrink: 0, align: 3})
     root.add(SDL3.createLabel({text: "开发环境 · LenoLang v" + LANG_VERSION + " 已发布", font_size: 13}),
              {grow: 0, shrink: 0, align: 0})
-    root.add(SDL3.createLabel({text: joinlines(LANG_NOTES), font_size: 12, text_color: COLOR_DIM,
+    root.add(SDL3.createLabel({text: joinlines(LANG_NOTES), font_size: 12, text_color: cDim,
                                wrap: true, wrap_w: innerW}),
              {grow: 0, shrink: 0, align: 0})
     root.add(link("官网下载页（s4.v100.vip:19416/download.html）", LANG_URL_SITE),
@@ -147,7 +148,7 @@ func build_body(OverlayDialog ov): VBox {
     root.add(link("Windows x64 直链（15.46 MB）", LANG_URL_ZIP), {grow: 0, shrink: 0, align: 0})
     root.add(link("Gitee 发行页", LANG_URL_GITEE), {grow: 0, shrink: 0, align: 0})
     root.add(link("GitHub 发行页", LANG_URL_GITHUB), {grow: 0, shrink: 0, align: 0})
-    root.add(SDL3.createLabel({text: "（链接点击后用系统默认浏览器打开 ✓）", font_size: 11, text_color: COLOR_DIM}),
+    root.add(SDL3.createLabel({text: "（链接点击后用系统默认浏览器打开 ✓）", font_size: 11, text_color: cDim}),
              {grow: 0, shrink: 0, align: 0})
 
     // ---- ⑤ 按钮行：固定在最下面（正文滚动，按钮不动 ✓）----

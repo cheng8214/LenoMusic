@@ -71,7 +71,7 @@ import "./dl_flow.leno" as dlf               // 下载编排 + 边下边播（�
 import "./tray.leno" as tray                 // ★ 2026-12-26：系统托盘（平台差异封装在那边 ✓ 见其文件头）
 import "./dl_version.leno" as ver            // ★ 2026-12-28：版本号唯一来源 + 服务端更新检查 ✓
 
-use SDL3.(Event, Renderer, Window, TitleBar, Label, Button, CheckBox, Table, ProgressBar, HBox, VBox, Edit, SpinBox, Separator, Scancode, ComboBox, ImageView)
+use SDL3.(Event, Renderer, Window, TitleBar, Label, Button, CheckBox, Table, ProgressBar, HBox, VBox, Edit, SpinBox, Separator, Scancode, ComboBox, ImageView, Theme)
 use dlw.DlWindow
 use pb.PlayerBar
 use dlset.DlSettings
@@ -158,6 +158,7 @@ struct MusicDlApp {
     Label dirLbl
     ProgressBar busyBar          // 忙指示：搜索进度 + 下载进度**共用** ⇒ 留在这儿，搜索页只写它的值 ✓
     string rowIcon = ""          // 歌名前的行图标（搜索表用 ✓ 见 setupUI）
+    string aboutIconPath = ""    // 「关于」图片图标路径（黑夜模式改回内置矢量 "info" ✓ 2026-12-29）
     string outdir = ""
 
     // ===== ★ 2026-10-11：可记忆状态的"攒批落盘"与窗口尺寸快照（见 mark_dirty / persist_all）=====
@@ -237,6 +238,8 @@ struct MusicDlApp {
         }
         // ---- ★ 输出目录 ----
         s.outdir = outdir
+        // ---- ★ 2026-12-29：黑夜模式（标题栏太阳按钮切换也要记住 ✓）----
+        s.dark = cfg.dark
         // ---- ★ 窗口尺寸（用 resize 事件里的**快照**，不是现问窗口 ✓ 见 winW ✓）----
         s.winW = winW
         s.winH = winH
@@ -907,6 +910,43 @@ struct MusicDlApp {
         SDL3.markFrameRedraw()
     }
 
+    // ★ 2026-12-29（issue #33）：黑夜模式切换 —— 全局主题 + 各独立窗口/自绘组件一起刷新 ✓
+    //   浅色时标题栏保留原自定义灰蓝配色；深色用框架主题色，并把「关于」图片图标换成矢量 info
+    func restyle_titlebar() {
+        titleBar.set_action_tip("theme", if cfg.dark then "切换到浅色模式（白昼）" else "切换到黑夜模式")
+        if cfg.dark {
+            titleBar.applyTheme(SDL3.getTheme())
+            if aboutIconPath != "" { titleBar.set_action_icon("about", "info") }
+            return
+        }
+        titleBar.set_bg_color(#E8E8EEFF)
+        titleBar.set_text_color(#1E1E28FF)
+        titleBar.set_icon_color(#3C414BFF)
+        titleBar.set_separator_color(#D5D8DFFF)
+        titleBar.set_hover_color(#D9DBE3FF)
+        titleBar.set_close_hover_color(#FDE7E9FF)
+        if aboutIconPath != "" { titleBar.set_action_icon("about", aboutIconPath) }
+    }
+
+    func apply_theme_all() {
+        Theme t = if cfg.dark then SDL3.darkTheme() else SDL3.lightTheme()
+        win.applyThemeAll(t)
+        restyle_titlebar()
+        if pbar is PlayerBar => b { b.refresh_theme() }
+        if flow is DlFlow => f { f.refresh_theme() }
+        if impWin is ImportWindow => iw0 { iw0.refresh_theme() }
+        if libWin is LibraryWindow => lw0 { lw0.refresh_theme() }
+    }
+
+    // ★ 2026-12-29（用户要求）：标题栏太阳按钮 = 黑夜 / 白昼一键切换（立即生效 + 立刻落盘 ✓）
+    func onToggleTheme() {
+        cfg.dark = not cfg.dark
+        apply_theme_all()
+        persist_all()
+        stateLbl.set_text(if cfg.dark then "已切换到黑夜模式" else "已切换到浅色模式（白昼）")
+        SDL3.markFrameRedraw()
+    }
+
     func onSettings() {
         dlswin.show_settings_overlay(win, cache_dir_now(), func(DlSettings s) {
             cfg = s
@@ -922,7 +962,9 @@ struct MusicDlApp {
             //   ⚠ `set_checked` 是纯赋值（不触发 on_change ✓ 见 sdl_checkbox）⇒ 不会反向写盘循环 ✓
             lyricBox.set_checked(cfg.lyric)
             if page is SearchPage => sp { sp.set_instant_search(cfg.instantSearch) }
+            apply_theme_all()                      // ★ 2026-12-29：主题切换立即生效 ✓
             string extra = if cfg.lyric then "，默认带歌词" else ""
+            if cfg.dark { extra = extra + "，黑夜模式" }
             stateLbl.set_text("设置已保存：并行 " + _str(cfg.workers) + " 线程" + extra
                               + "；试听缓存：" + cache_dir_now())
             SDL3.markFrameRedraw()
@@ -972,6 +1014,9 @@ struct MusicDlApp {
             print("[musicdl] 图标资源缺失：" + imgDir + "（打包请声明 resource.toml 的 [pack] resources）\n")
         }
         if dlShot != "" { print("[musicdl] 图标目录（自检）：" + imgDir + "\n") }
+        aboutIconPath = iconAbout
+        Theme cth = SDL3.getTheme()
+        bool cdk = cth.name == "dark"
         titleBar = SDL3.createTitleBar({
             title: "Leno 音乐下载器  v" + ver.APP_VERSION, h: 36, font_size: 15, icon_size: 19,
             // ★ 标题前的应用图标（2026-10-07 新增）：只有文字时标题前面空一块、观感差 ✗
@@ -983,23 +1028,24 @@ struct MusicDlApp {
             //   ⚠ 用浅灰（#E8E8EE，浅色主题的 bgAlt）而不是纯白：白条**比页面还亮**，反而"浮"起来 ✗；
             //     浅灰正好比页面(#F0F0F5)深一档 ⇒ 一条明确的"工具条"，也是 Win11/macOS 的做法 ✓
             //   ⚠ 各键都是**框架现成的入口**（见 sdl_titlebar 的 _opts_keys ✓）
-            bg_color: #E8E8EEFF,
-            text_color: #1E1E28FF,          // 浅色主题的主文字色（与页面同源 ✓）
+            // ★ 2026-12-29：浅色保留原自定义配色；黑夜模式用框架深色主题色（bgHeader / txt / sep …）
+            bg_color: if cdk then cth.bgHeader else #E8E8EEFF,
+            text_color: if cdk then cth.txt else #1E1E28FF,
             //   ⚠ `icon_color` **只管矢量图标**（窗口三键 + 内置矢量动作）——图片图标是按原色画的 ✗
             //     （实测：download.png/setting.png 是**纯白** glyph，放浅色栏上直接"消失" ✗）
             //     ⇒ 两个动作按钮改用**内置矢量名**（"download"/"settings"）⇒ 跟着这个色走、永不会白 ✓
-            icon_color: #3C414BFF,          // 深灰而不纯黑，浅底上更耐看 ✓
-            sep_color: #D5D8DFFF,     // 发丝分隔线（比底色深一档 ⇒ 与页面分开 ✓）
-            hover_color: #D9DBE3FF,         // 悬停：再深一档灰 ✓
-            //   关闭键悬停：用**浅红**而不是深红 —— 图标色是深的，压在深红上会糊成一片 ✗
-            //   （框架的关闭图标不随悬停换色 ⇒ 浅红底 + 深 ✕ 才看得清 ✓）
-            close_hover_color: #FDE7E9FF,
+            icon_color: if cdk then SDL3.darken(cth.txt, 64) else #3C414BFF,
+            sep_color: if cdk then cth.sep else #D5D8DFFF,     // 发丝分隔线
+            hover_color: if cdk then cth.bgHover else #D9DBE3FF,
+            close_hover_color: if cdk then cth.btnDanger else #FDE7E9FF,
             actions: [
                 {id: "download", icon: "download", tip: "下载勾选的歌（打开下载窗口；已开着就切到前台）"},
                 {id: "settings", icon: "settings", tip: "设置：并行下载线程数、默认是否带歌词"},
                 // ★ 「关于」放**最后**（= 最靠内、紧挨设置 ✓ 用户 2026-10-09：放设置旁边 ✓）
-                //   ⚠ 这里是**图片路径**（不是内置矢量名）⇒ 按原色画、不吃 `icon_color`（见上面 iconAbout ✓）
-                {id: "about", icon: iconAbout, tip: "关于：版本 / 致谢 / 免责声明"}
+                //   ⚠ 浅色用图片路径（按原色画）；黑夜模式图标是深色 glyph 看不清 ⇒ 换内置矢量 "info"（跟着 icon_color ✓）
+                {id: "about", icon: if cdk then "info" else iconAbout, tip: "关于：版本 / 致谢 / 免责声明"},
+                // ★ 2026-12-29（用户要求）：标题栏主题切换按钮（放在最左/最靠内，紧挨关于 ✓）
+                {id: "theme", icon: "sun", tip: if cdk then "切换到浅色模式（白昼）" else "切换到黑夜模式"}
             ]
         })
         titleBar.on_action(func(string id) {
@@ -1007,6 +1053,7 @@ struct MusicDlApp {
             if id == "download" { onDownloadAction() }
             eif id == "settings" { onSettings() }
             eif id == "about" { onAbout() }
+            eif id == "theme" { onToggleTheme() }
         })
         win.add(titleBar)
         float titleH = titleBar.get_h()
@@ -1219,11 +1266,12 @@ struct MusicDlApp {
         //     判据用文档给的那条（打包指南 §7）：**打包后 `res_dir() != script_dir()`** ✓
         if dirs.res_dir() != dirs.script_dir() { _console(false) }
         SDL3.ttfInit()
-        SDL3.setTheme(SDL3.lightTheme())
         // 读设置（文件不存在 / 坏了 ⇒ 出厂默认 ✓，见 dl_settings.load）——**建窗口之前**读：
         //   ① "默认带歌词"要能直接套到工具栏那个勾选框上（setupUI 之前 ✓ 老口径 ✓）
         //   ② ★ 2026-10-11：**窗口尺寸**也要在这儿定（createWindow 就得给 w/h ✓）
+        //   ③ ★ 2026-12-29：黑夜模式（issue #33）—— 建任何控件之前就把当前主题定下来 ✓
         cfg = dlset.load()
+        SDL3.setTheme(if cfg.dark then SDL3.darkTheme() else SDL3.lightTheme())
         // ★ 2026-12-02：下载文件名顺序要在**任何下载发生之前**交给引擎（线程里读模块级变量 ✓）
         eng.set_name_order(cfg.nameorder)
         eng.set_lyric_mode(cfg.lyricmode)      // ★ 2026-12-02：歌词模式（原文 / 译文 / 双语）

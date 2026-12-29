@@ -170,6 +170,17 @@ main() {
     assert_eq(cfg.save(inst2), true)
     assert_eq(cfg.load().instantSearch, false)     // 老配置缺键 / 关掉 ⇒ 默认关 ✓
 
+    // ---- 黑夜模式（★ 2026-12-29；默认关）----
+    DlSettings dk0 = new DlSettings()
+    assert_eq(dk0.dark, false)
+    DlSettings dk1 = new DlSettings()
+    dk1.dark = true
+    assert_eq(cfg.save(dk1), true)
+    assert_eq(cfg.load().dark, true)
+    DlSettings dk2 = new DlSettings()
+    assert_eq(cfg.save(dk2), true)
+    assert_eq(cfg.load().dark, false)
+
     // 还原用户原来的设置（字段级 ✓；因为不补写 sources 键，默认行为也不会被改掉 ✓）
     cfg.save(keep)
     DlSettings fin = cfg.load()

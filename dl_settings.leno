@@ -99,6 +99,8 @@ export struct DlSettings {
     int importDelay = 1500     // 每次搜索后的间隔（毫秒；风控用）
     int importLimit = 10       // 每源候选数
     int importWorkers = 2      // 同时匹配几行
+    // ★ 2026-12-29：黑夜模式（深色界面；issue #33）—— 默认关（老配置缺字段走浅色 ✓）
+    bool dark = false
 }
 
 // 界面字号钳位（脏值回落 100 ✓）
@@ -298,6 +300,8 @@ export func load(): DlSettings {
         if m.has("importDelay") { s.importDelay = clamp_import_delay(jsons.get_int(m, "importDelay", s.importDelay)) }
         if m.has("importLimit") { s.importLimit = clamp_import_limit(jsons.get_int(m, "importLimit", s.importLimit)) }
         if m.has("importWorkers") { s.importWorkers = clamp_import_workers(jsons.get_int(m, "importWorkers", s.importWorkers)) }
+        // ★ 2026-12-29：黑夜模式（缺键 ⇒ 保持默认关 ✓）
+        if m.has("dark") { s.dark = jsons.get_bool(m, "dark", s.dark) }
     }
     return s
 }
@@ -337,7 +341,8 @@ export func save(DlSettings s): bool {
                                         importSrcs: s.importSrcs,
                                         importDelay: clamp_import_delay(s.importDelay),
                                         importLimit: clamp_import_limit(s.importLimit),
-                                        importWorkers: clamp_import_workers(s.importWorkers)})
+                                        importWorkers: clamp_import_workers(s.importWorkers),
+                                        dark: s.dark})
     } catch e {
         return false
     }
