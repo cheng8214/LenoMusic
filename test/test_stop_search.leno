@@ -8,8 +8,13 @@
 import SDL3
 import threads
 import times
+import dirs
 import "../search_page.leno" as spg
 import "../songrow.leno" as srow
+import "../dl_engine.leno" as eng
+import "../plugin_provider.leno" as pp
+import "../source_provider.leno" as sprov
+use sprov.SourceProvider
 
 int PASSED = 0
 int FAILED = 0
@@ -42,6 +47,13 @@ func fake_probe(Array[Array[string]] rows, Atomic cancel): Array[Array[string]] 
 }
 
 main() {
+    // 音源列表来自加密音源模块包（拆分后主仓不再内置音源）
+    string root = dirs.abspath(dirs.join(_str(dirs.script_dir()), ".."))
+    pp.set_plugin_bin(dirs.join(dirs.join(root, "plugins"), "sources.bin"))
+    SourceProvider sp = pp.create_plugin_provider()
+    eng.set_provider(sp)
+    pp.init_plugin()
+
     SDL3.ttfInit()
     var lyric = SDL3.createCheckBox({text: "歌词"})
     var busy = SDL3.createProgressBar({h: 6, show_text: false})

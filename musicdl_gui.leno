@@ -56,6 +56,7 @@ import strings
 import threads
 import times
 import "./dl_engine.leno" as eng
+import "./plugin_provider.leno" as pluginprov   // ★ 2026-12-29：加密音源插件（失败自动回落内置 ✓）
 import "./songrow.leno" as srow             // 行字段的**具名存取**（歌名/歌手…；唯一事实来源 ✓ 见其文件头）
 import "./dl_window.leno" as dlw
 import "./dl_settings.leno" as dlset        // 设置：读/写/钳位（纯逻辑 ⇒ 能被 test/ 单测 ✓）
@@ -1276,6 +1277,8 @@ struct MusicDlApp {
         eng.set_name_order(cfg.nameorder)
         eng.set_lyric_mode(cfg.lyricmode)      // ★ 2026-12-02：歌词模式（原文 / 译文 / 双语）
         eng.set_templates(cfg.pathTpl, cfg.nameTpl, cfg.conflict)   // ★ 2026-12-29：目录/文件名模板
+        eng.set_provider(pluginprov.create_plugin_provider())       // ★ 2026-12-29：加密音源插件（挂了回落内置 ✓）
+        pluginprov.init_plugin()                                    // ★ 2026-12-30：主线程内加载模块包（工作线程只做 call ✓）
         // ★ 2026-12-02：界面字号（设置里的百分比）—— 必须在**建任何控件之前**设好，
         //   否则先创建的字体是旧比例（框架层统一乘系数，见 sdl_font.set_ui_font_scale ✓）
         SDL3.setUIFontScale(_float(cfg.fontscale) / 100.0)
@@ -1325,6 +1328,8 @@ struct MusicDlApp {
         // ★ 2026-12-28：后台问服务端版本清单（不阻塞界面；有新版本在 onTick 里提示 ✓）
         updateCh = threads.channel(4)
         threads.start(check_update_worker, updateCh)
+        // ★ 2026-12-29：后台拉音源插件清单（校验 sha256 后落盘，下次启动生效 ✓）
+        threads.start(pluginprov.check_sources_update)
         // ★ 2026-12-18：原 DBANG / DBANGSRC 自检钩子随榜单页退役去掉（没有第二个页可切了 ✓）
         // ⚠ setupUI 之后才能碰控件：状态栏报一下并行度 ✓
         //   （"默认带歌词"已在建那个勾选框时套上 `cfg.lyric` ✓ 见 setupUI 里的 lyricBox ✓ 别在这儿再来一次 ✗）

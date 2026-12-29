@@ -1,0 +1,133 @@
+// song_util.leno — 主程序侧的**歌曲/歌词纯工具**（★ 2026-12-30 音源拆分时从 kuwo_core / kuwo_lyric 抽出）
+//
+// 音源协议实现已搬到同级仓库 LenoMusicSources（打包成加密模块包加载），
+// 这里只保留主程序（下载 / 播放 / UI / CLI）也需要的**无网络纯函数**，避免主仓再依赖音源实现。
+import strings
+
+const string FILE_SAFE_CHARS = "\\/:*?\"<>|"
+
+// ==================== 文件名 / 时长 / 格式 ====================
+
+export func formatduration(int secs): string {
+    if secs <= 0 { return "-:-" }
+    return _str(secs / 60) + ":" + twodigits(secs % 60)
+}
+
+func twodigits(int value): string {
+    if value < 10 { return "0" + _str(value) }
+    return _str(value)
+}
+
+export func sanitizefilename(string raw): string {
+    string out = raw
+    int i = 0
+    while i < FILE_SAFE_CHARS.len() {
+        out = out.replace(FILE_SAFE_CHARS.slice(i, i), "_")
+        i = i + 1
+    }
+    return out.trim()
+}
+
+// 从直链后缀取真实扩展名（比列表里宣传的档位更可信）
+export func extfromurl(string link): string {
+    string low = link.to_lower()
+    int query = strings.find(low, "?")
+    if query >= 0 { low = low.slice(0, query - 1) }
+    if low.ends_with(".flac") { return "flac" }
+    if low.ends_with(".mp3") { return "mp3" }
+    if low.ends_with(".m4a") { return "m4a" }
+    if low.ends_with(".ogg") { return "ogg" }
+    if low.ends_with(".wav") { return "wav" }
+    if low.ends_with(".ape") { return "ape" }
+    return ""
+}
+
+// 音频路径 → 同名 .lrc 路径（把最后一个扩展名换成 .lrc；没有扩展名就直接加后缀）
+export func lrcpath(string audiopath): string {
+    int dot = -1
+    int i = audiopath.len() - 1
+    while i >= 0 {
+        string ch = audiopath.slice(i, i)
+        if ch == "." { dot = i; break }
+        if ch == "\\" or ch == "/" { break }
+        i = i - 1
+    }
+    if dot < 0 { return audiopath + ".lrc" }
+    return audiopath.slice(0, dot - 1) + ".lrc"
+}
+
+// 已知的"试听提示音"文件大小（6 秒通用提示音）
+export func is_trial_preview_size(int sz): bool {
+    return sz == 252992 or sz == 208879
+}
+
+// 只有这些**明文**格式能直接落盘播放（mflac / mgg 等加密容器播放器解不开）
+export func playable_format(string fmt): bool {
+    string f = fmt.to_lower()
+    if f == "mp3" or f == "flac" or f == "m4a" or f == "ogg" or f == "wav" or f == "ape" { return true }
+    return false
+}
+
+// ==================== 歌词文本纯处理（酷我 lrcx / 双语过滤） ====================
+
+// 译文行：`[..]` 之后紧跟 `<0,0>`
+func is_trans_line(string ln): bool {
+    int b = ln.find("]")
+    if b < 0 { return false }
+    string rest = ln.slice(b + 1, ln.len() - 1).trim()
+    return rest.starts_with("<0,0>")
+}
+
+// 剥掉所有 `<...>` 逐字标签（保留时间戳与文字）
+export func strip_angle(string s): string {
+    string out = ""
+    Array[int] cps = strings.to_codepoints(s)
+    int i = 0
+    while i < cps.len() {
+        if cps[i] == 60 {                                   // '<'
+            int j = i + 1
+            while j < cps.len() and cps[j] != 62 { j = j + 1 }   // '>'
+            i = j + 1
+        } else {
+            out = out + strings.from_codepoint(cps[i])
+            i = i + 1
+        }
+    }
+    return out.trim()
+}
+
+// 整份文本剥掉逐字标签（逐行处理，保留时间戳；空行跳过）
+export func strip_tags_text(string text): string {
+    string out = ""
+    for text.lines() to ln {
+        if ln == "" { continue }
+        out = out + strip_angle(ln) + "\r\n"
+    }
+    return out
+}
+
+// 按「歌词模式」过滤 lrcx 文本（"both" 保持原样 / "orig" 去译文行 / "trans" 只留译文并剥逐字标签）
+//   · trans 但整份没有译文行 ⇒ 原样返回（退回原文，别给空文件）
+export func filter_lrcx(string text, string mode): string {
+    if text == "" { return text }
+    if mode != "orig" and mode != "trans" { return text }
+    Array[string] keep = []
+    bool hasTrans = false
+    for text.lines() to ln {
+        if ln == "" { continue }
+        bool tr = is_trans_line(ln)
+        if tr { hasTrans = true }
+        if mode == "orig" and not tr {
+            keep.add(ln)
+        } eif mode == "trans" and tr {
+            keep.add(strip_angle(ln))
+        }
+    }
+    if mode == "trans" and not hasTrans { return text }
+    if mode == "trans" and keep.len() == 0 { return text }   // 译文行全是空标签 ⇒ 退回原文
+    string out = ""
+    for keep to k {
+        out = out + k + "\r\n"
+    }
+    return out
+}

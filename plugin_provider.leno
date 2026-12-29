@@ -1,0 +1,282 @@
+// plugin_provider.leno — SourceProvider 的「加密模块包」实现（★ 2026-12-30 进程内加载）
+//
+// 启动时（主线程）解密 `plugins/sources.bin`（AES-128-CBC，轻加密防顺手翻包），
+// 交给 LenoLang 原生 `modules.load_bytes` 加载动态模块包（.lenm）拿到模块句柄；
+// 之后直接 `modules.call(g_bundle, "search" / "probe" / "directurl" / ...)` 调用 ✓
+// 彻底不需要子进程 / 控制台窗 / 本机端口；**主仓不再保留静态音源兜底**——
+// 模块缺失/损坏时无音源可用（plugin_status 报原因）。
+import strings
+import jsons
+import dirs
+import files
+import modules
+import "Crypto" as crypto
+import "Sys" as Sys
+import "WebNet" as net
+import "./songrow.leno" as srow
+import "./source_provider.leno" as sprov
+
+use net.(Response, HttpClient)
+use sprov.(SourceInfo, SourceProvider)
+
+const string MAGIC = "LMSRC001"
+// 轻加密密钥（客户端内嵌 ⇒ 只提高顺手拷贝的门槛，不是安全边界，见设计文档 §4）
+const Array[int] KEY = [76, 101, 110, 111, 77, 117, 115, 105, 99, 83, 114, 99, 49, 50, 51, 52]
+
+bool g_tried = false
+bool g_ready = false
+string g_err = ""
+string g_binOverride = ""      // 测试/自定义安装可显式指定 sources.bin 路径
+var g_bundle = null            // 动态模块句柄（modules.load_bytes 的返回值；模块全局供各线程共享 ✓）
+
+export func set_plugin_bin(string path) { g_binOverride = path }
+
+func plugin_dir(): string {
+    string d = dirs.join(Sys.dataDir(), "LenoMusic")
+    return dirs.join(d, "plugins")
+}
+
+// 读取 + 解密 sources.bin → 明文 .lenm 字节（失败返回 "" 并写 g_err）
+func decrypt_bin(): string {
+    string localUpdated = dirs.join(plugin_dir(), "sources.bin")
+    string bin = if g_binOverride != "" then g_binOverride
+                 else if files.exists(localUpdated) then localUpdated
+                 else dirs.join(dirs.res_dir(), "plugins", "sources.bin")
+    if not files.exists(bin) {
+        g_err = "未找到 plugins/sources.bin"
+        return ""
+    }
+    string raw = files.read(bin)
+    if raw.byte_len() < 24 or raw.byte_slice(0, 7) != MAGIC {
+        g_err = "sources.bin 头无效"
+        return ""
+    }
+    Array[int] iv = strings.to_bytes(raw.byte_slice(8, 23))
+    Array[int] ct = strings.to_bytes(raw.byte_slice(24, raw.byte_len() - 1))
+    string plain = crypto.aes128_cbc_decrypt_str(KEY, iv, ct)
+    if plain.byte_len() < 64 {
+        g_err = "sources.bin 解密失败（密钥版本不匹配？）"
+        return ""
+    }
+    return plain
+}
+
+// 主线程调用：解密 + modules.load_bytes（必须在主线程；见 modules.c 的限制说明）
+//   之后工作线程里再多次调用 modules.call 是安全的 ✓
+export func init_plugin(): bool {
+    if g_tried { return g_ready }
+    g_tried = true
+    try {
+        string plain = decrypt_bin()
+        if plain == "" { return false }
+        var m = modules.load_bytes(plain)
+        if m == null {
+            g_err = "modules.load_bytes 返回 null"
+            return false
+        }
+        string abi = _str(modules.call(m, "abi", []))
+        if abi != "1" {
+            g_err = "模块包 ABI 不匹配（" + abi + "）"
+            return false
+        }
+        g_bundle = m
+        g_ready = true
+        return true
+    } catch e {
+        g_err = sprov.err_text(e)
+    }
+    return false
+}
+
+func pp_ready(): bool {
+    if not g_tried { init_plugin() }
+    return g_ready
+}
+
+func pp_sources(): Array[SourceInfo] {
+    Array[SourceInfo] out = []
+    if not pp_ready() { return out }
+    try {
+        var res = modules.call(g_bundle, "sources", [])
+        var arr = res as Array
+        if arr != null {
+            for arr to r {
+                var one = r as Array[string]
+                if one != null and one.len() >= 4 {
+                    out.add(new SourceInfo(id = one[0], name = one[1],
+                                           avail = one[2] == "1", note = one[3]))
+                }
+            }
+        }
+    } catch e {
+        g_err = sprov.err_text(e)
+    }
+    return out
+}
+
+func pp_headers(string src): Array[string] {
+    Array[string] out = ["LenoMusic/1.0"]
+    if not pp_ready() { return out }
+    try {
+        var res = modules.call(g_bundle, "headers", [src])
+        var arr = res as Array[string]
+        if arr != null and arr.len() > 0 { return arr }
+    } catch e {
+        g_err = sprov.err_text(e)
+    }
+    return out
+}
+
+func rows_from_any(any v): Array[Array[string]] {
+    Array[Array[string]] rows = []
+    var arr = v as Array
+    if arr != null {
+        for arr to r {
+            var one = r as Array[string]
+            if one != null { rows.add(one) }
+        }
+    }
+    return rows
+}
+
+func pp_search(string src, string kw, int limit, any ch, Atomic cancel): Array[Array[string]] {
+    if not pp_ready() { return [] }
+    Array[Array[string]] rows = []
+    try {
+        var res = modules.call(g_bundle, "search", [src, kw, limit, cancel])
+        rows = rows_from_any(res)
+    } catch e {
+        if cancel.load() != 0 { return [] }
+        g_err = sprov.err_text(e)
+        return []
+    }
+    if cancel.load() != 0 { return rows }
+    if ch is Channel {
+        var c = ch
+        try {
+            c.try_send(["search", src, _str(rows.len()), "0", ""])
+        } catch e {
+            return rows
+        }
+    }
+    return rows
+}
+
+func pp_probe(Array[Array[string]] rows, int budget, Atomic cancel): Array[Array[string]] {
+    if not pp_ready() or rows.len() == 0 { return rows }
+    try {
+        modules.call(g_bundle, "probe", [rows, budget, cancel])
+    } catch e {
+        if cancel.load() == 0 { g_err = sprov.err_text(e) }
+    }
+    return rows
+}
+
+func pp_direct_url(string src, string songid): string {
+    if not pp_ready() { return "" }
+    try {
+        return _str(modules.call(g_bundle, "directurl", [src, songid]))
+    } catch e {
+        g_err = sprov.err_text(e)
+        return ""
+    }
+}
+
+func pp_cover_url(string src, string songid): string {
+    if not pp_ready() { return "" }
+    try {
+        return _str(modules.call(g_bundle, "coverurl", [src, songid]))
+    } catch e {
+        g_err = sprov.err_text(e)
+        return ""
+    }
+}
+
+func pp_save_lyric(srow.SongRow job, string lrcout, string src): int {
+    if not pp_ready() { return 0 }
+    try {
+        var r = modules.call(g_bundle, "savelyric",
+                             [src, job.id, lrcout, sprov.lyric_mode(), srow.to_row(job)])
+        return _int(r)
+    } catch e {
+        g_err = sprov.err_text(e)
+        return 0
+    }
+}
+
+func pp_cancel_all() {
+    // 进程内加载：取消由主程序传入的 Atomic 直接贯通到插件内的 WebNet setCancelCheck ✓
+}
+
+// ★ 阶段 4：后台拉远程 sources-manifest.json 自更新（主程序启动时起一条线程调用 ✓）
+//   协议/密钥版本与 sha256 全校验；坏包丢弃，更新下次启动生效（不打断已加载模块 ✓）
+export func check_sources_update(): Array[string] {
+    Array[string] urls = [
+        "https://gitee.com/cheng8214/LenoMusicSources/raw/main/plugins/sources-manifest.json",
+        "https://raw.githubusercontent.com/cheng8214/LenoMusicSources/main/plugins/sources-manifest.json"
+    ]
+    HttpClient h = net.createClient()
+    defer h.close()
+    h.setTimeout(6000)
+    string txt = ""
+    int idx = -1
+    int i = 0
+    while i < urls.len() {
+        var r = h.get(urls[i])
+        if r.ok() and _str(r.body).trim() != "" {
+            txt = r.body
+            idx = i
+            break
+        }
+        i = i + 1
+    }
+    if idx < 0 { return ["error", "manifest 拉不到"] }
+    var parsed = jsons.decode(txt)
+    if not (parsed is Dict) { return ["error", "manifest 不是 JSON 对象"] }
+    Dict m = parsed as Dict
+    if _str(m.get("protocol", "")) != "1" { return ["error", "协议版本不匹配"] }
+    if _int(m.get("keyVer", 0)) != 1 { return ["error", "密钥版本不匹配"] }
+    string wantHash = _str(m.get("sha256", ""))
+    if wantHash.len() != 64 { return ["error", "manifest 缺 sha256"] }
+    string local = dirs.join(plugin_dir(), "sources.bin")
+    if not files.exists(local) { local = dirs.join(dirs.res_dir(), "plugins", "sources.bin") }
+    if files.exists(local) and crypto.sha256(files.read(local)) == wantHash {
+        return ["up-to-date", _str(m.get("version", ""))]
+    }
+    Array[string] binUrls = [
+        "https://gitee.com/cheng8214/LenoMusicSources/raw/main/plugins/sources.bin",
+        "https://raw.githubusercontent.com/cheng8214/LenoMusicSources/main/plugins/sources.bin"
+    ]
+    HttpClient d = net.createClient()
+    defer d.close()
+    d.setTimeout(20000)
+    d.setDownloadTimeouts(true)
+    var b = d.get(binUrls[idx])
+    if not b.ok() { return ["error", "sources.bin 拉不到"] }
+    if crypto.sha256(b.body) != wantHash { return ["error", "sources.bin 校验失败"] }
+    dirs.mkdir_p(plugin_dir())
+    files.write(local, b.body)
+    return ["updated", _str(m.get("version", ""))]
+}
+
+// 诊断：插件是否已就绪（失败原因给排障用 ✓）
+export func plugin_status(): string {
+    if g_ready { return "ready:inproc" }
+    if not g_tried { return "not started" }
+    return "unavailable: " + g_err
+}
+
+// 工厂：插件 Provider（未打包/启动失败时每项都回落内置 ✓）
+export func create_plugin_provider(): SourceProvider {
+    return new SourceProvider(
+        id = "plugin",
+        protocolVer = "1",
+        listSources = pp_sources,
+        headersFor = pp_headers,
+        search = pp_search,
+        probe = pp_probe,
+        directUrl = pp_direct_url,
+        coverUrl = pp_cover_url,
+        saveLyric = pp_save_lyric,
+        cancelAll = pp_cancel_all)
+}

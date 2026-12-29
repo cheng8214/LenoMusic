@@ -1,4 +1,4 @@
-// musicdl.leno — 音乐下载器 CLI
+// musicdl.leno — 音乐下载器 CLI（★ 2026-12-30 改走音源模块包 Provider，不再直接 import 音源实现）
 //
 // 用法：
 //   build\leno.exe musicdl.leno 周杰伦 晴天           # 搜索并下载第 1 首（默认连歌词一起下）
@@ -8,25 +8,27 @@
 //   build\leno.exe musicdl.leno --no-lyric 周杰伦 晴天     # 只下音频，不要歌词
 //   build\leno.exe musicdl.leno -o D:\Music 晴天      # 指定输出目录
 //   build\leno.exe musicdl.leno --help
-//
-// 当前只打通酷我（kuwo_core.leno + kuwo_lyric.leno）；网易等源按同样结构再加一个 core 文件即可
 import strings
 import dirs
+import files
+import threads
 import "WebNet" as net
-import "kuwo_core.leno" as kuwo
-import "kuwo_lyric.leno" as lyric
-import "CLI" as cli          // 2026-10-17：手写参数解析换成 LenoCLI
-import "./dl_version.leno" as ver   // ★ 2026-12-28：版本号唯一事实来源（与 GUI/关于同源 ✓）
+import "CLI" as cli
+import "./dl_version.leno" as ver
+import "./plugin_provider.leno" as pluginprov
+import "./source_provider.leno" as sprov
+import "./songrow.leno" as srow
+import "./song_util.leno" as util
 
 use net.(HttpClient)
-use kuwo.(SongInfo)
+use sprov.SourceProvider
 
 const VERSION = ver.APP_VERSION
 const DEFAULT_LIMIT = 10
 
 // ==================== 帮助 ====================
 func printhelp() {
-    print("musicdl (Leno) v" + VERSION + " — 音乐下载器，当前支持：酷我（音频 + 歌词）")
+    print("musicdl (Leno) v" + VERSION + " — 音乐下载器（音源：加密音源模块包）")
     print("")
     print("用法: leno.exe musicdl.leno [选项] <关键词...>")
     print("")
@@ -47,69 +49,62 @@ func printhelp() {
 }
 
 // ==================== 列表输出 ====================
-func printlist(Array[SongInfo] songs) {
+func printlist(Array[srow.SongRow] songs) {
     int i = 0
     while i < songs.len() {
-        SongInfo song = songs[i]
-        print("  " + (i + 1) + ". " + song.display())
+        srow.SongRow song = songs[i]
+        string head = song.name + " - " + song.artist
+        if song.album != "" { head = head + " 《" + song.album + "》" }
+        print("  " + _str(i + 1) + ". " + head + "  [" + util.formatduration(_int(song.duration))
+              + "]  " + song.ext + " " + song.sizetext)
         i = i + 1
     }
 }
 
-// 取歌词并落盘（返回字节数；0 = 这首没有歌词）。try 兜住网络异常
-func fetchlyric(string songid, string lrcout): int {
-    int n = 0
-    try {
-        n = lyric.savelyric(songid, lrcout)
-    } catch e {
-        n = 0
-    }
-    return n
-}
-
 // ==================== 下载前 N 首 ====================
-// wantlyric = 顺带存 .lrc；lyriconly = 只存 .lrc（跳过音频）
-func downloadtop(HttpClient client, Array[SongInfo] songs, int top, string outdir, bool wantlyric, bool lyriconly): int {
+func downloadtop(SourceProvider p, HttpClient client, Array[Array[string]] rawrows,
+                 int top, string outdir, bool wantlyric, bool lyriconly): int {
+    Array[srow.SongRow] songs = []
+    for rawrows to r { songs.add(srow.from_row(r)) }
     int ok = 0
     int i = 0
     while i < songs.len() and i < top {
-        SongInfo song = songs[i]
-        // 歌词与音频同名不同扩展名（lyric.lrcpath 只换最后一个扩展名）
-        string lrcout = lyric.lrcpath(kuwo.savepath(song, outdir))
+        srow.SongRow song = songs[i]
+        string ext = if song.ext == "" then "flac" else song.ext
+        string out = dirs.join(outdir, util.sanitizefilename(song.name + " - " + song.artist) + "." + ext)
+        string lrcout = util.lrcpath(out)
         if lyriconly {
-            int lb = fetchlyric(song.id, lrcout)
+            int lb = p.saveLyric(song, lrcout, "kuwo")
             if lb > 0 {
                 ok = ok + 1
-                print("  [" + (i + 1) + "] " + song.name + " - " + song.artist + "  ->  歌词 " + lb + " 字节")
+                print("  [" + _str(i + 1) + "] " + song.name + " - " + song.artist + "  ->  歌词 " + _str(lb) + " 字节")
                 print("        " + lrcout)
             } else {
-                print("  [" + (i + 1) + "] " + song.name + " -> 这首没有歌词")
+                print("  [" + _str(i + 1) + "] " + song.name + " -> 这首没有歌词")
             }
             i = i + 1
             continue
         }
-        string link = kuwo.resolveurl(client, song)
+        string link = p.directUrl("kuwo", song.id)
         if link == "" {
-            print("  [" + (i + 1) + "] " + song.name + " -> 取直链失败，跳过")
+            print("  [" + _str(i + 1) + "] " + song.name + " -> 取直链失败，跳过")
         } else {
-            string out = kuwo.savepath(song, outdir)
             int got = client.downloadResume(link, out)
             if got > 0 {
                 ok = ok + 1
-                print("  [" + (i + 1) + "] " + song.name + " - " + song.artist + "  ->  " + got + " 字节")
+                print("  [" + _str(i + 1) + "] " + song.name + " - " + song.artist + "  ->  " + _str(got) + " 字节")
                 print("        " + out)
-                if song.sizeBytes > 0 and got * 10 < song.sizeBytes * 9 {
-                    print("        ! 实际体积低于列表标注（列表 " + song.sizeText + "）-> 直链只给了低档，非无损")
+                if song.bytes > 0 and got * 10 < song.bytes * 9 {
+                    print("        ! 实际体积低于列表标注（列表 " + song.sizetext + "）-> 直链只给了低档，非无损")
                 }
             } else {
-                print("  [" + (i + 1) + "] " + song.name + " -> 下载失败（" + got + "）")
+                print("  [" + _str(i + 1) + "] " + song.name + " -> 下载失败（" + _str(got) + "）")
             }
         }
-        // 歌词与音频成败无关：直链失效时歌词往往还拿得到
         if wantlyric {
-            int lb = fetchlyric(song.id, lrcout)
+            int lb = p.saveLyric(song, lrcout, "kuwo")
             if lb > 0 {
-                print("        歌词 " + lb + " 字节 -> " + lrcout)
+                print("        歌词 " + _str(lb) + " 字节 -> " + lrcout)
             } else {
                 print("        ! 这首没有歌词")
             }
@@ -123,7 +118,6 @@ func downloadtop(HttpClient client, Array[SongInfo] songs, int top, string outdi
 main() {
     net.globalInit()
 
-    // ---- 参数解析：LenoCLI（原来是一大段手写 while+if+takevalue）----
     var spec = cli.spec("musicdl", "酷我音乐搜索 + 下载（音频 + 歌词）",
                         "leno.exe musicdl.leno [选项] <关键词…>")
     cli.flag(spec, "-s", "--search", "只搜索并列出，不下载")
@@ -131,7 +125,7 @@ main() {
     cli.flag(spec, "", "--no-lyric", "只下音频，不存歌词")
     cli.flag(spec, "", "--lyric-only", "只下歌词，不碰音频")
     cli.optionInt(spec, "-n", "--top", "下载前 N 首", 1)
-    cli.optionInt(spec, "-l", "--limit", "每个关键词搜索多少条", 10)   // 10 = DEFAULT_LIMIT
+    cli.optionInt(spec, "-l", "--limit", "每个关键词搜索多少条", 10)
     cli.option(spec, "-o", "--output", "输出目录（默认 <脚本目录>/downloads）", "")
     cli.positional(spec, "keyword", "搜索关键词（可以给多个词）", true)
 
@@ -150,7 +144,7 @@ main() {
     Dict opt = parsed["values"] as Dict
     bool searchonly = opt.get("search", false) as bool
     bool lyriconly = opt.get("lyric_only", false) as bool
-    bool wantlyric = not (opt.get("no_lyric", false) as bool)   // 默认连歌词一起下
+    bool wantlyric = not (opt.get("no_lyric", false) as bool)
     if lyriconly { wantlyric = true }
     int top = opt.get("top", 1) as int
     int limit = opt.get("limit", 10) as int
@@ -159,12 +153,21 @@ main() {
     for (parsed["rest"] as Array[string]) to w { keyword = keyword + " " + w }
     if outdir == "" { outdir = dirs.script_dir() + _sep() + "downloads" }
     if top < 1 { top = 1 }
-    // 必须先建目录：downloadResume 在目录不存在时是**抛异常**而不是返回 -1
     dirs.mkdir_p(outdir)
 
-    print("musicdl (Leno) v" + VERSION + "  源=酷我")
+    // 加载加密音源模块包（未打包时找脚本目录/plugins/sources.bin ✓）
+    SourceProvider p = pluginprov.create_plugin_provider()
+    pluginprov.init_plugin()
+    string st = pluginprov.plugin_status()
+    if not st.starts_with("ready:") {
+        print("音源模块加载失败：" + st)
+        print("  请确认 plugins/sources.bin 存在（由 LenoMusicSources 仓构建产出）")
+        return
+    }
+
+    print("musicdl (Leno) v" + VERSION + "  源=酷我（音源模块包）")
     print("关键词 : " + keyword)
-    print("搜索条数: " + limit)
+    print("搜索条数: " + _str(limit))
     print("输出目录: " + outdir)
     if lyriconly {
         print("歌词   : 只下歌词（不下载音频）")
@@ -174,42 +177,46 @@ main() {
     print("")
 
     HttpClient client = net.createClient()
-    defer client.close()   // 2026-10-31：任何出口都关（中途抛异常也不漏 ffi 回调槽位）
-    client.setUserAgent(kuwo.useragent())
-    client.setTimeout(20000)
+    defer client.close()
+    client.setTimeout(30000)
     client.setSSLVerify(false, false)
+    Array[string] h = p.headersFor("kuwo")
+    if h.len() > 0 {
+        client.setUserAgent(h[0])
+        if h.len() > 1 { client.replaceHeaders(h[1:h.len() - 1]) }
+    }
 
     print("正在搜索...")
-    Array[SongInfo] songs = kuwo.search(client, keyword, limit)
-    if songs.len() == 0 {
+    Array[Array[string]] rawrows = p.search("kuwo", keyword, limit, null, threads.atomic(0))
+    if rawrows.len() == 0 {
         print("没搜到结果（接口可能被限流或关键词无匹配）")
         return
     }
-    print("命中 " + songs.len() + " 首:")
+    Array[srow.SongRow] songs = []
+    for rawrows to r { songs.add(srow.from_row(r)) }
+    print("命中 " + _str(songs.len()) + " 首:")
     printlist(songs)
     print("")
 
     if searchonly {
         print("-s 只搜索模式，未下载")
-        client.close()
         return
     }
 
     int want = top
     if want > songs.len() { want = songs.len() }
     if lyriconly {
-        print("开始抓取前 " + want + " 首的歌词:")
+        print("开始抓取前 " + _str(want) + " 首的歌词:")
     } else {
-        print("开始下载前 " + want + " 首:")
+        print("开始下载前 " + _str(want) + " 首:")
     }
-    int ok = downloadtop(client, songs, want, outdir, wantlyric, lyriconly)
-    client.close()
+    int ok = downloadtop(p, client, rawrows, want, outdir, wantlyric, lyriconly)
 
     print("")
     if lyriconly {
-        print("完成: 拿到歌词 " + ok + " / " + want + " 首")
+        print("完成: 拿到歌词 " + _str(ok) + " / " + _str(want) + " 首")
     } else {
-        print("完成: 成功 " + ok + " / " + want + " 首")
+        print("完成: 成功 " + _str(ok) + " / " + _str(want) + " 首")
     }
     print("输出目录: " + outdir)
 }

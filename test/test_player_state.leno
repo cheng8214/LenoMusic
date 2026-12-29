@@ -12,7 +12,6 @@ import "../player_bar.leno" as pb        // 只测它的纯逻辑 playable_count
 import dirs
 import files
 import strings
-import "../kuwo_lyric.leno" as kwo       // 只为测逐字包的**解码**（内层那一步 ✓）
 import "../dl_engine.leno" as eng        // 测"找本地文件"（定位/删除要用 ✓）
 import "../songrow.leno" as srow
 use pl.Player
@@ -361,21 +360,7 @@ main() {
     check("逐字：时长缺失(-1) -> 退回'到下一个字起点' ", _int(pl.word_sung([10.0, 11.0], [-1.0, -1.0], 10.5, 2) * 100.0) == 50)
     check("逐字：还没到第一个字 -> 0 ", _int(pl.word_sung([10.0], [10.5], 9.0, 1) * 100.0) == 0)
 
-    // ---- ⑮ 逐字包的**解码**（2026-10-08 ✓ 合成一份内层包验往返 ✓）----
-    //   真包是 zlib( base64+xor(gb18030(...)) ) ✓；zlib 那层测试里不好造 ⇒ 直接测**内层** ✓
-    //   上游要是换了异或 key ⇒ 这条会红 ✓（正好当哨兵 ✓）
-    string sample = "[00:10.00]<10000,500>ab<10500,500>cd\n"
-    Array[int] kk = strings.to_bytes("yeelion")
-    Array[int] dd = strings.to_bytes(sample)
-    Array[int] xx = []
-    int zz = 0
-    while zz < dd.len() {
-        xx.add(dd[zz] ^ kk[zz % kk.len()])
-        zz = zz + 1
-    }
-    string packed = strings.to_base64(strings.from_bytes(xx))
-    check("逐字解码：base64+异或 **往返一致** ", kwo.decode_lrcx_inner(packed) == sample)
-    check("逐字解码：不像歌词 -> 空串（调用方据此退回标准 LRC）", kwo.decode_lrcx_inner(strings.to_base64("这不是歌词也不是时间轴")) == "")
+    // （逐字包解码那条已随音源拆分迁到 LenoMusicSources/test/test_lyric_mode.leno ✓）
 
     // ---- 清理临时文件（别在用户机器上留垃圾 ✓）----
     var left = dirs.listdir(dir)

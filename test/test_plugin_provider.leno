@@ -1,0 +1,62 @@
+// test_plugin_provider.leno — 加密音源模块包闭环自检（★ 2026-12-30 进程内 .lenm）
+//
+// 跑：<Leno>\build\leno.exe test\test_plugin_provider.leno
+//   验证 sources.bin 解密 → modules.load_bytes 进程内加载 → 多音源搜索/补链/取消
+//   走加密模块包 → 内置兜底 ✓
+import threads
+import dirs
+import "../source_provider.leno" as sprov
+import "../plugin_provider.leno" as pp
+import "../dl_engine.leno" as eng
+use sprov.(SourceProvider, SourceInfo)
+
+int PASSED = 0
+int FAILED = 0
+
+func check(string name, bool ok, string detail = "") {
+    if ok {
+        PASSED = PASSED + 1
+        print("  [ok] " + name)
+    } else {
+        FAILED = FAILED + 1
+        print("  [FAIL] " + name + (if detail != "" then "（" + detail + "）" else ""))
+    }
+}
+
+main() {
+    string root = dirs.abspath(dirs.join(_str(dirs.script_dir()), ".."))
+    pp.set_plugin_bin(dirs.join(dirs.join(root, "plugins"), "sources.bin"))
+    SourceProvider p = pp.create_plugin_provider()
+    eng.set_provider(p)
+
+    Array[Array[string]] kw = p.search("kuwo", "晴天", 3, null, threads.atomic(0))
+    check("酷我搜索经加密模块包返回真实歌曲行", kw.len() > 0, "rows=" + _str(kw.len()))
+    string st = pp.plugin_status()
+    print("  [info] 插件状态：" + st)
+    check("加密模块包在主线程进程内加载成功", st == "ready:inproc", st)
+
+    Array[SourceInfo] list = p.listSources()
+    int avail = 0
+    for list to s { if s.avail { avail = avail + 1 } }
+    check("插件提供 5 个可用音源", avail == 5, "avail=" + _str(avail))
+
+    Array[Array[string]] kg = p.search("kugou", "晴天", 2, null, threads.atomic(0))
+    check("酷狗搜索经插件返回真实歌曲行", kg.len() > 0, "rows=" + _str(kg.len()))
+
+    Array[Array[string]] probed = p.probe(kw, 15000, threads.atomic(0))
+    check("插件 probe 不丢行", probed.len() == kw.len(), "got=" + _str(probed.len()))
+
+    Array[Array[string]] dead = p.search("kuwo", "晴天", 3, null, threads.atomic(1))
+    check("已取消的搜索立即返回空", dead.len() == 0, "rows=" + _str(dead.len()))
+
+    p.cancelAll()   // 进程内模式：无副作用，安全返回 ✓
+    check("cancelAll 安全返回", true)
+
+    print("")
+    print("通过 " + _str(PASSED) + " / 失败 " + _str(FAILED))
+    if FAILED > 0 {
+        print("test_plugin_provider FAILED")
+        _exit(1)
+    }
+    print("test_plugin_provider passed")
+}

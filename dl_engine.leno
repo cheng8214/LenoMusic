@@ -23,22 +23,15 @@ import "Sys" as Sys            // Sys.orDefault：失败/抛异常就返回默�
 import "WebNet" as net
 import "./parsing.leno" as parsing
 import "./songrow.leno" as srow
-import "./kuwo_core.leno" as kuwo
-import "./kuwo_lyric.leno" as lyric
-import "./netease_core.leno" as netease
-import "./netease_lyric.leno" as netlyric
-import "./kugou_core.leno" as kugou
-import "./kugou_lyric.leno" as kugoulyric
-import "./thirdparty.leno" as thirdparty   // 复用它那份"HEAD / Range 探直链真实体积"（remotelen ✓）
-import "./qq_core.leno" as qq
-import "./qq_lyric.leno" as qqlyric
-import "./yinyueku_core.leno" as yyk
-import "./yinyueku_lyric.leno" as yyklyric
+// ★ 2026-12-30 音源拆分：音源协议实现已迁到同级仓库 LenoMusicSources（加密模块包加载），
+//   主仓只认 SourceProvider 契约 + 纯工具（song_util.leno）✓
+import "./song_util.leno" as util
+import "./source_provider.leno" as sprov
 import "./name_template.leno" as ntpl
 import "Music" as audio            // ★ 2026-12-25：封面内嵌（writeTag：MP3 ID3v2 / FLAC PICTURE）
 
 use net.(Response, HttpClient)
-use kuwo.SongInfo
+use sprov.SourceProvider
 //
 // 歌曲行（SONG_ROW）字段顺序 —— GUI 的表格列、下载任务都按它取值。
 //   0 id / 1 歌名 / 2 歌手 / 3 专辑 / 4 时长(秒) / 5 格式 / 6 列表标注大小 / 7 标注字节数
@@ -99,17 +92,39 @@ export func dl_mine(int idx, int shard, int nshards): bool {
     return idx % nshards == shard
 }
 
+// ==================== 音源提供者（Provider）====================
+// ★ 2026-12-29：主程序只认 source_provider.leno 契约，内置实现作默认兜底 ✓
+//   后续插件/专属音源经 set_provider 注入即可，dl_engine 与 GUI 均无需改动 ✗
+SourceProvider g_provider = new SourceProvider()
+bool g_providerReady = false
+
+export func set_provider(SourceProvider p) {
+    g_provider = p
+    g_providerReady = true
+}
+
+export func provider_id(): string {
+    if not g_providerReady { return "empty" }
+    return g_provider.id
+}
+
+func active_provider(): SourceProvider {
+    if not g_providerReady {
+        g_provider = sprov.empty_provider()
+        g_providerReady = true
+    }
+    return g_provider
+}
+
 // ==================== 音源注册表 ====================
-// 行格式：[id, 显示名, "1"/"0" 是否可用, 说明]
-// 移植 musicdl-master 的其它源时：这里加一行 + search_entry 里加一个分支即可（GUI 不用动 ✓）
+// 行格式：[id, 显示名, "1"/"0" 是否可用, 说明]（由当前 Provider 提供 ✓）
 export func sources(): Array[Array[string]] {
     Array[Array[string]] out = []
-    out.add(["kuwo", "酷我", "1", "官方 mobi.s 取链（DES 加密）+ 第三方兜底"])
-    out.add(["netease", "网易云", "1", "weapi（AES×2 + RSA）；未登录只有 320k mp3，付费曲无直链"])
-    out.add(["kugou", "酷狗", "1", "移动端搜索 + CDN 取链（免签名）；免费曲能给 flac，付费曲无直链"])
-    out.add(["qq", "QQ音乐", "1", "官方 musicu.fcg（需设备指纹 QIMEI36）；免费曲能给 flac，付费曲无直链"])
-    out.add(["migu", "咪咕", "0", "待移植"])
-    out.add(["yinyueku", "音乐库", "1", "聚合站 api.php（免登录免签名）；代价：列表体积要逐首取直链探出来"])
+    SourceProvider p = active_provider()
+    Array[sprov.SourceInfo] list = p.listSources()
+    for list to s {
+        out.add([s.id, s.name, if s.avail then "1" else "0", s.note])
+    }
     return out
 }
 
@@ -134,7 +149,7 @@ export const int PROBE_THREADS = 12
 
 // 秒 → "4:29"（GUI 与 CLI 口径一致）
 export func fmtduration(int secs): string {
-    return kuwo.formatduration(secs)
+    return util.formatduration(secs)
 }
 
 // ★ 2026-12-02：落盘文件名顺序（设置项 nameorder ✓）
@@ -191,27 +206,17 @@ export func name_base(string name, string artist): string {
 // ★ 2026-12-02：歌词模式（"both" = 双语（默认，老口径）/ "orig" = 只要原文 / "trans" = 只要译文）
 //   与 NAME_ORDER 同一套：下载线程读模块级变量 ⇒ 应用在启动 / 保存设置时 set 一次 ✓
 //   支持范围：网易云（原文/译文是两份）与酷我（译文行 `<0,0>`）；酷狗/QQ/音乐库暂无译文 ⇒ 按原文存
-export var LYRIC_MODE = "both"
-
-export func set_lyric_mode(string v) {
-    if v == "orig" {
-        LYRIC_MODE = "orig"
-    } eif v == "trans" {
-        LYRIC_MODE = "trans"
-    } else {
-        LYRIC_MODE = "both"
-    }
-}
+export func set_lyric_mode(string v) { sprov.set_lyric_mode(v) }
 
 // 历史 label（"歌名 - 歌手"，见 songlabel）→ **指定顺序**的消毒基名（批量改名用 ✓）
 //   ⚠ 拆 label 用**第一个** " - "：歌手名里几乎不会有它，而歌名里的更少见（拆错也只影响那一首）
 export func label_base(string label, string order): string {
     int k = label.find(" - ")
-    if k < 0 { return kuwo.sanitizefilename(label) }
+    if k < 0 { return util.sanitizefilename(label) }
     string n = label.slice(0, k - 1)
     string a = label.slice(k + 3, label.len() - 1)
-    if order == "artist_name" { return kuwo.sanitizefilename(a + " - " + n) }
-    return kuwo.sanitizefilename(n + " - " + a)
+    if order == "artist_name" { return util.sanitizefilename(a + " - " + n) }
+    return util.sanitizefilename(n + " - " + a)
 }
 
 // 歌曲行 → 一行摘要（下载对话框里显示用）
@@ -228,7 +233,7 @@ export func songlabel(Array[string] row): string {
 //   ✗，因为落盘扩展名由服务端给的格式定（realext），跟列表里的"格式"列不一定一致 ⇒ 拼名字会漏 ✓
 export func base_of(Array[string] row): string {
     if not srow.has_field(row, srow.F_ARTIST) { return "" }   // 同上：段数不够 ⇒ 整条空串
-    return kuwo.sanitizefilename(name_base(srow.rowname(row), srow.rowartist(row)))
+    return util.sanitizefilename(name_base(srow.rowname(row), srow.rowartist(row)))
 }
 
 // 试听按音源、曲目和音质分开缓存。复合编号可能含文件名禁用字符，临时直链也会变化。
@@ -236,7 +241,7 @@ export func preview_base(srow.SongRow job): string {
     string id = job.id
     if id == "" { id = job.name + "\n" + job.artist + "\n" + job.album + "\n" + job.duration }
     string key = job_src(job) + "\n" + id + "\n" + job.ext + "\n" + _str(job.bytes)
-    string label = kuwo.sanitizefilename(job.name + " - " + job.artist)
+    string label = util.sanitizefilename(job.name + " - " + job.artist)
     if label.len() > 64 { label = label.take(0, 64) }
     return "[" + crypto.sha256(key).take(0, 24) + "] " + label
 }
@@ -275,50 +280,17 @@ export func has_size(Array[string] row): bool {
 //   网易的 Referer 会与 QQ 的 y.qq.com Referer **叠成两个实现** ✗；而取音频分片用的
 //   `Range` 头本身也是整表替换 ⇒ 干脆"每次解析前重置一次"，谁都不污染谁 ✓
 export func preparefor(HttpClient client, string src) {
-    // ★ 2026-11-09：`if-else if` 链改用 `switch` —— 一眼看出是"按音源分派"；
-    //   以后加音源只需加一个 case，不会再往 if-else 链尾巴上接。
-    //   等价性：switch **自动 break**（实测），各 case 与原来的 else-if 一一对应，
-    //   `default` 就是原来的 `else` ✓
-    switch src {
-        case "netease" { client.setUserAgent(netease.useragent()); client.replaceHeaders(netease.headers()) }
-        case "kugou" { client.setUserAgent(kugou.useragent()); client.replaceHeaders(kugou.headers()) }
-        case "qq" { client.setUserAgent(qq.useragent()); client.replaceHeaders(qq.headers()) }
-        case "yinyueku" { client.setUserAgent(yyk.useragent()); client.replaceHeaders(yyk.headers()) }
-        default { client.setUserAgent(kuwo.useragent()); client.replaceHeaders(kuwo.headers()) }
-    }
+    SourceProvider p = active_provider()
+    Array[string] h = p.headersFor(src)
+    client.setUserAgent(h[0])
+    if h.len() > 1 { client.replaceHeaders(h[1:h.len() - 1]) }
 }
 
 // 按音源取直链（空串 = 拿不到）。**唯一**的取直链入口 ⇒ 下载与试听走同一条路 ✓
+//   ⚠ client 参数保留以兼容既有调用方；Provider 自己建客户端（插件是独立进程 ✓）
 export func directurl(HttpClient client, string src, string songid): string {
-    // ★ 2026-11-09：4 个 `if src == "..."` 平铺 + 兜底改成 `switch` —— 与同文件的
-    //   `preparefor`（按音源分派 HTTP 头）形态一致，加音源只需加一个 case。
-    //   等价性：每个分支本来就 `return`，`default` 就是原来最后那句兜底 ✓
-    switch src {
-        case "netease" { return netease.getdirecturl(client, songid) }
-        case "kugou" { return kugou.getdirecturl(client, songid) }
-        case "qq" { return qq.getdirecturl(client, songid) }
-        case "yinyueku" { return yyk.getdirecturl(client, songid) }
-        default { return kuwo.getdirecturl(client, songid) }
-    }
-}
-
-// SongInfo → 歌曲行（本模块内部使用：struct 不出模块 ✓）
-//   ★ 2026-12-25：补齐第 8~10 段（音源空 = 回落酷我；直链搜索阶段不取；第 11 段封面）
-//     —— 原先只吐 8 段，封面若直接 add 会错落到 F_SRC 下标 ✗
-func encode(SongInfo s): Array[string] {
-    Array[string] row = []
-    row.add(s.id)
-    row.add(s.name)
-    row.add(s.artist)
-    row.add(s.album)
-    row.add(_str(s.duration))
-    row.add(s.ext)
-    row.add(s.sizeText)
-    row.add(_str(s.sizeBytes))
-    row.add("kuwo")        // F_SRC：显式写 kuwo（此前留空 ⇒ 搜索表「来源」列对酷我行显示空白，见 issue #10/#17）
-    row.add("")            // F_URL：搜索阶段不取直链（下载时现取）
-    row.add(s.cover)       // F_COVER：搜索响应 web_albumpic_short（500px 档）
-    return row
+    SourceProvider p = active_provider()
+    return p.directUrl(src, songid)
 }
 
 // 非阻塞投递（通道满/未建 ⇒ 直接丢，进度丢一帧无所谓 ✓）
@@ -329,12 +301,6 @@ func sendmsg(any ch, Array[string] msg) {
         var c = ch
         try { c.try_send(msg) } catch e { return }
     }
-}
-
-// ★ 2026-12-29（LenoMusic「停止搜索」）：搜索进度/报错投递前看取消标志 ——
-//   用户点了停止后，还没跑完的 worker 不许再往通道塞消息（避免停止后状态栏又跳回"返回 N 条"/"搜索出错" ✗）
-func search_msg(any ch, Atomic cancel, Array[string] msg) {
-    if cancel.load() == 0 { sendmsg(ch, msg) }
 }
 
 // 本地文件字节数（不存在/打不开 ⇒ 0）—— 与 web_net 的 _fileSize 同口径
@@ -403,113 +369,16 @@ func waitcmd(any cmd): string {
 //   ★ 线程入口：模块函数自 2026-10-12 起也能直接作入口 ✓；本模块仍只提供
 //     "能被线程调用的纯函数"，起线程放在 musicdl_gui.leno（组织方式选择）
 
-// 阶段 A：**一个音源**的官方搜索。进度消息：["search", src, 命中数, 0, ""] / ["serror", src, …]
-//   返回的**不过滤**（没体积的行交给阶段 B 补 ✓）
-// ★ 2026-12-29：保留原签名给 CLI / 导入匹配等调用方（不可取消 ⇒ 传常开的 Atomic ✓）
+// 阶段 A：**一个音源**的官方搜索（实现已迁至 SourceProvider ✓）
+// ★ 2026-12-29：保留原签名给 CLI / 导入匹配 / GUI worker 等调用方
 export func search_source(string src, string keyword, int limit, any ch): Array[Array[string]] {
     return search_source_cancel(src, keyword, limit, ch, threads.atomic(0))
 }
 
-// 同上，但带跨线程取消标志（LenoMusic「停止搜索」）：
-//   · cancel.load() != 0 ⇒ WebNet 的进度/写回调当场中断 curl_easy_perform（Windows/Linux ✓），
-//     且不发进度/报错消息、不进入后续请求 ✓
-//   · macOS 的 curl 回调走另一套包装，在途请求仍会自然结束，但 UI 已立即停止并忽略其结果 ✓
+// 同上，但带跨线程取消标志（LenoMusic「停止搜索」）⇒ 转交当前 Provider ✓
 export func search_source_cancel(string src, string keyword, int limit, any ch, Atomic cancel): Array[Array[string]] {
-    if cancel.load() != 0 { return [] }
-    Array[Array[string]] rows = []
-    HttpClient client = net.createClient()
-    defer client.close()   // 2026-10-31：任何出口都关（中途抛异常也不漏 ffi 回调槽位）
-    if not client.isOk() {
-        search_msg(ch, cancel, ["serror", src, "", "", "网络客户端初始化失败"])
-        return rows
-    }
-    client.setUserAgent(kuwo.useragent())
-    client.setTimeout(20000)
-    client.setSSLVerify(false, false)
-    client.setCancelCheck(func(): bool { return cancel.load() != 0 })
-    if src == "kuwo" {
-        // 网络/解析失败 ⇒ kuwo.search 自己返回空列表（不抛异常）；这里再兜一层 try
-        Array[SongInfo] songs = []
-        try {
-            songs = kuwo.search(client, keyword, limit)
-        } catch e {
-            if cancel.load() != 0 { return rows }
-            // ⚠ 这里原先是 `_str(e)` ⇒ 界面只会显示 `<object>`，等于把真因扔了（见 B4）
-            search_msg(ch, cancel, ["serror", src, "", "", errmsg(e)])
-        }
-        if cancel.load() != 0 { return rows }
-        for songs to s {
-            rows.add(encode(s))
-        }
-        search_msg(ch, cancel, ["search", src, _str(songs.len()), "0", ""])
-    } else if src == "netease" {
-        // 网易：weapi 要 Referer（见 netease_core.prepare）；返回的**已经是行**（自带音源标记）
-        //   ⇒ 不必再经 encode ✓。搜索内部已顺带批量补齐体积与"能不能下" ✓
-        preparefor(client, "netease")
-        Array[Array[string]] nrows = []
-        try {
-            nrows = netease.searchrows(client, keyword, limit)
-        } catch e {
-            if cancel.load() != 0 { return rows }
-            search_msg(ch, cancel, ["serror", src, "", "", errmsg(e)])
-        }
-        if cancel.load() != 0 { return rows }
-        for nrows to r {
-            rows.add(r)
-        }
-        search_msg(ch, cancel, ["search", src, _str(nrows.len()), "0", ""])
-    } else if src == "kugou" {
-        // 酷狗：移动端搜索（免签名）⇒ 三档体积与付费标记搜索时就带回来了，不额外发请求 ✓
-        preparefor(client, "kugou")
-        Array[Array[string]] krows = []
-        try {
-            krows = kugou.searchrows(client, keyword, limit)
-        } catch e {
-            if cancel.load() != 0 { return rows }
-            search_msg(ch, cancel, ["serror", src, "", "", errmsg(e)])
-        }
-        if cancel.load() != 0 { return rows }
-        for krows to r {
-            rows.add(r)
-        }
-        search_msg(ch, cancel, ["search", src, _str(krows.len()), "0", ""])
-    } else if src == "qq" {
-        // QQ：搜索响应自带各档体积与付费标记 ⇒ 不额外发请求；
-        //   搜索内部带**空结果重试**（公开兜底 q36 偶发空 ⇒ 见 qq_core 头部 ②）
-        preparefor(client, "qq")
-        Array[Array[string]] qrows = []
-        try {
-            qrows = qq.searchrows_cancel(client, keyword, limit, cancel)
-        } catch e {
-            if cancel.load() != 0 { return rows }
-            search_msg(ch, cancel, ["serror", src, "", "", errmsg(e)])
-        }
-        if cancel.load() != 0 { return rows }
-        for qrows to r {
-            rows.add(r)
-        }
-        search_msg(ch, cancel, ["search", src, _str(qrows.len()), "0", ""])
-    } else if src == "yinyueku" {
-        // 音乐库：聚合站 api.php（免登录免签名）⇒ 搜索响应**不给体积/档位**，
-        //   格式与大小靠阶段 B 逐首取直链 + HEAD 探出来（见 yinyueku_core 头部 ① ✓）
-        // ★ 2026-12-25：该站接口实测单次 POST 要 ~12–16s（服务器自身慢，非本机网络）
-        //   ⇒ 统一 20s 超时经常把搜索截断成 0 条（实测 20.0s 整超时）⇒ 音乐库单独放宽到 35s ✓
-        preparefor(client, "yinyueku")
-        client.setTimeout(35000)
-        Array[Array[string]] yrows = []
-        try {
-            yrows = yyk.searchrows(client, keyword, limit)
-        } catch e {
-            if cancel.load() != 0 { return rows }
-            search_msg(ch, cancel, ["serror", src, "", "", errmsg(e)])
-        }
-        if cancel.load() != 0 { return rows }
-        for yrows to r {
-            rows.add(r)
-        }
-        search_msg(ch, cancel, ["search", src, _str(yrows.len()), "0", ""])
-    }
-    return rows
+    SourceProvider p = active_provider()
+    return p.search(src, keyword, limit, ch, cancel)
 }
 
 // 阶段 B：把这一批行**逐首**补第三方聚合直链（原地改 ext/体积/直链 ⇒ 返回值就是同一批行 ✓）
@@ -528,62 +397,10 @@ export func probe_rows_budget(Array[Array[string]] rows, int budget): Array[Arra
     return probe_rows_budget_cancel(rows, budget, threads.atomic(0))
 }
 
-// ★ 2026-12-29（LenoMusic「停止搜索」）：带取消标志的版本 ——
-//   点停止后当前在途请求由 WebNet 取消，循环也不再进入下一首 ✓
+// ★ 2026-12-29（LenoMusic「停止搜索」）：带取消标志的版本 ⇒ 转交当前 Provider ✓
 export func probe_rows_budget_cancel(Array[Array[string]] rows, int budget, Atomic cancel): Array[Array[string]] {
-    if rows.len() == 0 { return rows }
-    HttpClient client = net.createClient()
-    if not client.isOk() { return rows }        // 建不出来 ⇒ 原样返回（保持官方结果 ✓）
-    defer client.close()
-    client.setTimeout(6000)                     // ★ 慢接口尽快放弃（还有“显示未找到直链”能兜底 ✓）
-    client.setSSLVerify(false, false)
-    client.setCancelCheck(func(): bool { return cancel.load() != 0 })
-    int t0 = _int(times.ms())
-    string cur = ""
-    int i = 0
-    while i < rows.len() {
-        if cancel.load() != 0 { break }          // 用户点了停止：立刻收手，余下不探 ✓
-        if budget > 0 and _int(times.ms()) - t0 > budget { break }     // 预算用完 ⇒ 剩下的不探了
-        Array[string] row = rows[i]
-        string src = srcid(row)
-        // ★ 2026-10-20：**已经有格式+体积**的行不必再探 —— 搜索接口常已给全（酷我尤其如此），
-        //   直链可以等下载时再取（`songurl` 会现取 ✓）⇒ 阶段 B 直接跳过，省掉大量请求 ✓
-        // ★ 2026-12-28 例外：网易官方未登录只给 320k mp3（见 netease_core 头部 ③），
-        //   ⇒ 它的行即使已有 mp3 体积也要探一次第三方，把无损 flac 升上去 ✓
-        if has_size(row) and src != "netease" { i = i + 1; continue }
-        // 同一片里的行往往同源 ⇒ 只在**换源**时重置头表（重置是整表替换，不必每行都来一遍 ✓）
-        if src != cur {
-            if src == "netease" or src == "qq" or src == "kugou" or src == "yinyueku" {
-                preparefor(client, src)
-                cur = src
-            } else {
-                cur = ""
-            }
-        }
-        try {
-            if src == "netease" {
-                netease.proberow(client, row)
-            } else if src == "qq" {
-                qq.proberow_cancel(client, row, cancel)
-            } else if src == "kugou" {
-                kugou.proberow(client, row)
-            } else if src == "yinyueku" {
-                // ★ 2026-12-25（用户反馈：音乐库「没有直链」被隐藏，必须勾「显示未找到直链」才看得到）：
-                //   音乐库站点慢 —— 实测 api.php 单次 POST（搜索/取直链）要 ~12–16s（服务器自身延迟，
-                //   curl 分段计时：DNS 0.02s、建连 1.1s、等首字节 ~14.7s）。
-                //   原来统一 6s 超时 ⇒ getdirecturl 必超时 ⇒ 每行都补不到体积/直链 ⇒ 被 keep_downloadable
-                //   整批滤掉、看起来"音乐库没有直链" ✗✗ ⇒ 按来源给超时：音乐库 25s（取链 + HEAD），其余仍 6s
-                client.setTimeout(25000)
-                yyk.proberow(client, row)
-                client.setTimeout(6000)
-            }
-        } catch e {
-            if cancel.load() != 0 { break }      // 取消时 curl 被中断可能抛错 ⇒ 不当作失败 ✗
-            throw e
-        }
-        i = i + 1
-    }
-    return rows
+    SourceProvider p = active_provider()
+    return p.probe(rows, budget, cancel)
 }
 
 // ★ 2026-12-18：`fill_sizes`（榜单页逐首补体积）与它的私有 helper `padrow` 随榜单页退役一并删除 ✓
@@ -871,17 +688,15 @@ func clear_range(HttpClient client) {
     client.replaceHeaders(keep)
 }
 
-// 按音源解析封面 URL：行里带了就直接用；没带 / 音乐库（只带 pic_id）⇒ 各源现取
+// 按音源解析封面 URL：行里带了就直接用；没带 / 音乐库（只带 pic_id）⇒ 由 Provider 现取
 //   ⚠ 会 preparefor 重置 client 头表：dl_one 留下的 `Range:` 头不清掉的话 CDN 只回一片 ✗
 func cover_link(HttpClient client, srow.SongRow job, string src): string {
     preparefor(client, src)
     clear_range(client)
-    if src == "yinyueku" { return yyk.coverurl(client, job.id) }
+    SourceProvider p = active_provider()
+    if src == "yinyueku" { return p.coverUrl(src, job.id) }
     if job.cover != "" { return job.cover }
-    if src == "kuwo" { return kuwo.coverurl(client, job.id) }
-    if src == "netease" { return netease.coverurl(client, job.id) }
-    if src == "kugou" { return kugou.coverurl(client, job.id) }
-    return ""
+    return p.coverUrl(src, job.id)
 }
 
 // 静默删文件（临时封面等；失败不抛、不影响下载结果 ✓）
@@ -945,7 +760,6 @@ export func dl_entry_shard(Array[srow.SongRow] jobs, string outdir, any ch, any 
         return ["0", _str(mine), "0"]
     }
     defer client.close()      // ★ 2026-10-23：中途 return / 异常也关（原来只在函数尾部关 ⇒ 早退就漏 ✓）
-    client.setUserAgent(kuwo.useragent())
     // 请求头**每首歌解析前会按音源重置**（见 preparefor）⇒ 这里只做初值 ✓
     preparefor(client, "kuwo")
     client.setTimeout(30000)
@@ -959,7 +773,7 @@ export func dl_entry_shard(Array[srow.SongRow] jobs, string outdir, any ch, any 
         srow.SongRow job = jobs[i]
         // 音频与歌词共用同一个基名：按设置里的顺序拼（默认 <歌名> - <歌手> ✓）
         //   ⚠ 保持原口径：歌手为空也照样留" - "（与player 拆文件名的口径一致，见 player 头注✓）
-        string base = kuwo.sanitizefilename(name_base(job.name, job.artist))
+        string base = util.sanitizefilename(name_base(job.name, job.artist))
         // ★ 2026-12-29：文件名模板（设置里选了模板才用；否则保持老逻辑 ✓）
         //   试听缓存（preview）不走模板/子目录：它按曲目标识的哈希文件名隔离在缓存目录里 ✓
         Dict[string, string] ctx = tpl_ctx(job)
@@ -1009,7 +823,7 @@ export func dl_entry_shard(Array[srow.SongRow] jobs, string outdir, any ch, any 
             sendmsg(ch, ["fail", _str(i), "0", "0", "取直链失败"])
         } else {
             // 落盘名用**直链后缀**校正过的扩展名（比列表里宣传的档位可信，见 kuwo_core 注释）
-            string realext = kuwo.extfromurl(link)
+            string realext = util.extfromurl(link)
             if realext == "" { realext = job.ext }
             if realext == "" { realext = "flac" }
             // 子目录按需创建（建失败 ⇒ 本首失败并说清原因 ✓）
@@ -1171,26 +985,10 @@ export func dl_entry(Array[srow.SongRow] jobs, string outdir, any ch, any cmd, A
 }
 
 // 歌词抓取包一层 try：worker 线程**绝不能进 error 态**（否则 join 抛异常、UI 侧收尾逻辑全乱）
-// src 分发：**酷狗要整行**（命中歌词需要歌名与时长），另两个源只要 id ✓
+// src 分发已交当前 Provider（酷狗要整行，其余只要 id ✓）
 func savelyricsafe(srow.SongRow job, string lrcout, string src): int {
-    int n = 0
-    try {
-        if src == "kugou" {
-            // 酷狗歌词要**整行**（命中歌词需要歌名与时长）⇒ 只在这一处转回行形态
-            n = kugoulyric.savelyric_by(srow.to_row(job), lrcout)
-        } else if src == "netease" {
-            n = netlyric.savelyric_mode(job.id, lrcout, LYRIC_MODE)
-        } else if src == "qq" {
-            n = qqlyric.savelyric(job.id, lrcout)
-        } else if src == "yinyueku" {
-            n = yyklyric.savelyric(job.id, lrcout)
-        } else {
-            n = lyric.savelyric_mode(job.id, lrcout, LYRIC_MODE)
-        }
-    } catch e {
-        n = 0
-    }
-    return n
+    SourceProvider p = active_provider()
+    return p.saveLyric(job, lrcout, src)
 }
 
 // flags 里有没有某项（纯字符串数组行协议 ⇒ 跨线程安全 ✓）
@@ -1218,7 +1016,7 @@ func hasflag(Array[string] flags, string name): bool {
 func audio_base(string name): string {
     if name.starts_with("@") { return "" }
     string ext = dirs.extname(name)
-    if ext.len() < 2 or not kuwo.playable_format(ext.slice(1, ext.len())) { return "" }
+    if ext.len() < 2 or not util.playable_format(ext.slice(1, ext.len())) { return "" }
     return name.take(0, name.len() - ext.len())
 }
 
@@ -1241,7 +1039,7 @@ export func migrate_tagged_lrc(string outdir): int {
             continue
         }
         if text.find("<") < 0 { continue }
-        string clean = lyric.strip_tags_text(text)
+        string clean = util.strip_tags_text(text)
         if clean == "" { continue }
         string side = dirs.join(outdir, s.take(0, s.len() - 4) + ".lrcx")
         try {
@@ -1259,7 +1057,7 @@ export func migrate_tagged_lrc(string outdir): int {
 export func find_local(Array[string] job, string outdir): string {
     if not srow.has_field(job, srow.F_ARTIST) { return "" }
     if not dirs.exists(outdir) { return "" }
-    string base = kuwo.sanitizefilename(name_base(srow.rowname(job), srow.rowartist(job)))
+    string base = util.sanitizefilename(name_base(srow.rowname(job), srow.rowartist(job)))
     if base == "" { return "" }
     var names = dirs.listdir(outdir)
     for names to nm {
@@ -1277,7 +1075,7 @@ export func find_local(Array[string] job, string outdir): string {
 func trial_local_file(string full): bool {
     if full == "" { return false }
     try {
-        return kuwo.is_trial_preview_size(files.size(full))
+        return util.is_trial_preview_size(files.size(full))
     } catch e {
         return false
     }
@@ -1347,16 +1145,7 @@ export func resolve_locals2(Array[Array[string]] rows, string manualDir, string 
     return out
 }
 
-export func errmsg(any e): string {
-    string t = $"{e}"
-    if t == "" { return "未知错误" }
-    Array[string] lines = t.split("\n")
-    if lines.len() > 0 {
-        string head = lines[0].trim()
-        if head != "" { return head }
-    }
-    return t.trim()
-}
+export func errmsg(any e): string { return sprov.err_text(e) }
 
 // ★ 2026-12-18：「①.6 榜单」段（bang_menu / bang_rows）随榜单页退役删除 ✓
 //   各音源 core 里的榜单接口实现（toplistmenu / bangrows / kbangserver）也一并删掉 ✓

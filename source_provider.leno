@@ -1,0 +1,90 @@
+// source_provider.leno — 音源提供者的**唯一契约**（★ 2026-12-29 音源插件化，见 docs/音源插件化设计.md）
+//
+// 主程序（dl_engine.leno）只认这个 struct，不直接 import 任何音源协议实现：
+//   · 音源实现已迁到同级仓库 LenoMusicSources（加密模块包 plugins/sources.bin，
+//     运行期由 plugin_provider.leno 经 LenoLang 原生 modules.load_bytes 进程内加载）✓
+//   · 未设置 Provider 时用 empty_provider()（无音源），不再在主仓保留内置实现 ✓
+//   · 专属音源以后可加 RemoteProvider（HTTPS），走同一契约 ✓
+//
+// 为什么把签名定成"不带 HttpClient"：Provider 自己建客户端（并调用 headersFor 恢复该源头表）✓
+// 行协议仍是 songrow.leno 的 Array[string]，取消仍是 Atomic（与 WebNet setCancelCheck 对齐 ✓）
+import strings
+import threads
+import "./songrow.leno" as srow
+
+export struct SourceInfo {
+    string id = ""
+    string name = ""
+    bool avail = false
+    string note = ""
+    string mode = "local"          // local = 本地插件/内置；remote = 服务端专属音源
+    string minClient = ""          // 该源要求的最低主程序版本（"" = 不限）
+}
+
+export struct SourceProvider {
+    string id = "builtin"
+    string protocolVer = "1"
+
+    func():Array[SourceInfo] listSources = null
+    // 按音源返回 [UserAgent, "Header: value", ...]，供下载分片重置 UA/Referer ✓
+    func(string):Array[string] headersFor = null
+    // 搜索两阶段：阶段 A 每源一条（进度走 ch）；阶段 B 切片并行（预算 ms + 取消）✓
+    func(string, string, int, any, Atomic):Array[Array[string]] search = null
+    func(Array[Array[string]], int, Atomic):Array[Array[string]] probe = null
+    // 单曲取直链 / 封面 URL（Provider 自建客户端；空串 = 拿不到）
+    func(string, string):string directUrl = null
+    func(string, string):string coverUrl = null
+    // 歌词落盘：(job, 输出路径, 音源 id) → 写入字节数（0 = 失败）
+    func(srow.SongRow, string, string):int saveLyric = null
+    // 取消所有进行中的请求（内置 provider 靠 Atomic；子进程 provider 给插件发 cancel ✓）
+    func():void cancelAll = null
+}
+
+export func source_mode(SourceProvider p, string id): string {
+    Array[SourceInfo] list = p.listSources()
+    for list to s {
+        if s.id == id { return s.mode }
+    }
+    return "local"
+}
+
+// 歌词模式与错误文本都归契约层（内置 provider 与后续插件 provider 共用同一份口径 ✓）
+var g_lyricMode = "both"
+export func set_lyric_mode(string v) {
+    if v == "orig" or v == "trans" or v == "both" { g_lyricMode = v }
+}
+export func lyric_mode(): string { return g_lyricMode }
+
+export func err_text(any e): string {
+    string t = $"{e}"
+    if t == "" { return "未知错误" }
+    Array[string] lines = strings.split(t, "\n")
+    if lines.len() > 0 {
+        string head = lines[0].trim()
+        if head != "" { return head }
+    }
+    return t.trim()
+}
+
+// ==================== 空 Provider（未加载音源模块时的默认值） ====================
+func empty_sources(): Array[SourceInfo] { return [] }
+func empty_headers(string src): Array[string] { return ["LenoMusic/1.0"] }
+func empty_search(string src, string kw, int limit, any ch, Atomic cancel): Array[Array[string]] { return [] }
+func empty_probe(Array[Array[string]] rows, int budget, Atomic cancel): Array[Array[string]] { return rows }
+func empty_direct(string src, string songid): string { return "" }
+func empty_cover(string src, string songid): string { return "" }
+func empty_lyric(srow.SongRow job, string out, string src): int { return 0 }
+
+export func empty_provider(): SourceProvider {
+    return new SourceProvider(
+        id = "empty",
+        protocolVer = "1",
+        listSources = empty_sources,
+        headersFor = empty_headers,
+        search = empty_search,
+        probe = empty_probe,
+        directUrl = empty_direct,
+        coverUrl = empty_cover,
+        saveLyric = empty_lyric,
+        cancelAll = func() {})
+}

@@ -1,14 +1,14 @@
-// test_lyric_mode.leno — 歌词模式（原文 / 译文 / 双语，★ 2026-12-02）的纯逻辑回归
+// test_lyric_mode.leno — 歌词模式/旧歌词迁移的纯逻辑回归（★ 2026-12-30 拆分后主仓版）
 //
-// 只测两段**纯函数**（不发网络）：
-//   · netease_lyric.compose_lrc：原文与译文是两份时怎么合成
-//   · kuwo_lyric.filter_lrcx  ：lrcx 里译文行与逐字标签怎么取舍
-// 跑：<发行包>\leno.exe test\test_lyric_mode.leno
-import "../netease_lyric.leno" as netl
-import "../kuwo_lyric.leno" as kuwo
-import "../dl_engine.leno" as eng
+// 测主仓这边的两段纯函数（不发网络）：
+//   · song_util.filter_lrcx / strip_tags_text：lrcx 译文行与逐字标签取舍
+//   · dl_engine.migrate_tagged_lrc：旧带标签 .lrc → 干净 .lrc + .lrcx 旁车
+// （网易 compose_lrc / 酷我 decode_lrcx_inner 等音源专用测试已随音源迁到 LenoMusicSources/test ✓）
+// 跑：build\leno.exe test\test_lyric_mode.leno
 import dirs
 import files
+import "../song_util.leno" as util
+import "../dl_engine.leno" as eng
 
 var fails = 0
 func check(string name, bool ok) {
@@ -23,37 +23,20 @@ func check(string name, bool ok) {
 func has(string s, string sub): bool { return s.find(sub) >= 0 }
 
 main() {
-    // ---- 网易云：两份分开给 ----
-    string lrc = "[00:01.00]Hello\r\n[00:02.00]World\r\n"
-    string tly = "[00:01.00]你好\r\n[00:02.00]世界\r\n"
-    string both = netl.compose_lrc(lrc, tly, "both")
-    check("双语：原文在", has(both, "Hello") and has(both, "World"))
-    check("双语：译文在", has(both, "你好") and has(both, "世界"))
-    string orig = netl.compose_lrc(lrc, tly, "orig")
-    check("只要原文：有原文", has(orig, "Hello"))
-    check("只要原文：无译文", not has(orig, "你好"))
-    string tra = netl.compose_lrc(lrc, tly, "trans")
-    check("只要译文：有译文", has(tra, "你好"))
-    check("只要译文：无原文", not has(tra, "Hello"))
-    check("要译文但没译文 ⇒ 退回原文", has(netl.compose_lrc(lrc, "", "trans"), "Hello"))
-    check("空原文 ⇒ 空", netl.compose_lrc("", tly, "both") == "")
-    check("行尾统一 CRLF（不含孤立 \\n）", orig.replace("\r\n", "").find("\n") < 0)
-
     // ---- 酷我：译文行 `<0,0>` 混在 lrcx 里 ----
     string lx = "[00:01.00]<100,100>原<200,100>文\r\n[00:01.00]<0,0>译<0,0>文\r\n"
-    string ko = kuwo.filter_lrcx(lx, "orig")
+    string ko = util.filter_lrcx(lx, "orig")
     check("酷我 原文：有原文行", has(ko, "原<") or has(ko, "原"))
     check("酷我 原文：无译文行", not has(ko, "译"))
-    string kt = kuwo.filter_lrcx(lx, "trans")
+    string kt = util.filter_lrcx(lx, "trans")
     check("酷我 译文：有译文", has(kt, "译文"))
     check("酷我 译文：剥掉逐字标签", not has(kt, "<0,0>"))
     check("酷我 译文：保留时间戳", has(kt, "[00:01.00]"))
-    check("酷我 双语：原样保留", kuwo.filter_lrcx(lx, "both") == lx)
-    check("酷我 要译文但没译文行 ⇒ 原样退回", kuwo.filter_lrcx("[00:01.00]只有原文\r\n", "trans") == "[00:01.00]只有原文\r\n")
-    // ★ 2026-12-02：落盘 .lrc 用 strip_tags_text（别的播放器不该看到 <512,-512>）
-    string cleanTxt = kuwo.strip_tags_text(lx)
+    check("酷我 双语：原样保留", util.filter_lrcx(lx, "both") == lx)
+    check("酷我 要译文但没译文行 ⇒ 原样退回", util.filter_lrcx("[00:01.00]只有原文\r\n", "trans") == "[00:01.00]只有原文\r\n")
+    string cleanTxt = util.strip_tags_text(lx)
     check("落盘文本：不再含逐字标签", cleanTxt.find("<") < 0)
-    check("落盘文本：原文还在", kuwo.strip_tags_text(lx).find("原") >= 0)
+    check("落盘文本：原文还在", util.strip_tags_text(lx).find("原") >= 0)
     check("落盘文本：时间戳还在", cleanTxt.find("[00:01.00]") >= 0)
 
     // ---- 旧文件迁移：带标签的 .lrc → 干净 .lrc + .lrcx 旁车 ----
