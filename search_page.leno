@@ -284,10 +284,14 @@ export struct SearchPage {
     }
 
     // 宿主（右键菜单"搜索这首歌"）用：把关键词填进搜索框，**不起搜**（是否起搜由宿主决定 ✓）
-    func keyword_into(string kw) { keywordEdit.set_text(kw) }
+    func keyword_into(string kw) {
+        keywordEdit.set_text(kw)
+        kw_did_change()
+    }
     // 宿主（自检 / 菜单）用：填词 + 起搜（= 用户按回车那条路 ✓）
     func start_search(string kw) {
         keywordEdit.set_text(kw)
+        kw_did_change()
         on_search()
     }
 
@@ -382,6 +386,51 @@ export struct SearchPage {
         return e == want
     }
 
+    // ★ 2026-12-29（二创反馈）：搜索框文字变化的统一处理（Edit 的 on_change 与程序化填词都走它 ✓）
+    //   · 输入完就激活格式下拉（预选项 ✓ 见 set_fmt_items_standard 注释 ✓）——
+    //     没搜过（keptRows 空）且没在搜时：有关键词 ⇒ 给常规格式列表并启用；清空 ⇒ 回初始灰态 ✓
+    //   · 打字即搜的防抖计时也在这里刷新（stop 600ms 后 tick 里自动搜 ✓）
+    func kw_did_change() {
+        string kw0 = keywordEdit.get_text().trim()
+        if not searching and keptRows.len() == 0 {
+            if kw0 != "" {
+                if fmtBox.items.len() <= 1 { set_fmt_items_standard() }
+            } else {
+                fmtProg = true
+                fmtBox.set_items(["全部格式"])
+                fmtBox.set_selected(0)
+                fmtBox.set_enabled(false)
+                on_fmt_changed()
+                fmtProg = false
+                SDL3.markFrameRedraw()
+            }
+        }
+        if not instantEnabled { return }
+        string kw = keywordEdit.get_text().trim()
+        if kw == "" { instantKw = "" }
+        else { instantKw = kw; instantAt = _int(times.ms()) }
+    }
+
+    // ★ 2026-12-29（二创反馈）：搜索框输入完（还没搜）就给格式下拉"预选项"并启用 ——
+    //   用户可以先选好格式再点搜索（选中项进 fmtPref，结果出来自动按它过滤 ✓）。
+    //   只在**还没有任何结果**时这样干；搜过之后下拉显示的是真实搜到的格式，别覆盖 ✓
+    func set_fmt_items_standard() {
+        Array[string] its = ["全部格式", "aac", "ape", "flac", "m4a", "mp3", "wav"]
+        fmtProg = true
+        fmtBox.set_items(its)
+        int want = 0
+        int i = 0
+        while i < its.len() {                  // 上次选过的格式自动带回 ✓
+            if fmtPref != "" and its[i] == fmtPref { want = i }
+            i = i + 1
+        }
+        fmtBox.set_selected(want)
+        fmtBox.set_enabled(true)
+        on_fmt_changed()
+        fmtProg = false
+        SDL3.markFrameRedraw()
+    }
+
     // 下拉框选项 = 「全部格式」+ **搜到的**那些扩展名（去重 + 插入排序 ✓，几条而已）
     //   ⚠ `set_selected` **会触发 on_change**（sdl_combobox:177 ✓）⇒ 处理函数必须是幂等的 ✓
     func refresh_fmt_items() {
@@ -389,6 +438,10 @@ export struct SearchPage {
         // ★ 选项要来自**全部候选**（base_rows），不是当前已过滤的 songs ——
         //   否则选了 mp3 之后下拉里就只剩 mp3，想换 flac 都换不回去 ✗
         Array[Array[string]] cand = base_rows()
+        // ★ 2026-12-29（二创反馈）：**搜索中也刷新**（阶段 A 行一上屏就给选项）——
+        //   原来只在 finish_search 刷一次，而阶段 B（逐首取直链）动辄十几秒：
+        //   用户看到结果就想选格式，下拉却还是灰的、点了没反应 ⇒ "格式选择不起作用" ✗
+        if searching and searchRowsA.len() > 0 { cand = searchRowsA }
         for cand to s {
             string e = "未知"
             string ex = srow.rowext(s)              // ★ 2026-11-10：同上，走存取函数
@@ -444,14 +497,24 @@ export struct SearchPage {
         // 格式变了 ⇒ 表格/播放队列跟着只留这一种（与下载同一口径 ✓）
         if not searching and base_rows().len() > 0 {
             apply_visibility()
+        } eif searching and searchRowsA.len() > 0 {
+            // ★ 2026-12-29（二创反馈）：搜索中改选 ⇒ 已上屏的行**立即**按新格式过滤（别等下一批/收尾 ✗）
+            Array[Array[string]] keptM = []
+            for searchRowsA to rM { if fmt_ok(rM) { keptM.add(rM) } }
+            songs = keptM
+            fill_table()
+            update_count()
+            SDL3.markFrameRedraw()
         }
         if want == "" {
-            stateLbl.set_text("格式：全部 —— 勾选的都会下")
+            // ★ 2026-12-29：搜索中**别抢状态栏**（那里在报"已搜到 N 首/正在取直链" ✓）——
+            //   反馈走 countLbl 那行的"只要 flac：符合 X 首"（update_count ✓）与按钮 tip ✓
+            if not searching { stateLbl.set_text("格式：全部 —— 勾选的都会下") }
         } else {
             int n = 0
             Array[Array[string]] all0 = base_rows()
             for all0 to s { if fmt_ok(s) { n = n + 1 } }
-            stateLbl.set_text("格式：只要 " + want + " —— 搜到的 " + _str(all0.len()) + " 首里有 " + _str(n) + " 首")
+            if not searching { stateLbl.set_text("格式：只要 " + want + " —— 搜到的 " + _str(all0.len()) + " 首里有 " + _str(n) + " 首") }
         }
         // 批量按钮的提示也跟着走（用户不用去猜过滤还在不在 ✓）
         string what = if want == "" then "全部格式" else want
@@ -584,9 +647,17 @@ export struct SearchPage {
         if changed and searchRowsA.len() != shownA {
             shownA = searchRowsA.len()
             songs = searchRowsA              // ★ 先让表格有东西（不等直链/大小 ✓）
+            // ★ 2026-12-29（二创反馈）：搜索前预选了格式 ⇒ 阶段 A 行也按它过滤（选了 flac 就只看得到 flac ✓）
+            string fwA = fmt_want()
+            if fwA != "" {
+                Array[Array[string]] keptA = []
+                for songs to rA { if fmt_ok(rA) { keptA.add(rA) } }
+                songs = keptA
+            }
             fill_table()
             update_count()
-            stateLbl.set_text("已搜到 " + _str(songs.len()) + " 首，正在等其余音源…")
+            refresh_fmt_items()              // ★ 2026-12-29：边搜边给格式选项（别让下拉灰着十几秒 ✗）
+            stateLbl.set_text("已搜到 " + _str(searchRowsA.len()) + " 首，正在等其余音源…")
             SDL3.markFrameRedraw()
         }
     }
@@ -931,16 +1002,9 @@ export struct SearchPage {
                                           else "输入歌名 / 歌手，按回车或点搜索（如：周杰伦 晴天）"
         })
         keywordEdit.on_enter(func() { on_search() })
-        // ★ 打字即搜（★ 2026-12-28 可关，默认关）：开关开时，每次输入变化刷新防抖计时
-        //   （tick 里停手 600ms 后自动搜）；关时直接返回，只按回车/按钮起搜 ✓
-        //   删空只取消待搜、不清现有结果（方便改词重打）。set_text 不触发 on_change，
-        //   程序化填词（右键"搜索这首歌"/自检）不会误触发。
-        keywordEdit.on_change(func() {
-            if not instantEnabled { return }
-            string kw = keywordEdit.get_text().trim()
-            if kw == "" { instantKw = "" }
-            else { instantKw = kw; instantAt = _int(times.ms()) }
-        })
+        // ★ 打字即搜（★ 2026-12-28 可关，默认关）+ 输入后激活格式下拉（2026-12-29 二创反馈移植 ✓）
+        //   统一走 kw_did_change()（程序化填词 keyword_into/start_search 也走它 ✓）
+        keywordEdit.on_change(func() { kw_did_change() })
         row1.add(keywordEdit, {grow: 1, shrink: 1, align: 3})
         btnSearch = SDL3.createButton({w: 90, h: 34, text: "搜索", type: "primary", font_size: 15})
         btnSearch.set_tip("按勾选的音源搜索（当前只有酷我可用）")
