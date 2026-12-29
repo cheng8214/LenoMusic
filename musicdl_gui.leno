@@ -209,6 +209,10 @@ struct MusicDlApp {
     Channel? updateCh = null
     string updateVer = ""
     string updateUrl = ""
+    // ★ 2026-12-29：下载进行中（含后台）⇒ 标题栏下载图标闪烁 + 提示进度
+    int dlFlashTick = 0
+    bool dlFlashOn = false
+    bool dlWasDownloading = false
 
     // ==================== 界面上"可记忆项"的落盘（2026-10-08 ✓ / 2026-10-11 扩面 ✓）====================
     //   ★ 记什么（全部在这里现取一遍界面状态 ✓）：每源条数 / 音源勾选 / 「同时下载歌词」勾选
@@ -410,6 +414,24 @@ struct MusicDlApp {
             if page is SearchPage => sp6 { sp6.tick() }
             // 下载窗口点了"开始" ⇒ 由 dl_flow 起线程（worker 是本文件的函数值 ✓）+ 排空通道刷窗口 ✓
             if flow is DlFlow => f { f.tick_download() }
+            // ★ 2026-12-29：下载进行中（含后台）⇒ 标题栏下载图标闪烁 + 悬停提示进度
+            if downloadingNow() {
+                dlFlashTick = dlFlashTick + 1
+                if dlFlashTick >= 4 {
+                    dlFlashTick = 0
+                    dlFlashOn = not dlFlashOn
+                    titleBar.set_action_icon("download", if dlFlashOn then "dot" else "download")
+                }
+                if flow is DlFlow => f2 { titleBar.set_action_tip("download", f2.download_tip()) }
+                dlWasDownloading = true
+            } eif dlWasDownloading {
+                dlWasDownloading = false
+                dlFlashTick = 0
+                dlFlashOn = false
+                titleBar.set_action_icon("download", "download")
+                titleBar.set_action_tip("download", "下载勾选的歌（打开下载窗口；已开着就切到前台）")
+                SDL3.markFrameRedraw()
+            }
             // 播放条：同一拍推进（放完自动下一首 + 刷进度/时间/按钮态 ✓）
             if pbar is PlayerBar => b { b.tick() }
             // ★ 设置落盘的攒批（见 mark_dirty ✓）：连续 8 拍（≈1 秒）没人再动 ⇒ 写一次盘
@@ -561,6 +583,11 @@ struct MusicDlApp {
     //     空任务由窗口自己表达（见 dl_flow.start_download 与 dl_window.build 的注释 ✓）
     //     ★ 2026-10-10：工具栏「下载勾选」**也**改成了随时可点（同一口径 ✓ 见 updateCount）
     func onDownloadAction() {
+        // ★ 2026-12-29：有下载在跑（含后台）⇒ 图标/入口直接回到下载窗口，不抢任务
+        if downloadingNow() {
+            if flow is DlFlow => f0 { f0.reopen_dl_window() }
+            return
+        }
         if flow is DlFlow => f { f.start_download(to_jobs(search_picked_all())) }
     }
 
@@ -1110,7 +1137,7 @@ struct MusicDlApp {
     func onTrayExit() {
         if downloadingNow() {
             SDL3.showMessageBox("LenoMusic",
-                "还有下载在跑 —— 先在下载窗口点「取消」（或关掉它）再退出，免得留下半截文件", 0)
+                "还有下载在跑（关闭下载窗口只是转入后台继续）—— 先在下载窗口点「取消」再退出，免得留下半截文件", 0)
             return
         }
         flush_settings()
@@ -1143,7 +1170,7 @@ struct MusicDlApp {
         if (winClose or escQuit) and downloadingNow() {
             if winClose { win.cancelClose() }      // 只有窗口关闭需要走 cancelClose（框架机制 ✓）
             titleBar.clear_close_request()
-            stateLbl.set_text("还有下载在跑 —— 先在下载窗口点「取消」（或关掉它）再退出，免得留下半截文件")
+            stateLbl.set_text("还有下载在跑（关闭下载窗口只是转入后台继续）—— 先在下载窗口点「取消」再退出，免得留下半截文件")
             SDL3.markFrameRedraw()
             return true
         }

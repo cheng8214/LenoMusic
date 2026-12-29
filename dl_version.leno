@@ -10,7 +10,7 @@ import strings
 import "WebNet" as net
 use net.(HttpClient, Response)
 
-export const APP_VERSION = "0.2.14"
+export const APP_VERSION = "0.2.15"
 
 // 服务端版本清单地址（gitee 为主，GitHub 备用；任一能读到即可 ✓）
 export const Array[string] VERSION_URLS = [

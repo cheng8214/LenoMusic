@@ -221,7 +221,7 @@ export func parse_duration(string raw): int {
     return -1
 }
 
-func same_set(Array[string] a, Array[string] b): bool {
+export func same_set(Array[string] a, Array[string] b): bool {
     if a.len() != b.len() { return false }
     for a to x {
         bool hit = false
@@ -326,4 +326,77 @@ export func tier_name(int t): string {
     if t == 1 { return "建议核对" }
     if t == 2 { return "低分" }
     return "未匹配"
+}
+
+// ==================== 相似度（★ 2026-12-29：重复判定 / 歌名略有差异）====================
+// 二元组（按 Unicode 码点取相邻 2 字；去重后排序，作为集合用）
+export func bigrams(string s): Array[string] {
+    Array[int] cs = strings.to_codepoints(s)
+    Array[string] out = []
+    int i = 0
+    while i + 1 < cs.len() {
+        string bg = strings.from_codepoint(cs[i]) + strings.from_codepoint(cs[i + 1])
+        bool seen = false
+        for out to x { if x == bg { seen = true } }
+        if not seen { out.add(bg) }
+        i = i + 1
+    }
+    return out
+}
+
+// Dice 相似度（0..100）：2|A∩B| / (|A|+|B|)
+export func dice_sim(Array[string] a, Array[string] b): int {
+    if a.len() == 0 or b.len() == 0 { return 0 }
+    int hit = 0
+    for a to x {
+        for b to y { if x == y { hit = hit + 1 } }
+    }
+    int total = a.len() + b.len()
+    if total <= 0 { return 0 }
+    return hit * 200 / total
+}
+
+// 歌名核心相似度（0..100）
+export func title_sim(string t1, string t2): int {
+    string c1 = core_title(t1)
+    string c2 = core_title(t2)
+    if c1 == "" or c2 == "" { return 0 }
+    if c1 == c2 { return 100 }
+    // 长度差太大直接判低（省计算）
+    int l1 = c1.len()
+    int l2 = c2.len()
+    int small = if l1 < l2 then l1 else l2
+    int big = if l1 < l2 then l2 else l1
+    if small * 100 < big * 60 { return 0 }
+    return dice_sim(bigrams(c1), bigrams(c2))
+}
+
+// 歌手是否对得上（有交集 / 包含 / 高度相似；任一方为空 ⇒ 不否决 ✓）
+export func artist_match(string a1, string a2): bool {
+    Array[string] k1 = artist_tokens(a1)
+    Array[string] k2 = artist_tokens(a2)
+    if k1.len() == 0 or k2.len() == 0 { return true }
+    for k1 to x {
+        for k2 to y {
+            if x == y { return true }
+            // 包含（"邓紫棋" vs "gem邓紫棋"）
+            if x.len() >= 2 and y.len() >= 2 and (x.find(y) >= 0 or y.find(x) >= 0) { return true }
+        }
+    }
+    // 整体相似度兜底（拼写略有差异）
+    for k1 to x2 {
+        for k2 to y2 {
+            if dice_sim(bigrams(x2), bigrams(y2)) >= 75 { return true }
+        }
+    }
+    return false
+}
+
+// 两首歌名是否"同一首"（核心一致，或高度相似：名称略有区别 ✓）
+export func similar_title(string t1, string t2): bool {
+    string c1 = core_title(t1)
+    string c2 = core_title(t2)
+    if c1 == "" or c2 == "" { return false }
+    if c1 == c2 { return true }
+    return title_sim(t1, t2) >= 85
 }

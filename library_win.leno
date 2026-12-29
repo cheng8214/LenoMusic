@@ -30,12 +30,18 @@ export struct LibraryWindow {
     Array[string] scanPaths = []
     int scanPos = 0
     int upMode = 0            // 0 空闲 / 1 检查升级 / 2 升级
+    Channel? upCh = null
+    int upDone = 0
+    int upTotal = 0
     Button checkUpBtn
     Button upBtn
     Button recycleBtn
+    Button healthBtn
     string scanDoneMsg = ""
     Array[string] srcs = []
     int limit = 10
+    OverlayDialog? healthOv = null
+    Array[Array[string]] healthRows = []
 
     // ★ 2026-12-29：整理 / 迁移所选（目录 + 文件名模板；同步更新下载历史）
     OverlayDialog? orgOv = null
@@ -110,6 +116,9 @@ export struct LibraryWindow {
         allBtn.on_click(func() { table.check_all(); SDL3.markFrameRedraw() })
         Button noneBtn = SDL3.createButton({w: 70, h: 32, text: "全不选", type: "dark", font_size: 13})
         noneBtn.on_click(func() { table.uncheck_all(); SDL3.markFrameRedraw() })
+        healthBtn = SDL3.createButton({w: 84, h: 32, text: "体检", type: "dark", font_size: 13})
+        healthBtn.set_tip("检查音质偏低 / 重复 / 标签缺失 / 文件过小或损坏 / 不在下载记录等问题")
+        healthBtn.on_click(func() { run_health() })
         Button orgBtn = SDL3.createButton({w: 130, h: 32, text: "整理 / 迁移所选…", type: "dark", font_size: 13})
         orgBtn.set_tip("按目录 / 文件名模板迁移或重命名选中的文件（只处理下载历史里能匹配到的；同步更新下载记录）")
         orgBtn.on_click(func() { open_organize() })
@@ -118,7 +127,7 @@ export struct LibraryWindow {
         histOrgBtn.on_click(func() { organize_history() })
         Button closeBtn = SDL3.createButton({w: 70, h: 32, text: "关闭", type: "dark", font_size: 13})
         closeBtn.on_click(func() { close() })
-        rootBox.add(SDL3.dialogButtonRow([orgBtn, histOrgBtn, checkUpBtn, upBtn, recycleBtn, allBtn, noneBtn, closeBtn], 8),
+        rootBox.add(SDL3.dialogButtonRow([healthBtn, orgBtn, histOrgBtn, checkUpBtn, upBtn, recycleBtn, allBtn, noneBtn, closeBtn], 6),
                     {grow: 0, shrink: 0, align: 3})
 
         // 整理 / 迁移浮层（只建一次，每次重建 body ✓）
@@ -126,6 +135,11 @@ export struct LibraryWindow {
         ov.on_close(func() { orgOpen = false })
         dlg.addOverlayDialog(ov)
         orgOv = ov
+
+        // 体检结果浮层（只建一次 ✓）
+        OverlayDialog hov = SDL3.createOverlayDialog({w: 860, h: 520, title: "音乐库体检", title_size: 14, scrim: 60})
+        dlg.addOverlayDialog(hov)
+        healthOv = hov
 
         tb.on_close(func() { close() })
         dlg.run(
@@ -189,6 +203,7 @@ export struct LibraryWindow {
         checkUpBtn.set_enabled(not b)
         upBtn.set_enabled(not b)
         recycleBtn.set_enabled(not b)
+        healthBtn.set_enabled(not b)
     }
 
     func rebuild() {
@@ -208,6 +223,7 @@ export struct LibraryWindow {
             int cnt = 1
             if cnts.has(key) { cnt = cnts[key] }
             string st = "正常"
+            if lib.lib_rank(r) >= 4 { st = "正常（最高档）" }
             if cnt > 1 {
                 if lib.lib_keep(r) { st = "重复组 · 建议保留" } else { st = "重复组 · 可回收" }
             }
@@ -226,6 +242,24 @@ export struct LibraryWindow {
 
     func poll() {
         if not open { return }
+        // 升级 / 检查进度（线程通过通道报告）
+        if upCh is Channel => cc {
+            var m = cc.try_receive()
+            int guard = 0
+            while m != null and guard < 200 {
+                if m is Array => mv {
+                    if _str(mv[0]) == "p" {
+                        upDone = _int(mv[1])
+                        upTotal = _int(mv[2])
+                        string verb = if upMode == 1 then "检查中" else "升级中"
+                        status.set_text(verb + " " + _str(upDone) + "/" + _str(upTotal) + "…")
+                        SDL3.markFrameRedraw()
+                    }
+                }
+                m = cc.try_receive()
+                guard = guard + 1
+            }
+        }
         // 分批扫描（每帧 8 个文件 ✓）
         if scanning {
             int end = scanPos + 8
@@ -307,29 +341,50 @@ export struct LibraryWindow {
         if upMode != 0 { status.set_text("正在处理中，请稍候…"); SDL3.markFrameRedraw(); return }
         Array[int] sel = selected_rows()
         if sel.len() == 0 { status.set_text("请先选中（或勾选）要检查的文件"); SDL3.markFrameRedraw(); return }
-        // 快照（避免线程读 rows 时被扫描/其它操作改掉 ✓）
+        // 快照（避免线程读 rows 时被扫描/其它操作改掉 ✓）；无损 / Hi-Res 已是最高档 ⇒ 跳过 ✓
         Array[Array[string]] snapRows = []
+        Array[int] snapSel = []
+        int skippedTop = 0
         for sel to idx0 {
             int idx = idx0
-            if idx >= 0 and idx < rows.len() { snapRows.add(rows[idx]) } else { snapRows.add([]) }
+            if idx >= 0 and idx < rows.len() {
+                if lib.lib_rank(rows[idx]) >= 4 {
+                    skippedTop = skippedTop + 1
+                } else {
+                    snapRows.add(rows[idx])
+                    snapSel.add(idx)
+                }
+            }
         }
-        Array[int] snapSel = []
-        int si = 0
-        while si < sel.len() { snapSel.add(sel[si]); si = si + 1 }
+        if snapSel.len() == 0 {
+            status.set_text("所选文件都是无损 / Hi-Res，已是最高音质，无需升级")
+            SDL3.markFrameRedraw()
+            return
+        }
         upMode = 1
+        upDone = 0
+        upTotal = snapSel.len()
+        upCh = threads.channel(64)
+        Channel pch = upCh
         set_busy(true)
-        status.set_text("正在检查 " + _str(sel.len()) + " 个文件的更高音质版本（多源搜索，可能需要一会儿）…")
+        string extra = ""
+        if skippedTop > 0 { extra = "（已跳过 " + _str(skippedTop) + " 个无损/Hi-Res）" }
+        status.set_text("正在检查 " + _str(snapSel.len()) + " 个文件的更高音质版本" + extra + "（多源搜索，可能需要一会儿）…")
         upThread = threads.start(func(): Array[Array[string]] {
             Array[Array[string]] res = []
+            int done = 0
             for snapSel to i0 {
                 int idx = i0
-                if idx < 0 or idx >= snapRows.len() or snapRows[idx].len() == 0 { continue }
-                Array[string] cand = lib.find_upgrade(snapRows[idx], srcs, limit)
-                if cand.len() > 0 {
-                    Array[string] row = [_str(idx), "1"]
-                    for cand to c { row.add(c) }
-                    res.add(row)
+                if idx >= 0 and idx < snapRows.len() and snapRows[idx].len() > 0 {
+                    Array[string] cand = lib.find_upgrade(snapRows[idx], srcs, limit)
+                    if cand.len() > 0 {
+                        Array[string] row = [_str(idx), "1"]
+                        for cand to c { row.add(c) }
+                        res.add(row)
+                    }
                 }
+                done = done + 1
+                pch.try_send(["p", _str(done), _str(snapSel.len())])
             }
             return res
         })
@@ -343,10 +398,10 @@ export struct LibraryWindow {
         Array[int] todo = []
         for sel to idx0 {
             int idx = idx0
-            if idx >= 0 and idx < upCands.len() and upCands[idx].len() > 0 { todo.add(idx) }
+            if idx >= 0 and idx < upCands.len() and upCands[idx].len() > 0 and idx < rows.len() and lib.lib_rank(rows[idx]) < 4 { todo.add(idx) }
         }
         if todo.len() == 0 {
-            status.set_text("选中的文件还没有可升级候选 —— 先点「检查升级所选」")
+            status.set_text("选中的文件没有可升级候选（无损/Hi-Res 已是最高档）—— 先点「检查升级所选」")
             SDL3.markFrameRedraw()
             return
         }
@@ -362,19 +417,27 @@ export struct LibraryWindow {
                 if idx >= 0 and idx < rows.len() { snapRows.add(rows[idx]); snapCands.add(upCands[idx]) } else { snapRows.add([]); snapCands.add([]) }
             }
             upMode = 2
+            upDone = 0
+            upTotal = todo.len()
+            upCh = threads.channel(64)
+            Channel pch = upCh
             set_busy(true)
             status.set_text("开始升级 " + _str(todo.len()) + " 个文件（下载 → 校验 → 备份原文件 → 替换）…")
             upThread = threads.start(func(): Array[Array[string]] {
                 Array[Array[string]] res = []
+                int done = 0
                 for todo to i1 {
                     int idx = i1
-                    if idx < 0 or idx >= snapRows.len() or snapRows[idx].len() == 0 { continue }
-                    Array[string] dl = lib.upgrade_download(root, snapRows[idx], snapCands[idx])
-                    if dl[0] == "1" {
-                        res.add([_str(idx), "1", dl[1]])
-                    } else {
-                        res.add([_str(idx), "0", dl[1]])
+                    if idx >= 0 and idx < snapRows.len() and snapRows[idx].len() > 0 {
+                        Array[string] dl = lib.upgrade_download(root, snapRows[idx], snapCands[idx])
+                        if dl[0] == "1" {
+                            res.add([_str(idx), "1", dl[1]])
+                        } else {
+                            res.add([_str(idx), "0", dl[1]])
+                        }
                     }
+                    done = done + 1
+                    pch.try_send(["p", _str(done), _str(todo.len())])
                 }
                 return res
             })
@@ -422,6 +485,59 @@ export struct LibraryWindow {
             }
             SDL3.markFrameRedraw()
         })
+    }
+
+    // ==================== ★ 音乐库体检（2026-12-29）====================
+    func run_health() {
+        if rows.len() == 0 {
+            status.set_text("先扫描目录再体检")
+            SDL3.markFrameRedraw()
+            return
+        }
+        healthRows = lib.health(rows, hist.load())
+        int nSuggest = 0
+        int nInfo = 0
+        for healthRows to r0 {
+            if r0.len() > 2 and r0[2] == "建议" { nSuggest = nSuggest + 1 } else { nInfo = nInfo + 1 }
+        }
+        status.set_text("体检完成：共 " + _str(rows.len()) + " 个文件，发现 " + _str(healthRows.len())
+                        + " 条问题（建议处理 " + _str(nSuggest) + " · 提示 " + _str(nInfo) + "）")
+        if not (healthOv is OverlayDialog) { SDL3.markFrameRedraw(); return }
+        var body = SDL3.createVBox({x: 0, y: 0, w: 820, h: 460, pad_x: 14, pad_y: 8, spacing: 8})
+        Table ht = SDL3.createTable({
+            headers: ["曲目", "级别", "问题", "说明", "文件"],
+            col_widths: [180.0, 50.0, 120.0, 240.0, 200.0],
+            aligns: [0, 1, 0, 0, 0], header_aligns: [0, 1, 0, 0, 0],
+            zebra: true, item_h: 26, header_h: 28, font_size: 12,
+            sortable: false, col_reorder: false, resizable: false,
+            empty_text: "没有发现问题 —— 音乐库很健康"
+        })
+        Array[Array[string]] tr = []
+        for healthRows to r {
+            string p = ""
+            string t = ""
+            string lv = ""
+            string issue = ""
+            string det = ""
+            if r.len() > 0 { p = r[0] }
+            if r.len() > 1 { t = r[1] }
+            if r.len() > 2 { lv = r[2] }
+            if r.len() > 3 { issue = r[3] }
+            if r.len() > 4 { det = r[4] }
+            tr.add([t, lv, issue, det, dirs.basename(p)])
+        }
+        ht.set_rows(tr)
+        body.add(ht, {grow: 1, shrink: 1, align: 3})
+        body.add(SDL3.dialogLabel("建议处理 " + _str(nSuggest) + " 条 · 提示 " + _str(nInfo) + " 条（只读检查，不会改动文件）", 12),
+                 {grow: 0, shrink: 0, align: 0})
+        Button closeHBtn = SDL3.createButton({w: 80, h: 32, text: "关闭", type: "dark", font_size: 13})
+        closeHBtn.on_click(func() { if healthOv is OverlayDialog => hov2 { hov2.close() } })
+        body.add(SDL3.dialogButtonRow([closeHBtn], 10), {grow: 0, shrink: 0, align: 3})
+        if healthOv is OverlayDialog => ov {
+            ov.set_body(body)
+            ov.show()
+        }
+        SDL3.markFrameRedraw()
     }
 
     // ==================== ★ 整理 / 迁移所选（2026-12-29）====================

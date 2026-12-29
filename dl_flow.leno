@@ -85,10 +85,38 @@ export struct DlFlow {
     // ==================== 只读口（宿主用 ✓）====================
     func dl_ref(): DlWindow? { return dl }
 
-    // 还有"在下"的任务吗（决定主窗口能不能直接关 ✓）
+    // 还有"在下"的任务吗（**含后台下载**：窗口关了、下载仍在继续 ✓ 决定主窗口能不能直接关）
     func is_downloading(): bool {
         if dl is DlWindow => w {
-            return w.open and w.started and not w.finished
+            return w.started and not w.finished
+        }
+        return false
+    }
+
+    // 下载状态文字（主窗口标题栏提示 + 闪烁用 ✓）
+    func download_tip(): string {
+        if dl is DlWindow => w {
+            if w.started and not w.finished {
+                int cur = w.done + w.fail
+                string s = "下载中：" + _str(cur) + " / " + _str(w.jobs.len()) + " 首（点击回到下载窗口）"
+                if not w.open { s = "后台" + s }
+                return s
+            }
+        }
+        return "下载勾选的歌（打开下载窗口；已开着就切到前台）"
+    }
+
+    // 回到下载窗口（后台下载 / 已关闭 ⇒ 重建窗口并保留任务与进度 ✓）
+    func reopen_dl_window(): bool {
+        if dl is DlWindow => w {
+            if not w.open {
+                w.reopen()
+                stateLbl.set_text("已回到下载窗口（任务与进度都保留）")
+                SDL3.markFrameRedraw()
+                return true
+            }
+            w.bringToFront()
+            return true
         }
         return false
     }
@@ -159,6 +187,15 @@ export struct DlFlow {
     //   ★ 2026-10-07 改非模态后必须有：主窗口能继续点，而原先每点一次都会 `new` 一个新窗口 ✗
     //   ⚠ 已有窗口在下**另一批**任务时不抢（抢掉 = 中断正在下的 ✗）⇒ 只置前 + 说明"先关掉它"
     pri func reuse_dl_if_open(): bool {
+        // ★ 2026-12-29：窗口已关但下载在后台继续 ⇒ 重新打开窗口（任务与进度保留），不另开新窗
+        if dl is DlWindow => b0 {
+            if not b0.open and b0.is_busy() {
+                b0.reopen()
+                stateLbl.set_text("下载正在后台进行 —— 已回到下载窗口")
+                SDL3.markFrameRedraw()
+                return true
+            }
+        }
         // ★ 2026-10-09：窗口开着、但任务已被「清空」（空表 + 没在跑）⇒ **关掉它**，让新一批开新窗口 ✓
         //   为什么：清空之后用户多半就是"再下一批"，此时若还按"已开着 ⇒ 只置前"处理，
         //   他会被告知"先关掉下载窗口"（而窗口明明是空着的 ✗）；这一条把那个死角补掉 ✓
@@ -171,7 +208,7 @@ export struct DlFlow {
         if dl is DlWindow => w {
             if w.lyriconly { what = "下载歌词窗口" }
         }
-        stateLbl.set_text(what + "已经开着（已切到前台）—— 要开始新的一批，请先关掉它")
+        stateLbl.set_text(what + "已经开着（已切到前台）—— 要开始新的一批，请等本轮结束或先取消")
         SDL3.markFrameRedraw()
         return true
     }
@@ -230,6 +267,7 @@ export struct DlFlow {
         //   空任务的长相由窗口自己表达：开始按钮禁用 + 表格空文案 + info 说明怎么加任务（见 dl_window.build ✓）
         if not ensure_dir() { return }
         dl = dlw.open_download(jobs, lyric_flags(), outdir(), stateLbl, cfg.workers)   // 并行上限来自**设置** ✓
+        if dl is DlWindow => w0 { w0.onReplay = func(Array[srow.SongRow] js) { start_download(js) } }
         if jobs.len() == 0 {
             stateLbl.set_text("下载窗口已打开（还没有任务 —— 勾选歌曲后点「下载勾选」）")
             SDL3.markFrameRedraw()
@@ -247,6 +285,7 @@ export struct DlFlow {
         Array[srow.SongRow] empty = []
         Array[string] noflags = []
         dl = dlw.open_download(empty, noflags, outdir(), stateLbl, cfg.workers)
+        if dl is DlWindow => w1 { w1.onReplay = func(Array[srow.SongRow] js) { start_download(js) } }
         stateLbl.set_text("下载窗口已打开（还没有任务 —— 勾选歌曲后点「下载勾选」）")
         SDL3.markFrameRedraw()
     }
@@ -265,6 +304,7 @@ export struct DlFlow {
         if reuse_dl_if_open() { return }       // 同上：右键"只下这一首的歌词"也不会开出第二个框 ✓
         if not ensure_dir() { return }
         dl = dlw.open_download(jobs, ["lyriconly"], outdir(), stateLbl, cfg.workers)   // 同上：上限来自设置 ✓
+        if dl is DlWindow => w2 { w2.onReplay = func(Array[srow.SongRow] js) { start_download(js) } }
     }
 
     // ==================== 播放 / 边下边播（2026-10-09，移植自二创 LenoMusic-main ✓）====================
@@ -492,7 +532,7 @@ export struct DlFlow {
     func tick_download() {
         dl_start_if_wanted()
         if dl is DlWindow => w {
-            if w.open { w.tick() }
+            w.tick()          // ★ 2026-12-29：窗口关了（后台下载）也要排空通道、回写历史/状态
         }
     }
 }

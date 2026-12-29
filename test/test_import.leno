@@ -175,5 +175,50 @@ main() {
     files.delete(oldp)
     files.delete(oldp2)
 
+    // ---- 相似度判定（同名不同歌手 / 同歌同歌手名称略有区别）----
+    chk(ms.similar_title("晴天", "晴天 (Live)"), "核心名相同（版本标签另行比较）")
+    chk(not ms.same_set(ms.version_tags("晴天"), ms.version_tags("晴天 (Live)")), "版本标签不同")
+    chk(ms.similar_title("晴天", "晴天"), "同名同歌")
+    chk(ms.similar_title("晴天", "晴 天"), "名称略有区别（多空格）也算同歌")
+    chk(ms.similar_title("夜曲", "夜曲 (Remix)"), "括号版本词不破坏相似")
+    chk(not ms.similar_title("晴天", "后来"), "完全不同的歌不算")
+    chk(ms.artist_match("周杰伦", "周杰伦 Jay Chou"), "歌手包含也算对得上")
+    chk(not ms.artist_match("周杰伦", "某翻唱"), "不同歌手不对")
+    chk(ms.artist_match("", "周杰伦"), "歌手为空不否决")
+    chk(ms.dice_sim(ms.bigrams("晴天"), ms.bigrams("晴天")) == 100, "完全相同相似度 100")
+    // 同歌同歌手、名称略不同 ⇒ 去重命中
+    chk(dd.same_song("晴天", "周杰伦", "晴天", "周杰伦"), "完全一致")
+    chk(dd.same_song("晴天", "周杰伦", "晴天 ", "周杰伦"), "名称略差")
+    chk(not dd.same_song("晴天", "周杰伦", "晴天", "某翻唱"), "同名不同歌手不算")
+    chk(not dd.same_song("晴天", "周杰伦", "晴天 (Live)", "周杰伦"), "版本不同不算")
+    // 历史去重模糊匹配：同歌手 + 名称略差
+    string tmpf2 = "/tmp/lenotest_dedupe_fuzzy.flac"
+    files.write(tmpf2, "x")
+    Array[Array[string]] frecs = [hist.mkrow("晴天 - 周杰伦", "flac", "1.00 MB", "完成", tmpf2, 1791552000,
+                                             1234, "netease", "555", "叶惠美", "flac", "我的歌单", "晴天", "周杰伦", 0)]
+    chk(dd.history_hit(frecs, "晴天 ", "周杰伦", "qq", "9") == "same", "名称略差模糊去重")
+    chk(dd.history_hit(frecs, "晴天", "某翻唱", "qq", "9") == "", "同名不同歌手不去重")
+    files.delete(tmpf2)
+
+    // ---- 音乐库体检 ----
+    Array[Array[string]] hrows = []
+    hrows.add(["/tmp/h_bad.mp3", "晴天", "周杰伦", "", "mp3", "1000", "0", "44100", "1", "低", "g1", "1"])
+    hrows.add(["/tmp/h_dup.mp3", "晴天", "周杰伦", "叶惠美", "flac", "30000000", "269", "44100", "4", "无损", "g1", "0"])
+    Array[Array[string]] hres = lib.health(hrows, [])
+    bool gotSmall = false
+    bool gotDur = false
+    bool gotAlbum = false
+    bool gotDup = false
+    bool gotNoHist = false
+    for hres to hrow {
+        string what = hrow[3]
+        if what == "文件过小（可能损坏）" { gotSmall = true }
+        if what == "无法读取时长" { gotDur = true }
+        if what == "缺少专辑信息" { gotAlbum = true }
+        if what == "重复文件" { gotDup = true }
+        if what == "不在下载记录中" { gotNoHist = true }
+    }
+    chk(gotSmall and gotDur and gotAlbum and gotDup and gotNoHist, "体检项：过小/时长/专辑/重复/不在记录")
+
     print("test_import passed")
 }

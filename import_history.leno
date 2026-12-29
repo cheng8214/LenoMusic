@@ -179,6 +179,12 @@ export func match_times(Array[Array[string]] items): Array[string] {
     Array[Array[string]] sg = read_field("songs")
     Dict[string, string] byKey = {}     // core|tags|token → time（最新在前 ⇒ 先到先得 ✓）
     Dict[string, string] byTitle = {}
+    // 模糊匹配索引（歌名略有区别也能认出"曾导入" ✓）
+    Array[string] fTitle = []
+    Array[string] fArtist = []
+    Array[string] fTime = []
+    Array[string] fTags = []
+    Dict[string, Array[int]] fBig = {}
     for sg to r {
         string t = ""
         string title = ""
@@ -194,6 +200,16 @@ export func match_times(Array[Array[string]] items): Array[string] {
         for toks to tk {
             string k = base + "|" + tk
             if not byKey.has(k) { byKey[k] = t }
+        }
+        int fid = fTitle.len()
+        fTitle.add(title)
+        fArtist.add(artist)
+        fTime.add(t)
+        fTags.add(tags_key(title))
+        Array[string] bgs = ms.bigrams(c)
+        for bgs to bg {
+            if not fBig.has(bg) { fBig[bg] = [] }
+            fBig[bg].add(fid)
         }
     }
     for items to it {
@@ -211,6 +227,25 @@ export func match_times(Array[Array[string]] items): Array[string] {
             } else {
                 for toks to tk {
                     if hit == "" and byKey.has(base + "|" + tk) { hit = byKey[base + "|" + tk] }
+                }
+            }
+            if hit == "" {
+                // 模糊兜底：核心歌名相似 ≥85 + 版本一致 + 歌手对得上
+                string tk = tags_key(title)
+                Dict[int, int] cands = {}
+                Array[string] bgs = ms.bigrams(c)
+                for bgs to bg {
+                    if fBig.has(bg) {
+                        for fBig[bg] to id { cands[id] = 1 }
+                    }
+                }
+                for cands to id0 {
+                    if id0 < 0 or id0 >= fTitle.len() { continue }
+                    if fTags[id0] != tk { continue }
+                    if ms.title_sim(title, fTitle[id0]) < 85 { continue }
+                    if not ms.artist_match(artist, fArtist[id0]) { continue }
+                    hit = fTime[id0]
+                    break
                 }
             }
         }

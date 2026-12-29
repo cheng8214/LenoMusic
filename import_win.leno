@@ -22,7 +22,7 @@ import "./dl_history.leno" as hist
 import "./dedupe.leno" as dd
 import "./import_history.leno" as ih
 
-use SDL3.(Event, Renderer, Window, TitleBar, Label, Button, Table, VBox, HBox, Scancode, OverlayDialog, Edit)
+use SDL3.(Event, Renderer, Window, TitleBar, Label, Button, Table, VBox, HBox, Scancode, OverlayDialog, Edit, ComboBox)
 
 export struct ImportWindow {
     Window dlg
@@ -37,6 +37,11 @@ export struct ImportWindow {
     Array[int] chosen = []
     Array[bool] checked = []
     string playlistName = ""
+    // ★ 2026-12-29：筛选 / 手动排序
+    Array[int] viewIdx = []          // 表格显示行 → items 下标
+    Array[int] origOrder = []        // 清单原始顺序（恢复顺序用）
+    int filterMode = 0               // 0 全部 / 1 高置信 / 2 建议核对 / 3 低分 / 4 未匹配 / 5 已下载过
+    ComboBox filterBox
 
     // 控件
     Edit linkEdit
@@ -144,6 +149,30 @@ export struct ImportWindow {
         row3.add(SDL3.createLabel({text: "匹配音源：" + srcinfo + "（可在设置里调整）", font_size: 12}), {grow: 1, shrink: 1, align: 1})
         root.add(row3, {grow: 0, shrink: 0, align: 3})
 
+        // ---- 筛选 / 排序行（★ 2026-12-29）----
+        var row4 = SDL3.createHBox({h: 30, pad_x: 0, pad_y: 0, spacing: 8})
+        row4.add(SDL3.createLabel({text: "筛选：", font_size: 12}), {grow: 0, shrink: 0, align: 1})
+        filterBox = SDL3.createComboBox({w: 130, h: 28, font_size: 12, item_h: 24,
+            selected: 0, items: ["全部", "高置信", "建议核对", "低分", "未匹配", "已下载过"],
+            tip: "按匹配情况筛选显示"})
+        filterBox.on_change(func(int idx) {
+            filterMode = idx
+            if table != null { table.set_row_reorder(filterMode == 0) }
+            rebuild()
+            refresh_summary()
+        })
+        row4.add(filterBox, {grow: 0, shrink: 0, basis: 130, align: 3})
+        Button sortScoreBtn = SDL3.createButton({w: 120, h: 28, text: "按匹配度排序", type: "dark", font_size: 12})
+        sortScoreBtn.set_tip("高置信在前、未匹配在后（同分保持原顺序）")
+        sortScoreBtn.on_click(func() { sort_by_score() })
+        row4.add(sortScoreBtn, {grow: 0, shrink: 0, basis: 120, align: 3})
+        Button sortOrigBtn = SDL3.createButton({w: 100, h: 28, text: "恢复清单顺序", type: "dark", font_size: 12})
+        sortOrigBtn.set_tip("恢复成清单里原来的顺序")
+        sortOrigBtn.on_click(func() { restore_order() })
+        row4.add(sortOrigBtn, {grow: 0, shrink: 0, basis: 100, align: 3})
+        row4.add(SDL3.createLabel({text: "筛选为「全部」时可拖拽行手动排序", font_size: 11}), {grow: 1, shrink: 1, align: 1})
+        root.add(row4, {grow: 0, shrink: 0, align: 3})
+
         // ---- 匹配结果表 ----
         table = SDL3.createTable({
             headers: ["", "原清单曲目", "匹配度", "匹配曲目", "平台", "格式", "大小", "下载记录"],
@@ -156,6 +185,8 @@ export struct ImportWindow {
             empty_text: "还没有清单 —— 在上面粘贴歌单链接，或选择 CSV / M3U / TXT 文件"
         })
         table.on_check(func(int col, Array[int] checkedRows) { sync_checked() })
+        table.set_row_reorder(true)
+        table.on_row_reorder(func(int a, int b) { on_row_reorder(a, b) })
         root.add(table, {grow: 1, shrink: 1, align: 3})
 
         status = SDL3.dialogLabel("就绪：粘贴歌单链接，或选择本地清单文件", 12)
@@ -256,6 +287,9 @@ export struct ImportWindow {
         }
         playlistName = pname
         if playlistEdit is Edit { playlistEdit.set_text(pname) }
+        origOrder = []
+        int oi = 0
+        while oi < items.len() { origOrder.add(oi); oi = oi + 1 }
         // 去重标注：下载历史（已下载）+ 导入记录（曾导入）
         dupKind = dd.mark_items(items, hist.load())
         dupTime = ih.match_times(items)
@@ -352,52 +386,203 @@ export struct ImportWindow {
     func sync_checked() {
         if table == null or restoring { return }
         Array[int] got = table.get_checked_rows()
-        int i = 0
-        while i < checked.len() { checked[i] = false; i = i + 1 }
-        for got to idx0 {
-            int idx = idx0
-            if idx >= 0 and idx < checked.len() { checked[idx] = true }
+        // 只更新当前可见行（筛选隐藏的行保持原勾选状态 ✓）
+        Dict[int, bool] on = {}
+        for got to idx0 { on[idx0] = true }
+        int d = 0
+        while d < viewIdx.len() {
+            int item = viewIdx[d]
+            if item >= 0 and item < checked.len() { checked[item] = on.has(d) }
+            d = d + 1
         }
+    }
+
+    func item_tier(int i): int {
+        if i < 0 or i >= items.len() { return 3 }
+        if i < cands.len() and cands[i].len() > 0 {
+            int pct = im.mr_pct(cands[i][0])
+            return ms.tier(pct, ir.iartist(items[i]) != "", im.is_tie(cands[i]))
+        }
+        return 3
+    }
+
+    func match_filter(int i): bool {
+        if filterMode == 0 { return true }
+        if filterMode == 5 { return i < dupKind.len() and dupKind[i] != "" }
+        int t = item_tier(i)
+        if filterMode == 1 { return t == 0 }
+        if filterMode == 2 { return t == 1 }
+        if filterMode == 3 { return t == 2 }
+        if filterMode == 4 { return t == 3 }
+        return true
+    }
+
+    func on_row_reorder(int srcRow, int dstRow) {
+        // 只有「全部」时才允许拖拽（表里 row 与 item 一一对应 ✓）
+        if filterMode != 0 { rebuild(); return }
+        if srcRow < 0 or dstRow < 0 or srcRow >= items.len() or dstRow >= items.len() or srcRow == dstRow { return }
+        int insertAt = dstRow
+        if dstRow > srcRow { insertAt = dstRow - 1 }
+        if insertAt < 0 { insertAt = 0 }
+        if insertAt >= items.len() { insertAt = items.len() - 1 }
+        Array[string] it = items[srcRow]
+        Array[Array[string]] cd = []
+        if srcRow < cands.len() { cd = cands[srcRow] }
+        int ch = -1
+        if srcRow < chosen.len() { ch = chosen[srcRow] }
+        bool ck = false
+        if srcRow < checked.len() { ck = checked[srcRow] }
+        string dk = ""
+        if srcRow < dupKind.len() { dk = dupKind[srcRow] }
+        string dt = ""
+        if srcRow < dupTime.len() { dt = dupTime[srcRow] }
+        items.remove(srcRow)
+        if srcRow < cands.len() { cands.remove(srcRow) }
+        if srcRow < chosen.len() { chosen.remove(srcRow) }
+        if srcRow < checked.len() { checked.remove(srcRow) }
+        if srcRow < dupKind.len() { dupKind.remove(srcRow) }
+        if srcRow < dupTime.len() { dupTime.remove(srcRow) }
+        items.insert(insertAt, it)
+        if cands.len() >= insertAt { cands.insert(insertAt, cd) }
+        if chosen.len() >= insertAt { chosen.insert(insertAt, ch) }
+        if checked.len() >= insertAt { checked.insert(insertAt, ck) }
+        if dupKind.len() >= insertAt { dupKind.insert(insertAt, dk) }
+        if dupTime.len() >= insertAt { dupTime.insert(insertAt, dt) }
+        // 同步原始顺序（按当前 items 重新编号）
+        origOrder = []
+        int oi = 0
+        while oi < items.len() { origOrder.add(oi); oi = oi + 1 }
+        rebuild()
+    }
+
+    func sort_by_score() {
+        // 按分档 → 匹配度降序（稳定插入排序）
+        Array[int] order = []
+        int n = items.len()
+        int i = 0
+        while i < n { order.add(i); i = i + 1 }
+        Array[int] sorted = []
+        for order to idx {
+            int pos = sorted.len()
+            int k = 0
+            while k < sorted.len() {
+                int a = sorted[k]
+                int ta = item_tier(a)
+                int tb = item_tier(idx)
+                bool before = false
+                if tb != ta { before = tb < ta }
+                else {
+                    int pa = -1
+                    int pb = -1
+                    if a < cands.len() and cands[a].len() > 0 { pa = im.mr_pct(cands[a][0]) }
+                    if idx < cands.len() and cands[idx].len() > 0 { pb = im.mr_pct(cands[idx][0]) }
+                    before = pb > pa
+                }
+                if before { pos = k; k = sorted.len() } else { k = k + 1 }
+            }
+            sorted.insert(pos, idx)
+        }
+        apply_order(sorted)
+    }
+
+    func restore_order() {
+        Array[int] sorted = []
+        for origOrder to idx {
+            bool seen = false
+            for sorted to x { if x == idx { seen = true } }
+            if not seen and idx >= 0 and idx < items.len() { sorted.add(idx) }
+        }
+        int i = 0
+        while i < items.len() {
+            bool seen = false
+            for sorted to x2 { if x2 == i { seen = true } }
+            if not seen { sorted.add(i) }
+            i = i + 1
+        }
+        apply_order(sorted)
+    }
+
+    // 按给定顺序重排所有并行数组（items / cands / chosen / checked / dupKind / dupTime）
+    func apply_order(Array[int] order) {
+        Array[Array[string]] ni = []
+        Array[Array[Array[string]]] nc = []
+        Array[int] nch = []
+        Array[bool] nck = []
+        Array[string] ndk = []
+        Array[string] ndt = []
+        for order to idx {
+            if idx < 0 or idx >= items.len() { continue }
+            ni.add(items[idx])
+            Array[Array[string]] empty = []
+            if idx < cands.len() { nc.add(cands[idx]) } else { nc.add(empty) }
+            int vch = -1
+            if idx < chosen.len() { vch = chosen[idx] }
+            bool vck = false
+            if idx < checked.len() { vck = checked[idx] }
+            string vdk = ""
+            if idx < dupKind.len() { vdk = dupKind[idx] }
+            string vdt = ""
+            if idx < dupTime.len() { vdt = dupTime[idx] }
+            nch.add(vch)
+            nck.add(vck)
+            ndk.add(vdk)
+            ndt.add(vdt)
+        }
+        items = ni
+        cands = nc
+        chosen = nch
+        checked = nck
+        dupKind = ndk
+        dupTime = ndt
+        origOrder = []
+        int oi = 0
+        while oi < items.len() { origOrder.add(oi); oi = oi + 1 }
+        rebuild()
+        refresh_summary()
     }
 
     func rebuild() {
         if table == null { return }
         Array[Array[string]] rows = []
+        viewIdx = []
         int i = 0
         while i < items.len() {
-            Array[string] item = items[i]
-            string mtext = "未匹配"
-            string mtitle = "—"
-            string plat = "—"
-            string ext = "—"
-            string size = "—"
-            if i < chosen.len() and chosen[i] >= 0 and i < cands.len() and chosen[i] < cands[i].len() {
-                Array[string] c = cands[i][chosen[i]]
-                int pct = im.mr_pct(c)
-                int tier = ms.tier(pct, ir.iartist(item) != "", im.is_tie(cands[i]))
-                mtext = _str(pct) + "% " + ms.tier_name(tier)
-                mtitle = im.mr_name(c) + " - " + im.mr_artist(c)
-                plat = eng.srcname(im.mr_src(c))
-                ext = im.mr_ext(c)
-                if ext == "" { ext = "—" }
-                size = im.mr_sizetext(c)
-                if size == "" { size = "—" }
+            if match_filter(i) {
+                Array[string] item = items[i]
+                string mtext = "未匹配"
+                string mtitle = "—"
+                string plat = "—"
+                string ext = "—"
+                string size = "—"
+                if i < chosen.len() and chosen[i] >= 0 and i < cands.len() and chosen[i] < cands[i].len() {
+                    Array[string] c = cands[i][chosen[i]]
+                    int pct = im.mr_pct(c)
+                    int tier = ms.tier(pct, ir.iartist(item) != "", im.is_tie(cands[i]))
+                    mtext = _str(pct) + "% " + ms.tier_name(tier)
+                    mtitle = im.mr_name(c) + " - " + im.mr_artist(c)
+                    plat = eng.srcname(im.mr_src(c))
+                    ext = im.mr_ext(c)
+                    if ext == "" { ext = "—" }
+                    size = im.mr_sizetext(c)
+                    if size == "" { size = "—" }
+                }
+                string recTxt = ""
+                if i < dupKind.len() and dupKind[i] == "exact" { recTxt = "已下载" }
+                eif i < dupKind.len() and dupKind[i] == "same" { recTxt = "可能已下载" }
+                if i < dupTime.len() and dupTime[i] != "" {
+                    if recTxt != "" { recTxt = recTxt + " · 曾导入" } else { recTxt = "曾导入" }
+                }
+                rows.add(["", ir.label(item), mtext, mtitle, plat, ext, size, recTxt])
+                viewIdx.add(i)
             }
-            string recTxt = ""
-            if i < dupKind.len() and dupKind[i] == "exact" { recTxt = "已下载" }
-            eif i < dupKind.len() and dupKind[i] == "same" { recTxt = "可能已下载" }
-            if i < dupTime.len() and dupTime[i] != "" {
-                if recTxt != "" { recTxt = recTxt + " · 曾导入" } else { recTxt = "曾导入" }
-            }
-            rows.add(["", ir.label(item), mtext, mtitle, plat, ext, size, recTxt])
             i = i + 1
         }
         table.set_rows(rows)
         // 恢复勾选（set_rows 会清掉 ✓）；restoring 防止 set_row_checked 触发的 on_check 反过来覆盖 checked ✓
         restoring = true
         int k = 0
-        while k < checked.len() and k < rows.len() {
-            if checked[k] { table.set_row_checked(k, true) }
+        while k < viewIdx.len() and k < rows.len() {
+            if checked[viewIdx[k]] { table.set_row_checked(k, true) }
             k = k + 1
         }
         restoring = false
@@ -627,7 +812,9 @@ export struct ImportWindow {
     func selected_row(): int {
         Array[int] sel = table.get_selected_rows()
         if sel.len() == 0 { return -1 }
-        return sel[0]
+        int d = sel[0]
+        if d < 0 or d >= viewIdx.len() { return -1 }
+        return viewIdx[d]
     }
 
     func open_manual_selected() {

@@ -33,12 +33,14 @@ import times
 import "./dl_engine.leno" as eng
 import "./songrow.leno" as srow          // ★ 2026-11-09 P1：下载任务改用 srow.SongRow
 import "./dl_history.leno" as hist       // 下载历史（纯逻辑模块 ✓ 见它的文件头）
+import "./import_match.leno" as im       // ★ 2026-12-29：换平台重试（复用多源搜索）
+import "./match_score.leno" as ms        // ★ 2026-12-29：版本 / 相似度判定
 
 // SongRow 的显示名（与 `eng.songlabel` 同一口径：`歌名 - 歌手`）。
 //   为什么不在 eng 里改成 SongRow 版本：`songlabel` 还有 12 个**搜索侧**调用点，
 //   那边拿的还是行；这里只是本地小工具，不新增跨模块 API。
 func lbl(srow.SongRow r): string { return r.name + " - " + r.artist }
-use SDL3.(Event, Renderer, Window, TitleBar, Label, Button, Table, ProgressBar, VBox, HBox, TabControl, Scancode)
+use SDL3.(Event, Renderer, Window, TitleBar, Label, Button, Table, ProgressBar, VBox, HBox, TabControl, Scancode, ComboBox)
 
 // flags 里有没有某项（与主界面、引擎层的同名私有函数各管各的，不跨模块 ✓）
 func hasflag(Array[string] flags, string name): bool {
@@ -123,6 +125,53 @@ export func openfolder(string path): bool {
     return ok
 }
 
+// ==================== ★ 换平台重试（2026-12-29）====================
+// 失败的任务：到**其它音源**搜同一首（歌名核心相似 >= 85 / 版本标签一致 / 歌手对得上 /
+//   综合分 >= 70），挑分数最高的候选换源重下；找不到就保留原失败状态并提示 ✓
+func alt_cand_for(srow.SongRow j, Array[string] srcs): Array[string] {
+    string kw = j.name
+    if j.artist != "" { kw = j.name + " " + j.artist }
+    Array[Array[string]] cands = []
+    try {
+        cands = im.search_keyword(kw, j.name, j.artist, srcs, 6)
+    } catch e {
+        cands = []
+    }
+    Array[string] tags = ms.version_tags(j.name)
+    for cands to c {
+        string cs = im.mr_src(c)
+        if j.src != "" and cs == j.src { continue }
+        if im.mr_url(c) == "" { continue }
+        if im.mr_pct(c) < 70 { continue }
+        if not ms.similar_title(j.name, im.mr_name(c)) { continue }
+        if not ms.same_set(tags, ms.version_tags(im.mr_name(c))) { continue }
+        if not ms.artist_match(j.artist, im.mr_artist(c)) { continue }
+        return c
+    }
+    return []
+}
+
+// 线程入口：逐首找替代音源；返回每首 13 段 [下标, 候选12段...]（找不到则后 12 段为空）
+func alt_worker(Array[srow.SongRow] js, Array[int] idxs, Array[string] srcs): Array[Array[string]] {
+    Array[Array[string]] out = []
+    int k = 0
+    while k < js.len() {
+        int row = -1
+        if k < idxs.len() { row = idxs[k] }
+        Array[string] pick = alt_cand_for(js[k], srcs)
+        Array[string] rec = [_str(row)]
+        if pick.len() >= 12 {
+            for pick to x { rec.add(_str(x)) }
+        } else {
+            int z = 0
+            while z < 12 { rec.add(""); z = z + 1 }
+        }
+        out.add(rec)
+        k = k + 1
+    }
+    return out
+}
+
 // ==================== 下载窗口 ====================
 
 export struct DlWindow {
@@ -136,6 +185,20 @@ export struct DlWindow {
     // ---- 运行状态 ----
     bool open = false                // 窗口开着（tick() 的总开关 ✓；主界面靠它防重复打开 ✓）
     bool closing = false             // 窗口该收了（事件回调据此返回 false ✓）
+    bool background = false          // ★ 2026-12-29：窗口已关，但下载在后台继续（tick 仍要排空通道）
+    bool preserveState = false       // ★ 重新打开窗口时保留任务状态（不 reset）
+    // 历史筛选（全部 / 成功 / 失败 / 已取消）
+    int histFilter = 0
+    Array[Array[string]] histView = []
+    Array[int] histMap = []
+    // 换平台重试
+    Array[string] altSrcs = []
+    Button altBtn
+    Thread? altThread = null
+    bool altBusy = false
+    Array[int] altTargets = []
+    // 从历史重下：宿主回调（把 SongRow 交给下载入口）
+    func(Array[srow.SongRow]):void onReplay
     bool started = false
     bool paused = false
     bool finished = false
@@ -163,6 +226,7 @@ export struct DlWindow {
     //   `histLbl`   = 计数/提示行
     Table histTable
     Label histLbl
+    ComboBox histFilterBox
     Array[Array[string]] histItems = []
     // ★ 2026-12-02：「已下载」页签（用户反馈：不开资源管理器也能管理已下载的歌）
     //   直接扫输出目录里的成品音频；右键复制 / 定位 / 删除（同名 .lrc 一起删）
@@ -277,6 +341,25 @@ export struct DlWindow {
         SDL3.markFrameRedraw()
     }
 
+    // 当前任务状态 → 表格行（重新打开窗口 / 追加任务后刷新用 ✓）
+    func build_current_rows(): Array[Array[string]] {
+        Array[Array[string]] rows = []
+        int i = 0
+        while i < jobs.len() {
+            srow.SongRow j = jobs[i]
+            string st = "等待中"
+            if i < status.len() { st = status[i] }
+            int g = 0
+            int e = 0
+            if i < got.len() { g = got[i] }
+            if i < exp.len() { e = exp[i] }
+            int pct = pct_of(g, e, st, lyriconly)
+            rows.add([lbl(j), if lyriconly then "-" else j.ext, if lyriconly then "-" else j.sizetext, _str(pct), st])
+            i = i + 1
+        }
+        return rows
+    }
+
     // —— 构建窗口并显示（**非模态** ✓）——
     // ⚠ `run()` 第一句是 `registerOnly(...)`；**主循环已在跑时它立即返回、不阻塞** ⇒
     //   收尾动作必须写在按钮/事件回调里（cleaner_master 踩过："点确认什么也不发生" ✗）
@@ -305,7 +388,13 @@ export struct DlWindow {
         // 重置本轮状态 + 任务表行（★ 2026-12-02：抽成方法，窗口复用时同一套口径 ✓）
         closing = false
         orphan = []                  // 上一批"被清空"留下的线程（新窗口实例本来也是空的 ✓ 写在这里防漏 ✓）
-        Array[Array[string]] rows = reset_state_rows()
+        Array[Array[string]] rows = []
+        bool keep = preserveState and status.len() == jobs.len() and jobs.len() > 0
+        if keep {
+            rows = build_current_rows()
+        } else {
+            rows = reset_state_rows()
+        }
 
         table = SDL3.createTable({
             headers: ["歌曲", "格式", "大小", "进度", "状态"],
@@ -360,7 +449,11 @@ export struct DlWindow {
         clearBtn = SDL3.createButton({w: 96, h: 32, text: "清空", type: "dark", font_size: 13})
         clearBtn.set_tip("清空任务列表（含正在下载的 —— 会先取消它们；**不动**已下载的文件）")
         openBtn = SDL3.createButton({w: 110, h: 32, text: "打开目录", type: "dark", font_size: 13})
+        altBtn = SDL3.createButton({w: 110, h: 32, text: "换平台重试", type: "dark", font_size: 13})
+        altBtn.set_tip("下载失败的歌曲自动到其它音源找同版本再试一次")
+        altBtn.on_click(func() { start_alt_retry(-1) })
         closeBtn = SDL3.createButton({w: 90, h: 32, text: "关闭", type: "dark", font_size: 13})
+        closeBtn.set_tip("关闭窗口不会停止下载（会转入后台继续；标题栏下载图标会闪烁）")
         pauseBtn.set_enabled(false)
         cancelBtn.set_enabled(false)
         clearBtn.set_enabled(jobs.len() > 0)     // 空表没什么可清 ⇒ 灰着（点不动 ≠ 点了没反应 ✓）
@@ -368,7 +461,7 @@ export struct DlWindow {
             // 空任务（正常走不到：主界面两个入口都先检查 jobs.len() ✓）—— 但真到了也别让"开始"点了没反应 ✗
             startBtn.set_enabled(false)
         }
-        page0.add(SDL3.dialogButtonRow([startBtn, pauseBtn, cancelBtn, clearBtn, openBtn, closeBtn], 10), {grow: 0, shrink: 0, align: 3})
+        page0.add(SDL3.dialogButtonRow([startBtn, pauseBtn, cancelBtn, clearBtn, altBtn, openBtn, closeBtn], 8), {grow: 0, shrink: 0, align: 3})
 
         // ---- 页签：0 = 下载（上面那整套）/ 1 = 历史 / 2 = 已下载（★ 2026-12-02）----
         tabs = SDL3.createTabControl({x: 0, y: 0, w: dw - 32, h: dh - 30, tabs: ["下载", "历史", "已下载"], active: 0,
@@ -442,6 +535,15 @@ export struct DlWindow {
         )
         // ⚠ `open` 放在**控件都建好之后**：tick() 的总开关就是它（早置会让 tick 摸到空控件 ✗）
         open = true
+        if keep {
+            preserveState = false
+            if started and not finished { setRunningUi(true) }
+            refresh()
+            if ch is Channel {
+                int pending = ch.len()
+                if pending > 0 { stat.set_text("已回到下载窗口（后台仍在继续）…") }
+            }
+        }
         SDL3.markFrameRedraw()
     }
 
@@ -465,19 +567,36 @@ export struct DlWindow {
         }
     }
 
-    // 关闭窗口：还在下就补发取消（worker 会自己退出），然后让事件处理器返回 false
+    // 关闭窗口（★ 2026-12-29 改）：正在下载时关闭窗口 ⇒ **转入后台继续下载**（不再取消）
+    //   · 标题栏下载图标会闪烁，点击可重新打开本窗口 ✓
+    //   · 想真正停止下载：先在窗口里点「取消」或「清空」再关 ✓
     func close() {
         if started and not finished {
-            sendcmd("cancel")
+            background = true
+            open = false
+            closing = true
+            if hostLbl is Label {
+                hostLbl.set_text("下载已转入后台继续（标题栏下载图标闪烁，点击可回到下载窗口；要停止请点「取消」）")
+            }
+            SDL3.markFrameRedraw()
+            return
         }
         open = false
         closing = true
         SDL3.markFrameRedraw()
     }
 
+    // 重新打开窗口（后台下载中 / 关闭后）—— 保留当前任务与进度 ✓
+    func reopen() {
+        preserveState = true
+        background = false
+        closing = false
+        build()
+    }
+
     // 排空下载通道 + 刷新控件（主界面每 120ms 调一次 ✓）
     func tick() {
-        if not open { return }
+        if not open and not background { return }
         // ★ 「清空」遗留的线程（见 clearstate 的注释）：谁停了就 join 掉；收干净后连通道一起收 ✓
         //   ⚠ 不 join 会让线程句柄一直挂着（清空是"不要结果"，但不是"可以不管资源" ✗）
         if orphan.len() > 0 {
@@ -514,7 +633,30 @@ export struct DlWindow {
                 n = n + 1
             }
         }
-        refresh()
+        // ★ 换平台重试：查找线程结束 ⇒ 回填任务并起重试
+        if altBusy and altThread is Thread => at {
+            string ast = at.state()
+            if ast != "running" {
+                altBusy = false
+                altThread = null
+                if ast == "error" {
+                    string emsg = at.error()
+                    if emsg == "" { emsg = "未知错误" }
+                    if open { stat.set_text("换平台重试失败：" + emsg) }
+                    if altBtn != null { altBtn.set_enabled(hasFailed()) }
+                } else {
+                    try {
+                        var gotAlt = at.join() as Array[Array[string]]
+                        if gotAlt != null { apply_alt(gotAlt) }
+                    } catch e2 {
+                        if open { stat.set_text("换平台重试失败：" + eng.errmsg(e2)) }
+                        if altBtn != null { altBtn.set_enabled(hasFailed()) }
+                    }
+                }
+                SDL3.markFrameRedraw()
+            }
+        }
+        if open { refresh() }
         // 收尾：**所有** worker 都结束、且通道排空 ⇒ 逐个 join 取权威结果（写法照 文件搜索 ✓）
         if started and not finished {
             int running = 0
@@ -554,16 +696,22 @@ export struct DlWindow {
             if ch is Channel { ch.close() }
             ch = null
             cmds = []
-            bar.set_value(100.0)
-            if cancelling {
-                stat.set_text("已取消：" + sum + "（已下完的文件保留在 " + outdir + "）")
-            } else {
-                stat.set_text("下载结束：" + sum + "（文件在 " + outdir + "）")
+            bool wasBg = background
+            background = false
+            if open {
+                bar.set_value(100.0)
+                if cancelling {
+                    stat.set_text("已取消：" + sum + "（已下完的文件保留在 " + outdir + "）")
+                } else {
+                    stat.set_text("下载结束：" + sum + "（文件在 " + outdir + "）")
+                }
+                info.set_text("全部任务已处理完，可「打开目录」查看")
+                setRunningUi(false)          // 结束后「开始」重新可用（想整批再来一次也行 ✓ 配合右键重试 ✓）
             }
-            info.set_text("全部任务已处理完，可「打开目录」查看")
             // 主界面状态栏也回一句（窗口一关就只剩它了 ⇒ 别让结果随窗口消失 ✓）
-            if hostLbl is Label { hostLbl.set_text("下载结束：" + sum) }
-            setRunningUi(false)          // 结束后「开始」重新可用（想整批再来一次也行 ✓ 配合右键重试 ✓）
+            if hostLbl is Label {
+                if wasBg { hostLbl.set_text("后台下载结束：" + sum) } else { hostLbl.set_text("下载结束：" + sum) }
+            }
             SDL3.markFrameRedraw()
         }
     }
@@ -580,7 +728,7 @@ export struct DlWindow {
             if e > 0 and idx >= 0 and idx < exp.len() { exp[idx] = e }
             // 落盘路径（消息第 5 段 ✓ 见 dl_engine 的 start/done 两条）先缓存起来 ⇒ 失败也能记下它 ✓
             if idx >= 0 and idx < paths.len() { paths[idx] = _str(mv[4]) }
-            if idx >= 0 and idx < jobs.len() {
+            if open and idx >= 0 and idx < jobs.len() {
                 info.set_text("正在下载：" + lbl(jobs[idx]))
             }
         } else if kind == "progress" {
@@ -624,12 +772,12 @@ export struct DlWindow {
             notehistory(idx, "失败：" + _str(mv[4]), fp, -1)
         } else if kind == "cancelled" {
             setstatus(idx, "已取消")
-            info.set_text("已取消剩余任务（已下完的文件保留）")
+            if open { info.set_text("已取消剩余任务（已下完的文件保留）") }
             string cp = ""
             if idx >= 0 and idx < paths.len() { cp = paths[idx] }
             notehistory(idx, "已取消", cp, -1)
         } else if kind == "fatal" {
-            stat.set_text("下载器出错：" + _str(mv[4]))
+            if open { stat.set_text("下载器出错：" + _str(mv[4])) }
         }
     }
 
@@ -663,7 +811,21 @@ export struct DlWindow {
         openDirBtn.set_tip("打开下载目录（历史里的文件都在那儿）")
         openDirBtn.on_click(func() { if not openfolder(outdir) { stat.set_text("打开目录失败：" + outdir) } })
         row.add(openDirBtn, {grow: 0, shrink: 0, basis: 116, align: 3})
+        Button retryFailBtn = SDL3.createButton({w: 110, h: 32, text: "重下失败项", type: "dark", font_size: 13})
+        retryFailBtn.set_tip("把历史里状态为「失败」的歌曲重新加入下载（右键单条也可重下）")
+        retryFailBtn.on_click(func() { replay_failed_history() })
+        row.add(retryFailBtn, {grow: 0, shrink: 0, basis: 110, align: 3})
 
+        row.add(SDL3.createLabel({text: "筛选："}), {grow: 0, shrink: 0, align: 1})
+        histFilterBox = SDL3.createComboBox({w: 110, h: 30, font_size: 13, item_h: 26,
+            selected: histFilter, items: ["全部", "成功", "失败", "已取消"],
+            tip: "按下载结果筛选历史"})
+        histFilterBox.on_change(func(int idx) {
+            histFilter = idx
+            reloadHistory()
+            SDL3.markFrameRedraw()
+        })
+        row.add(histFilterBox, {grow: 0, shrink: 0, basis: 110, align: 3})
         row.add(SDL3.createLabel({text: ""}), {grow: 1, shrink: 0, align: 1})
         page.add(row, {grow: 0, shrink: 0, align: 3})
 
@@ -696,15 +858,35 @@ export struct DlWindow {
         return page
     }
 
-    // 从磁盘重读 + 重刷表格
+    // 从磁盘重读 + 按筛选条件重刷表格（★ 2026-12-29：全部 / 成功 / 失败 / 已取消）
+    func hist_match(Array[string] r): bool {
+        string st = hist.hstatus(r)
+        if histFilter == 0 { return true }
+        if histFilter == 1 { return strings.has(st, "完成") }
+        if histFilter == 2 { return strings.has(st, "失败") }
+        if histFilter == 3 { return strings.has(st, "取消") }
+        return true
+    }
+
     func reloadHistory() {
         histItems = hist.load()
+        histView = []
+        histMap = []
+        int i = 0
+        while i < histItems.len() {
+            if hist_match(histItems[i]) {
+                histView.add(histItems[i])
+                histMap.add(i)
+            }
+            i = i + 1
+        }
         Array[Array[string]] rows = []
-        for histItems to r {
+        for histView to r {
             rows.add([hist.hlabel(r), hist.hext(r), hist.hsize(r), hist.hstatus(r), hist.htime_text(r)])
         }
         histTable.set_rows(rows)
-        histLbl.set_text("共 " + _str(histItems.len()) + " 条记录（新的在前；右键某行可复制 / 定位 / 删这一条）")
+        histLbl.set_text("显示 " + _str(histView.len()) + " / 共 " + _str(histItems.len())
+                         + " 条记录（新的在前；右键某行可重下 / 复制 / 定位 / 删这一条）")
     }
 
     // ==================== ★ 「已下载」页签（2026-12-02）====================
@@ -890,9 +1072,11 @@ export struct DlWindow {
                                                nbytes, jb.src, jb.id, jb.album, jb.ext, jb.playlist,
                                                jb.name, jb.artist, mt)]
         hist.append(one)
-        reloadHistory()
-        // ★ 2026-12-02：新文件落盘了 ⇒「已下载」页也刷一下（用户停在该页时不用手点刷新 ✓）
-        reloadFiles()
+        if open {
+            reloadHistory()
+            // ★ 2026-12-02：新文件落盘了 ⇒「已下载」页也刷一下（用户停在该页时不用手点刷新 ✓）
+            reloadFiles()
+        }
     }
 
     // 清空历史：**先问一句**（不可撤销，但对已下载文件没有任何影响 ✓）
@@ -918,18 +1102,100 @@ export struct DlWindow {
 
     func buildHistMenu(int r) {
         histTable.clearContextItems()
-        if r < 0 or r >= histItems.len() { return }
+        if r < 0 or r >= histView.len() { return }
+        Array[string] rec = histView[r]
+        string st = hist.hstatus(rec)
+        bool failed = strings.has(st, "失败") or strings.has(st, "取消")
+        if failed {
+            histTable.addContextItem({label: "重新下载这一首", id: "hretry", image: wicon("download_arrow.png")})
+            histTable.addContextSeparator()
+        }
         histTable.addContextItem({label: "复制文件名", id: "hcopy", image: wicon("copyname.png")})
-        bool hasFile = hist.hpath(histItems[r]) != ""
+        bool hasFile = hist.hpath(rec) != ""
         histTable.addContextItem({label: "在资源管理器里定位", id: "hreveal", image: wicon("open_folder.png")})
         histTable.setContextItemEnabled("hreveal", hasFile)   // 失败/取消的记录没有文件 ⇒ 置灰 ✓
         histTable.addContextSeparator()
         histTable.addContextItem({label: "删除这一条记录", id: "hdel", image: wicon("delete_file.png")})
     }
 
+    // 历史记录 → 可重新下载的 SongRow（v2 有 title/artist/src/id；老记录从 label 拆 ✓）
+    func rec_to_job(Array[string] rec): srow.SongRow {
+        srow.SongRow j = new srow.SongRow()
+        string title = hist.htitle(rec)
+        string artist = hist.hartist(rec)
+        if title == "" {
+            string lb = hist.hlabel(rec)
+            int k = lb.find(" - ")
+            if k >= 0 {
+                title = lb.slice(0, k - 1).trim()
+                if artist == "" { artist = lb.slice(k + 3, lb.len() - 1).trim() }
+            } else {
+                title = lb
+            }
+        }
+        j.name = title
+        j.artist = artist
+        j.src = hist.hsrc(rec)
+        j.id = hist.hsongid(rec)
+        j.album = hist.halbum(rec)
+        string e = hist.hext(rec)
+        if e != "" and e != "lrc" { j.ext = e }
+        j.playlist = hist.hplaylist(rec)
+        j.force = true
+        return j
+    }
+
+    func replay_failed_history() {
+        Array[srow.SongRow] jobsOut = []
+        for histItems to r {
+            string st = hist.hstatus(r)
+            if strings.has(st, "失败") {
+                string t = hist.htitle(r)
+                string a = hist.hartist(r)
+                if t == "" {
+                    Array[string] p = split_rec_label(hist.hlabel(r))
+                    t = p[0]
+                    if a == "" { a = p[1] }
+                }
+                if t != "" { jobsOut.add(rec_to_job(r)) }
+            }
+        }
+        if jobsOut.len() == 0 {
+            stat.set_text("历史里没有「失败」的记录")
+            SDL3.markFrameRedraw()
+            return
+        }
+        if onReplay == null {
+            stat.set_text("当前无法重新下载（缺少下载入口）")
+            SDL3.markFrameRedraw()
+            return
+        }
+        stat.set_text("正在把 " + _str(jobsOut.len()) + " 首失败歌曲重新加入下载…")
+        SDL3.markFrameRedraw()
+        onReplay(jobsOut)
+    }
+
+    func split_rec_label(string label): Array[string] {
+        int k = label.find(" - ")
+        if k < 0 { return [label, ""] }
+        return [label.slice(0, k - 1).trim(), label.slice(k + 3, label.len() - 1).trim()]
+    }
+
     func onHistMenu(int r, string id) {
-        if r < 0 or r >= histItems.len() { return }
-        Array[string] rec = histItems[r]
+        if r < 0 or r >= histView.len() { return }
+        Array[string] rec = histView[r]
+        if id == "hretry" {
+            srow.SongRow j = rec_to_job(rec)
+            if j.name == "" { stat.set_text("这条记录缺少歌名，无法重下"); SDL3.markFrameRedraw(); return }
+            if onReplay != null {
+                stat.set_text("正在重新下载：" + j.name + " - " + j.artist)
+                onReplay([j])
+            } else {
+                stat.set_text("当前无法重新下载（缺少下载入口）")
+            }
+            SDL3.markFrameRedraw()
+            return
+        }
         if id == "hcopy" {
             string nm = hist.hlabel(rec)
             string e = hist.hext(rec)
@@ -945,7 +1211,8 @@ export struct DlWindow {
             return
         }
         if id == "hdel" {
-            if hist.remove_at(r) {
+            int realIdx = histMap[r]
+            if hist.remove_at(realIdx) {
                 reloadHistory()
                 stat.set_text("已删除 1 条历史记录")
             } else {
@@ -980,6 +1247,8 @@ export struct DlWindow {
             table.setContextItemEnabled("retryrow", failedRow and started and finished)
             table.addContextItem({label: "重试全部失败项", id: "retryfail", image: wicon("download_arrow.png")})
             table.setContextItemEnabled("retryfail", hasFailed() and started and finished)
+            table.addContextItem({label: "换平台重试这一首", id: "altrow", image: wicon("download_arrow.png")})
+            table.setContextItemEnabled("altrow", failedRow and started and finished and not altBusy)
             table.addContextSeparator()
             table.addContextItem({label: "复制文件名", id: "copyrow", image: wicon("copyname.png")})
             table.addContextItem({label: "打开下载目录", id: "openfolder", image: wicon("open_folder.png")})
@@ -1011,6 +1280,7 @@ export struct DlWindow {
             return
         }
         if id == "retryrow" { queueRetry([row]); return }
+        if id == "altrow" { start_alt_retry(row); return }
         if id == "retryfail" {
             Array[int] idxs = []
             for status.len() to i {
@@ -1046,12 +1316,104 @@ export struct DlWindow {
         SDL3.markFrameRedraw()
     }
 
+    // 换平台重试入口：onlyRow >= 0 只处理这一行（右键），-1 处理全部失败行（按钮）
+    func start_alt_retry(int onlyRow) {
+        if altBusy {
+            if open { stat.set_text("正在查找其它音源，请稍候…") }
+            SDL3.markFrameRedraw()
+            return
+        }
+        if started and not finished {
+            if open { stat.set_text("先等当前下载结束（或先取消）再换平台重试") }
+            SDL3.markFrameRedraw()
+            return
+        }
+        Array[int] idxs = []
+        Array[srow.SongRow] js = []
+        if onlyRow >= 0 {
+            if onlyRow < status.len() and onlyRow < jobs.len() and strings.has(status[onlyRow], "失败") {
+                idxs.add(onlyRow)
+                js.add(jobs[onlyRow])
+            }
+        } else {
+            int i = 0
+            while i < status.len() and i < jobs.len() {
+                if strings.has(status[i], "失败") { idxs.add(i); js.add(jobs[i]) }
+                i = i + 1
+            }
+        }
+        if js.len() == 0 {
+            if open { stat.set_text("没有「失败」的任务可换平台重试") }
+            SDL3.markFrameRedraw()
+            return
+        }
+        Array[string] srcs = []
+        for altSrcs to a0 { srcs.add(_str(a0)) }
+        if srcs.len() == 0 {
+            for eng.sources() to so { if so[2] == "1" { srcs.add(so[0]) } }
+        }
+        altBusy = true
+        altTargets = idxs
+        if altBtn != null { altBtn.set_enabled(false) }
+        if open { stat.set_text("正在到其它音源查找 " + _str(js.len()) + " 首失败歌曲的同版本…") }
+        SDL3.markFrameRedraw()
+        altThread = thr.start(alt_worker, js, idxs, srcs)
+    }
+
+    // 查找结果回填：命中的行换成新音源的 SongRow（保留原歌名/歌手命名），排进 retryList 重下
+    func apply_alt(Array[Array[string]] res) {
+        Array[int] found = []
+        int miss = 0
+        for res to rec {
+            if rec.len() < 13 { miss = miss + 1; continue }
+            int idx = _int(rec[0])
+            if idx < 0 or idx >= jobs.len() { miss = miss + 1; continue }
+            if _str(rec[1]) == "" { miss = miss + 1; continue }
+            Array[string] cand = []
+            int c = 1
+            while c < 13 { cand.add(_str(rec[c])); c = c + 1 }
+            srow.SongRow old = jobs[idx]
+            srow.SongRow nj = im.to_songrow(cand, old.playlist)
+            nj.name = old.name
+            nj.artist = old.artist
+            nj.force = true
+            jobs[idx] = nj
+            if idx < status.len() { status[idx] = "等待中" }
+            if idx < got.len() { got[idx] = 0 }
+            if idx < exp.len() { exp[idx] = if nj.bytes > 0 then nj.bytes else 0 }
+            if idx < paths.len() { paths[idx] = "" }
+            found.add(idx)
+        }
+        if found.len() == 0 {
+            if open { stat.set_text("其它音源也没找到同版本（可右键「重试这一首」，或手动搜索换源）") }
+            if altBtn != null { altBtn.set_enabled(hasFailed()) }
+            return
+        }
+        retryList = found
+        started = true
+        finished = false
+        cancelling = false
+        paused = false
+        if open {
+            table.set_rows(build_current_rows())
+            info.set_text("换平台重试 " + _str(found.len()) + " 首（已切到其它音源）")
+            if miss > 0 {
+                stat.set_text("已找到 " + _str(found.len()) + " 首替代音源，开始重试；另有 " + _str(miss) + " 首未找到")
+            } else {
+                stat.set_text("已找到 " + _str(found.len()) + " 首替代音源，开始重试")
+            }
+            setRunningUi(true)
+        }
+        SDL3.markFrameRedraw()
+    }
+
     // 运行态下的按钮可用性（开始 ⇄ 暂停/取消 ✓）—— 开始、重试、结束都走这一个口径 ✓
     func setRunningUi(bool running) {
         startBtn.set_enabled(not running and jobs.len() > 0)
         pauseBtn.set_enabled(running)
         cancelBtn.set_enabled(running)
         clearBtn.set_enabled(jobs.len() > 0)     // 有行才可清（空表 ⇒ 灰 ✓ 与"点了没反应"划清界限 ✓）
+        if altBtn != null { altBtn.set_enabled(not running and hasFailed() and not altBusy) }
         if not running { pauseBtn.set_text("暂停") }
     }
 
