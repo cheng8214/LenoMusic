@@ -25,9 +25,15 @@ export struct LibraryWindow {
     Edit dirEdit
     Table table
     Label status
-    Thread? scanThread = null
     Thread? upThread = null
     bool scanning = false
+    Array[string] scanPaths = []
+    int scanPos = 0
+    int upMode = 0            // 0 空闲 / 1 检查升级 / 2 升级
+    Button checkUpBtn
+    Button upBtn
+    Button recycleBtn
+    string scanDoneMsg = ""
     Array[string] srcs = []
     int limit = 10
 
@@ -91,13 +97,13 @@ export struct LibraryWindow {
         status = SDL3.dialogLabel("就绪", 12)
         rootBox.add(status, {grow: 0, shrink: 0, align: 0})
 
-        Button checkUpBtn = SDL3.createButton({w: 120, h: 32, text: "检查升级所选", type: "dark", font_size: 13})
+        checkUpBtn = SDL3.createButton({w: 120, h: 32, text: "检查升级所选", type: "dark", font_size: 13})
         checkUpBtn.set_tip("对选中的文件多源搜索更高音质的同曲（只检查，不下载）")
         checkUpBtn.on_click(func() { start_check_upgrade() })
-        Button upBtn = SDL3.createButton({w: 120, h: 32, text: "升级所选", type: "primary", font_size: 13})
+        upBtn = SDL3.createButton({w: 120, h: 32, text: "升级所选", type: "primary", font_size: 13})
         upBtn.set_tip("下载更高音质并替换原文件（原文件先移到 .recycle）")
         upBtn.on_click(func() { start_upgrade() })
-        Button recycleBtn = SDL3.createButton({w: 130, h: 32, text: "移到回收目录", type: "dark", font_size: 13})
+        recycleBtn = SDL3.createButton({w: 130, h: 32, text: "移到回收目录", type: "dark", font_size: 13})
         recycleBtn.set_tip("只移动选中且标记为「可回收」的重复文件；不直接删除")
         recycleBtn.on_click(func() { recycle_selected() })
         Button allBtn = SDL3.createButton({w: 70, h: 32, text: "全选", type: "dark", font_size: 13})
@@ -145,7 +151,7 @@ export struct LibraryWindow {
     }
 
     func start_scan() {
-        if scanning { status.set_text("正在扫描中…"); return }
+        if scanning { status.set_text("正在扫描中…"); SDL3.markFrameRedraw(); return }
         string d = dirEdit.get_text().trim()
         if d == "" or not dirs.exists(d) {
             status.set_text("目录不存在：" + d)
@@ -153,32 +159,54 @@ export struct LibraryWindow {
             return
         }
         root = d
-        // 在主线程扫描：Music 解码器不是线程安全的（子线程里读不到时长会判成"未知"）✓
-        status.set_text("正在扫描 " + d + "（读取标签 / 时长 / 码率）…")
+        // 主线程分批扫描（Music 解码器非线程安全）；每帧读几个文件，界面不卡 ✓
+        scanPaths = lib.collect_audio(d)
+        scanPos = 0
+        rows = []
+        upCands = []
+        scanning = true
+        status.set_text("正在扫描 " + d + "（0/" + _str(scanPaths.len()) + "）…")
         SDL3.markFrameRedraw()
-        Array[Array[string]] got = lib.scan(d)
-        rows = got
+    }
+
+    func finish_scan() {
+        scanning = false
+        lib.mark_keeps(rows)
         upCands = []
         int i = 0
         while i < rows.len() { Array[string] e = []; upCands.add(e); i = i + 1 }
         rebuild()
-        status.set_text("扫描完成：共 " + _str(rows.len()) + " 个音频文件（只读，未改动任何文件）")
+        if scanDoneMsg != "" {
+            status.set_text(scanDoneMsg)
+            scanDoneMsg = ""
+        } else {
+            status.set_text("扫描完成：共 " + _str(rows.len()) + " 个音频文件（只读，未改动任何文件）")
+        }
         SDL3.markFrameRedraw()
+    }
+
+    func set_busy(bool b) {
+        checkUpBtn.set_enabled(not b)
+        upBtn.set_enabled(not b)
+        recycleBtn.set_enabled(not b)
     }
 
     func rebuild() {
         Array[Array[string]] tr = []
-        // 统计同 key 数量（判断是否重复）
+        // 统计同 key 数量（Dict 计数，O(n) ✓）
+        Dict[string, int] cnts = {}
+        int z = 0
+        while z < rows.len() {
+            string k = lib.lib_key(rows[z])
+            if cnts.has(k) { cnts[k] = cnts[k] + 1 } else { cnts[k] = 1 }
+            z = z + 1
+        }
         int i = 0
         while i < rows.len() {
             Array[string] r = rows[i]
             string key = lib.lib_key(r)
-            int cnt = 0
-            int j = 0
-            while j < rows.len() {
-                if lib.lib_key(rows[j]) == key { cnt = cnt + 1 }
-                j = j + 1
-            }
+            int cnt = 1
+            if cnts.has(key) { cnt = cnts[key] }
             string st = "正常"
             if cnt > 1 {
                 if lib.lib_keep(r) { st = "重复组 · 建议保留" } else { st = "重复组 · 可回收" }
@@ -198,36 +226,72 @@ export struct LibraryWindow {
 
     func poll() {
         if not open { return }
-        if scanThread is Thread => t {
-            if t.state() == "running" { return }
-            var got = t.join() as Array[Array[string]]
-            scanThread = null
-            scanning = false
-            if got != null {
-                rows = got
-                upCands = []
-                int i = 0
-                while i < rows.len() { Array[string] e = []; upCands.add(e); i = i + 1 }
-                rebuild()
-                status.set_text("扫描完成：共 " + _str(rows.len()) + " 个音频文件（只读，未改动任何文件）")
+        // 分批扫描（每帧 8 个文件 ✓）
+        if scanning {
+            int end = scanPos + 8
+            if end > scanPaths.len() { end = scanPaths.len() }
+            while scanPos < end {
+                rows.add(lib.scan_one(scanPaths[scanPos]))
+                scanPos = scanPos + 1
             }
+            status.set_text("正在扫描（" + _str(scanPos) + "/" + _str(scanPaths.len()) + "）…")
             SDL3.markFrameRedraw()
+            if scanPos >= scanPaths.len() { finish_scan() }
+            return
         }
         if upThread is Thread => t2 {
             if t2.state() == "running" { return }
             var got2 = t2.join() as Array[Array[string]]
             upThread = null
+            int mode = upMode
+            upMode = 0
+            set_busy(false)
             if got2 != null {
                 Array[Array[string]] res = got2
-                // 返回行：[libIndex, 0/1, 错误原因]
-                int ok = 0
-                int fail = 0
-                int k = 0
-                while k < res.len() {
-                    if res[k][1] == "1" { ok = ok + 1 } else { fail = fail + 1 }
-                    k = k + 1
+                if mode == 1 {
+                    // 检查结果：[idx, "1", 候选...] 或 [idx, "0", 原因]
+                    int found = 0
+                    int k = 0
+                    while k < res.len() {
+                        int idx = _int(res[k][0])
+                        if res[k][1] == "1" and idx >= 0 and idx < upCands.len() {
+                            Array[string] cand = []
+                            int c = 2
+                            while c < res[k].len() { cand.add(res[k][c]); c = c + 1 }
+                            upCands[idx] = cand
+                            found = found + 1
+                        }
+                        k = k + 1
+                    }
+                    rebuild()
+                    status.set_text("检查完成：" + _str(found) + " 个可升级（表格「状态」列已标出；确认后再点「升级所选」）")
+                } else {
+                    // 升级结果：[idx, "1", 新文件] 或 [idx, "0", 错误] —— 校验与替换在主线程做 ✓
+                    int ok = 0
+                    int fail = 0
+                    Array[string] errs = []
+                    int k2 = 0
+                    while k2 < res.len() {
+                        int idx = _int(res[k2][0])
+                        if res[k2][1] == "1" and idx >= 0 and idx < rows.len() {
+                            Array[string] cm = lib.upgrade_commit(root, rows[idx], res[k2][2])
+                            if cm[0] == "1" { ok = ok + 1 } else {
+                                fail = fail + 1
+                                if errs.len() < 3 { errs.add(cm[1]) }
+                            }
+                        } else {
+                            fail = fail + 1
+                            if res[k2].len() > 2 and errs.len() < 3 { errs.add(res[k2][2]) }
+                        }
+                        k2 = k2 + 1
+                    }
+                    string detail = ""
+                    if errs.len() > 0 {
+                        detail = "（" + strings.join(errs, "；") + "）"
+                    }
+                    scanDoneMsg = "升级完成：成功 " + _str(ok) + " 个，失败 " + _str(fail) + " 个" + detail + "（原文件已移到 .recycle）"
+                    start_scan()
                 }
-                status.set_text("升级完成：成功 " + _str(ok) + " 个，失败 " + _str(fail) + " 个（原文件已移到 .recycle）")
             }
             SDL3.markFrameRedraw()
         }
@@ -240,19 +304,31 @@ export struct LibraryWindow {
     }
 
     func start_check_upgrade() {
+        if upMode != 0 { status.set_text("正在处理中，请稍候…"); SDL3.markFrameRedraw(); return }
         Array[int] sel = selected_rows()
         if sel.len() == 0 { status.set_text("请先选中（或勾选）要检查的文件"); SDL3.markFrameRedraw(); return }
+        // 快照（避免线程读 rows 时被扫描/其它操作改掉 ✓）
+        Array[Array[string]] snapRows = []
+        for sel to idx0 {
+            int idx = idx0
+            if idx >= 0 and idx < rows.len() { snapRows.add(rows[idx]) } else { snapRows.add([]) }
+        }
+        Array[int] snapSel = []
+        int si = 0
+        while si < sel.len() { snapSel.add(sel[si]); si = si + 1 }
+        upMode = 1
+        set_busy(true)
         status.set_text("正在检查 " + _str(sel.len()) + " 个文件的更高音质版本（多源搜索，可能需要一会儿）…")
-        // 顺序检查（线程里循环）—— 用闭包作线程入口
         upThread = threads.start(func(): Array[Array[string]] {
             Array[Array[string]] res = []
-            for sel to idx0 {
-                int idx = idx0
-                if idx < 0 or idx >= rows.len() { continue }
-                Array[string] cand = lib.find_upgrade(rows[idx], srcs, limit)
+            for snapSel to i0 {
+                int idx = i0
+                if idx < 0 or idx >= snapRows.len() or snapRows[idx].len() == 0 { continue }
+                Array[string] cand = lib.find_upgrade(snapRows[idx], srcs, limit)
                 if cand.len() > 0 {
-                    upCands[idx] = cand
-                    res.add([_str(idx), "1", ""])
+                    Array[string] row = [_str(idx), "1"]
+                    for cand to c { row.add(c) }
+                    res.add(row)
                 }
             }
             return res
@@ -261,6 +337,7 @@ export struct LibraryWindow {
     }
 
     func start_upgrade() {
+        if upMode != 0 { status.set_text("正在处理中，请稍候…"); SDL3.markFrameRedraw(); return }
         Array[int] sel = selected_rows()
         if sel.len() == 0 { status.set_text("请先选中要升级的文件"); SDL3.markFrameRedraw(); return }
         Array[int] todo = []
@@ -273,43 +350,78 @@ export struct LibraryWindow {
             SDL3.markFrameRedraw()
             return
         }
-        status.set_text("开始升级 " + _str(todo.len()) + " 个文件（下载 → 校验 → 备份原文件 → 替换）…")
-        upThread = threads.start(func(): Array[Array[string]] {
-            Array[Array[string]] res = []
-            for todo to idx0 {
-                int idx = idx0
-                string err = lib.upgrade_one(root, rows[idx], upCands[idx])
-                if err == "" {
-                    res.add([_str(idx), "1", ""])
-                } else {
-                    res.add([_str(idx), "0", err])
-                }
+        SDL3.msgBoxIn(dlg, "升级所选", [
+            "将下载 " + _str(todo.len()) + " 个更高音质版本并替换原文件。",
+            "原文件会先移到 .recycle 回收目录（可恢复），校验失败会保留原文件。",
+            "升级完成后会自动更新下载记录。"
+        ], "开始升级", "取消", false, func() {
+            Array[Array[string]] snapRows = []
+            Array[Array[string]] snapCands = []
+            for todo to i0 {
+                int idx = i0
+                if idx >= 0 and idx < rows.len() { snapRows.add(rows[idx]); snapCands.add(upCands[idx]) } else { snapRows.add([]); snapCands.add([]) }
             }
-            return res
+            upMode = 2
+            set_busy(true)
+            status.set_text("开始升级 " + _str(todo.len()) + " 个文件（下载 → 校验 → 备份原文件 → 替换）…")
+            upThread = threads.start(func(): Array[Array[string]] {
+                Array[Array[string]] res = []
+                for todo to i1 {
+                    int idx = i1
+                    if idx < 0 or idx >= snapRows.len() or snapRows[idx].len() == 0 { continue }
+                    Array[string] dl = lib.upgrade_download(root, snapRows[idx], snapCands[idx])
+                    if dl[0] == "1" {
+                        res.add([_str(idx), "1", dl[1]])
+                    } else {
+                        res.add([_str(idx), "0", dl[1]])
+                    }
+                }
+                return res
+            })
+            SDL3.markFrameRedraw()
         })
-        SDL3.markFrameRedraw()
     }
 
     func recycle_selected() {
         Array[int] chk = table.get_checked_rows()
-        int n = 0
-        int fail = 0
+        Array[int] todo = []
         for chk to idx0 {
             int idx = idx0
             if idx < 0 or idx >= rows.len() { continue }
             if lib.lib_keep(rows[idx]) { continue }
-            string p = lib.lib_path(rows[idx])
-            string moved = lib.to_recycle(root, p)
-            if moved != "" { n = n + 1 } else { fail = fail + 1 }
+            todo.add(idx)
         }
-        if n == 0 and fail == 0 {
+        if todo.len() == 0 {
             status.set_text("没有可回收的文件（建议保留的文件不会移动）")
-        } else {
-            status.set_text("已移到回收目录：" + _str(n) + " 个，失败 " + _str(fail) + " 个（.recycle 下可恢复）")
-            // 重新扫描
-            start_scan()
+            SDL3.markFrameRedraw()
+            return
         }
-        SDL3.markFrameRedraw()
+        SDL3.msgBoxIn(dlg, "移到回收目录", [
+            "将把 " + _str(todo.len()) + " 个重复文件移到 .recycle/日期/ 回收目录（不直接删除，可恢复）。",
+            "这些文件对应的下载记录会标为「已回收」，之后不会再被当成已下载。"
+        ], "移到回收目录", "取消", false, func() {
+            int n = 0
+            int fail = 0
+            for todo to i0 {
+                int idx = i0
+                if idx < 0 or idx >= rows.len() { continue }
+                string p = lib.lib_path(rows[idx])
+                string moved = lib.to_recycle(root, p)
+                if moved != "" {
+                    hist.mark_status(p, "已回收")
+                    n = n + 1
+                } else {
+                    fail = fail + 1
+                }
+            }
+            if n == 0 and fail == 0 {
+                status.set_text("没有可回收的文件（建议保留的文件不会移动）")
+            } else {
+                status.set_text("已移到回收目录：" + _str(n) + " 个，失败 " + _str(fail) + " 个（.recycle 下可恢复）")
+                start_scan()
+            }
+            SDL3.markFrameRedraw()
+        })
     }
 
     // ==================== ★ 整理 / 迁移所选（2026-12-29）====================

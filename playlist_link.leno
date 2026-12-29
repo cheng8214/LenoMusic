@@ -96,10 +96,12 @@ export func identify(string url): Array[string] {
         if low.find("y.qq.com") >= 0 or low.find("c6.y.qq.com") >= 0 or low.find("i.y.qq.com") >= 0 {
             string id = path_id(u, "/playlist/")
             if id == "" { id = query_param(u, "disstid") }
+            if id == "" and low.find("taoge.html") >= 0 { id = query_param(u, "id") }
             return ["qq", id, ""]
         }
         if low.find("kugou.com") >= 0 {
             string id = path_id(u, "/special/single/")
+            if id == "" { id = path_id(u, "/plist/list/") }
             if id == "" { id = query_param(u, "specialid") }
             return ["kugou", id, ""]
         }
@@ -318,6 +320,23 @@ func kugou_fetch(HttpClient client, string id): PlaylistResult {
         out.error = "酷狗歌单链接里没找到 id"
         return out
     }
+    // 歌单名（失败不影响曲目解析 ✓）
+    try {
+        string infoUrl = "https://mobilecdn.kugou.com/api/v3/special/info?specialid=" + id
+        Response iresp = client.get(infoUrl)
+        if iresp.ok() {
+            var iroot = jsons.decode(iresp.body) as Dict[string, any]
+            if iroot != null {
+                var idata = iroot["data"] as Dict[string, any]
+                if idata != null {
+                    string nm = jsons.get_str(idata, "specialname", "")
+                    if nm != "" { out.name = nm }
+                }
+            }
+        }
+    } catch e {
+        out.name = ""
+    }
     int page = 1
     int total = -1
     while true {
@@ -395,9 +414,15 @@ export func fetch(string text): PlaylistResult {
         out.error = err
         return out
     }
-    if platform == "netease" { return netease_fetch(client, id) }
-    if platform == "qq" { return qq_fetch(client, id) }
-    if platform == "kugou" { return kugou_fetch(client, id) }
+    try {
+        if platform == "netease" { return netease_fetch(client, id) }
+        if platform == "qq" { return qq_fetch(client, id) }
+        if platform == "kugou" { return kugou_fetch(client, id) }
+    } catch e {
+        PlaylistResult out = new PlaylistResult()
+        out.error = "网络异常或平台接口变化，请稍后重试"
+        return out
+    }
     PlaylistResult out = new PlaylistResult()
     out.error = "暂不支持该平台"
     return out

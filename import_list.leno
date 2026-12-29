@@ -84,7 +84,30 @@ func has_any_header(Array[string] cells): bool {
     for cells to c {
         if header_field(_str(c)) != "" { hits = hits + 1 }
     }
-    return hits >= 2
+    return hits >= 1
+}
+
+// 探测 CSV 分隔符（, / ; / Tab）：取首个非空行的计数最大者（默认逗号 ✓）
+func detect_delim(string t): string {
+    Array[string] lines = strings.lines(t)
+    string line = ""
+    for lines to l0 {
+        string x = _str(l0).trim()
+        if x != "" { line = x; break }
+    }
+    if line == "" { return "," }
+    int nc = 0
+    int ns = 0
+    int nt = 0
+    Array[int] cs = strings.to_codepoints(line)
+    for cs to c {
+        if c == 44 { nc = nc + 1 }
+        eif c == 59 { ns = ns + 1 }
+        eif c == 9 { nt = nt + 1 }
+    }
+    if nt > nc and nt > ns { return "\t" }
+    if ns > nc { return ";" }
+    return ","
 }
 
 // 时长：秒数或 mm:ss → 整数秒字符串（认不出给 "" ✓）
@@ -144,7 +167,8 @@ export func norm_platform(string raw): string {
 // ==================== CSV ====================
 export func parse_csv(string text): Array[Array[string]] {
     string t = strip_fence(text)
-    Array[Array[string]] table = csv.parse(t, ",")
+    string delim = detect_delim(t)
+    Array[Array[string]] table = csv.parse(t, delim)
     Array[Array[string]] out = []
     if table.len() == 0 { return out }
     // 找表头行：第一行能认出 ≥2 个列名；否则按列序（歌名,歌手,专辑,时长,文件名）
@@ -396,9 +420,10 @@ export func dedupe(Array[Array[string]] rows): Array[Array[string]] {
 // 导出 CSV（给用户保存当前清单 / 匹配结果 ✓）
 export func export_csv(Array[Array[string]] rows): string {
     Array[Array[string]] table = []
-    table.add(["歌名", "歌手", "专辑", "时长(秒)", "文件名", "备注"])
+    table.add(["歌名", "歌手", "专辑", "时长(秒)", "文件名", "平台", "平台ID", "歌单", "备注"])
     for rows to r {
-        table.add([ir.ititle(r), ir.iartist(r), ir.ialbum(r), ir.iduration(r), ir.ifilename(r), ir.inote(r)])
+        table.add([ir.ititle(r), ir.iartist(r), ir.ialbum(r), ir.iduration(r), ir.ifilename(r),
+                   ir.iplatform(r), ir.iplatform_id(r), ir.iplaylist(r), ir.inote(r)])
     }
     return csv.encode(table, ",", true)
 }

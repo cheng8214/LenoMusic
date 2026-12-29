@@ -27,7 +27,26 @@ export func sanitize(string s): string {
     while r.len() > 0 and r.slice(r.len() - 1, r.len() - 1) == "." {
         r = r.slice(0, r.len() - 2)
     }
-    return r.trim()
+    r = r.trim()
+    // Windows 保留设备名（CON / PRN / AUX / NUL / COM1-9 / LPT1-9）不能作文件名 ✓
+    if is_reserved_name(r) { r = "_" + r }
+    return r
+}
+
+// 取点号前的主干，判断是不是 Windows 保留设备名（大小写不敏感）
+func is_reserved_name(string name): bool {
+    string up = name.to_upper()
+    int dot = up.find(".")
+    string stem = up
+    if dot >= 0 { stem = up.slice(0, dot - 1) }
+    stem = stem.trim()
+    if stem == "CON" or stem == "PRN" or stem == "AUX" or stem == "NUL" { return true }
+    if stem.len() == 4 {
+        string p3 = stem.slice(0, 2)
+        string last = stem.slice(3, 3)
+        if (p3 == "COM" or p3 == "LPT") and last >= "1" and last <= "9" { return true }
+    }
+    return false
 }
 
 // 取模板里用到的变量名（去重、按出现顺序）；未知变量校验与说明用 ✓
@@ -190,7 +209,8 @@ export func subdir(string tpl, Dict[string, string] ctx): string {
 // 预设表：[id, 显示名, 模板, 说明]（界面下拉直接用 ✓）
 export func name_presets(): Array[Array[string]] {
     Array[Array[string]] out = []
-    out.add(["title_artist", "歌名 - 歌手（默认）", "{title} - {artist}", "与原有默认命名一致"])
+    out.add(["default", "默认（下载按文件名顺序；整理保持原名）", "", "不额外套模板：下载沿用设置里的文件名顺序，整理时保持当前文件名"])
+    out.add(["title_artist", "歌名 - 歌手", "{title} - {artist}", "与原有默认命名一致"])
     out.add(["artist_title", "歌手 - 歌名", "{artist} - {title}", "与原有「歌手 - 歌名」一致"])
     out.add(["title", "只要歌名", "{title}", "适合按歌手分目录后使用"])
     out.add(["title_artist_q", "歌名 - 歌手 [音质]", "{title} - {artist} [{quality}]", "一眼看出 FLAC / 320K"])

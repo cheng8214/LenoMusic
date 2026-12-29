@@ -48,6 +48,15 @@ main() {
     chk(il.detect_format("a.m3u8", "#EXTM3U") == "m3u8", "识别 m3u8")
     chk(il.detect_format("a.dat", "#EXTINF:1,甲 - 乙\nx.mp3") == "m3u", "内容兜底 m3u")
     chk(il.detect_format("a.txt", "晴天 - 周杰伦") == "txt", "识别 txt")
+    // 分号分隔 CSV（部分 Excel 区域设置）
+    Array[Array[string]] c3 = il.parse_csv("歌名;歌手\n晴天;周杰伦\n")
+    chk(c3.len() == 1 and ir.ititle(c3[0]) == "晴天" and ir.iartist(c3[0]) == "周杰伦", "分号分隔 CSV")
+    // 单列「歌名」表头
+    Array[Array[string]] c4 = il.parse_csv("歌名\n晴天\n")
+    chk(c4.len() == 1 and ir.ititle(c4[0]) == "晴天", "单列歌名表头")
+    // 导出含平台/平台 ID
+    string ex = il.export_csv([ir.mkrow("晴天", "周杰伦", "", "", "", "netease", "123", "我的歌单", "", "csv")])
+    chk(ex.find("平台") >= 0 and ex.find("123") >= 0, "导出含平台与 ID")
 
     // ---- 去重 ----
     Array[Array[string]] d1 = il.dedupe([ir.mkrow("晴天", "周杰伦", "", "", "", "", "", "", "", "csv"),
@@ -56,8 +65,15 @@ main() {
 
     // ---- 匹配打分 ----
     chk(ms.score("晴天", "周杰伦", "叶惠美", "269", "晴天", "周杰伦", "叶惠美", "269") == 100, "完全一致 100")
-    chk(ms.score("晴天", "周杰伦", "", "", "晴天 (Live)", "周杰伦", "", "258") == 75, "Live 扣分")
-    chk(ms.score("晴天", "周杰伦", "", "", "晴天 (伴奏)", "周杰伦", "", "") == 75, "伴奏扣分")
+    chk(ms.score("晴天", "周杰伦", "", "", "晴天 (Live)", "周杰伦", "", "258") == 60, "Live 版本不一致扣分")
+    chk(ms.score("晴天", "周杰伦", "", "", "晴天 (伴奏)", "周杰伦", "", "") == 60, "伴奏版本不一致扣分")
+    chk(ms.score("晴天", "周杰伦", "叶惠美", "269", "晴天 (Live)", "周杰伦", "叶惠美", "269") == 69, "版本不一致即使专辑时长都对也不自动选")
+    chk(ms.tier(ms.score("晴天", "周杰伦", "叶惠美", "269", "晴天 (Live)", "周杰伦", "叶惠美", "269"), true, false) == 2, "Live 进低分档")
+    chk(ms.version_tags("Oliver (Discover)").len() == 0, "Discover 不算 cover 版本标记")
+    chk(ms.core_title("Oliver (Discover)") == "oliverdiscover", "Discover 括号保留在歌名里")
+    chk(ms.version_tags("Alive (Live)").len() == 1, "Alive 里的 Live 不算（括号里的 Live 才算）")
+    chk(ms.core_title("Alive (Live)") == "alive", "Alive 歌名不被删")
+    chk(ms.version_tags("晴天 (Live)").len() == 1, "中文括号 Live 识别")
     chk(ms.score("晴天", "周杰伦", "", "", "晴天", "某翻唱歌手", "", "") == 60, "歌手不符")
     chk(ms.score("晴天", "", "", "", "晴天", "周杰伦", "", "") == 60, "无歌手")
     chk(ms.tier(100, false, false) == 2, "无歌手不自动选")
@@ -75,6 +91,9 @@ main() {
     chk(ntpl.subdir("{artist}/{year}", ctx) == "周杰伦", "空段跳过")
     chk(ntpl.validate("{title} - {artist}") == "", "模板校验通过")
     chk(ntpl.validate("{bad}") != "", "未知变量报错")
+    chk(ntpl.sanitize("CON") == "_CON", "Windows 保留名 CON")
+    chk(ntpl.sanitize("com1.mp3") == "_com1.mp3", "Windows 保留名 COM1")
+    chk(ntpl.sanitize("console") == "console", "普通名字不误伤")
 
     // ---- 音乐库音质档位 ----
     chk(lib.rank_of(".flac", 30000000, 240, 44100) == 4, "flac 无损")
@@ -144,7 +163,17 @@ main() {
     chk(opl[0][3].ends_with("周杰伦/叶惠美/晴天 - 周杰伦.mp3"), "目录+文件名模板生效")
     Array[Array[string]] opl2 = historg.plan_paths([oldp], [], orgdir, "", "{title}")
     chk(opl2.len() == 1 and opl2[0][0] == "skip", "不在历史中不动")
+    // 同一批两首映射到同一目标 ⇒ 第二首跳过
+    string oldp2 = orgdir + "/旧名字2.mp3"
+    files.write(oldp2, "abc")
+    Array[Array[string]] orecs2 = [hist.mkrow("晴天 - 周杰伦", "mp3", "3 B", "完成", oldp, 1791552000,
+                                              osz, "netease", "1", "叶惠美", "320K", "我的歌单", "晴天", "周杰伦", 0),
+                                   hist.mkrow("晴天 - 周杰伦", "mp3", "3 B", "完成", oldp2, 1791552000,
+                                              osz, "netease", "1", "叶惠美", "320K", "我的歌单", "晴天", "周杰伦", 0)]
+    Array[Array[string]] opl3 = historg.plan_paths([oldp, oldp2], orecs2, orgdir + "/out2", "", "{title} - {artist}")
+    chk(opl3.len() == 2 and opl3[0][0] == "ok" and opl3[1][0] == "skip", "同批重复目标跳过")
     files.delete(oldp)
+    files.delete(oldp2)
 
     print("test_import passed")
 }

@@ -13,11 +13,54 @@ func version_keywords(): Array[string] {
             "降调", "慢摇", "纯音乐", "feat", "ft.", "feat.", "版"]
 }
 
+func ascii_alnum(int c): bool {
+    if c >= 48 and c <= 57 { return true }
+    if c >= 65 and c <= 90 { return true }
+    if c >= 97 and c <= 122 { return true }
+    return false
+}
+
+func ascii_only(string k): bool {
+    Array[int] cs = strings.to_codepoints(k)
+    for cs to c { if c >= 128 { return false } }
+    return true
+}
+
+// 关键词命中：英文关键词必须落在词边界上（前后不是字母数字），避免
+//   "cover" 命中 "Discover"、"live" 命中 "Oliver"/"Alive"、"demo" 命中 "Demons" ✓
+func kw_hit(string low, string k): bool {
+    if k == "" { return false }
+    if not ascii_only(k) { return low.find(k) >= 0 }
+    Array[int] cs = strings.to_codepoints(low)
+    Array[int] ks = strings.to_codepoints(k)
+    int n = cs.len()
+    int m = ks.len()
+    if m == 0 or m > n { return false }
+    int i = 0
+    while i + m <= n {
+        bool same = true
+        int j = 0
+        while j < m {
+            if cs[i + j] != ks[j] { same = false; break }
+            j = j + 1
+        }
+        if same {
+            bool left_ok = true
+            bool right_ok = true
+            if i > 0 and ascii_alnum(cs[i - 1]) { left_ok = false }
+            if i + m < n and ascii_alnum(cs[i + m]) { right_ok = false }
+            if left_ok and right_ok { return true }
+        }
+        i = i + 1
+    }
+    return false
+}
+
 func has_keyword(string inner): bool {
     string low = inner.to_lower()
     Array[string] ks = version_keywords()
     for ks to k {
-        if low.find(k) >= 0 { return true }
+        if kw_hit(low, k) { return true }
     }
     return false
 }
@@ -236,14 +279,17 @@ export func score(string t1, string a1, string alb1, string d1,
 
     Array[string] v1 = version_tags(t1)
     Array[string] v2 = version_tags(t2)
+    bool vmis = false
     if v1.len() == 0 and v2.len() == 0 {
         // 都不带版本标记：不扣
     } eif v1.len() == 0 or v2.len() == 0 {
-        s = s - 10
+        s = s - 25
+        vmis = true
     } eif same_set(v1, v2) {
         // 版本一致：不扣
     } else {
         s = s - 25
+        vmis = true
     }
 
     int x1 = parse_duration(d1)
@@ -255,6 +301,8 @@ export func score(string t1, string a1, string alb1, string d1,
         eif diff > 15 { s = s - 15 }
     }
 
+    // 版本标记不一致 ⇒ 硬上限 69（不进入高置信 / 建议核对自动勾选区间）✓
+    if vmis and s > 69 { s = 69 }
     if s < 0 { s = 0 }
     if s > 100 { s = 100 }
     return s

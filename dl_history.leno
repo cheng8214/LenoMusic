@@ -20,7 +20,7 @@ import jsons
 import times
 
 // 上限：超出丢**最旧**的（历史只用来"回头看看"，不该无限膨胀 ✓）
-export const int MAX_ITEMS = 500
+export const int MAX_ITEMS = 5000
 
 // ---- 下标契约（唯一事实来源；界面/测试都引这里，不写裸下标 ✓）----
 export const int H_LABEL = 0
@@ -256,13 +256,61 @@ export func rename_files(func(string):string basefn): Array[int] {
 
 // ★ 2026-12-29：整理文件后更新路径（按旧路径匹配；找不到给 false）
 export func update_path(string oldp, string newp): bool {
-    if oldp == "" or newp == "" { return false }
+    return update_paths([[oldp, newp]])
+}
+
+// 批量更新路径（一次读盘 + 一次写盘；整理 700 首不会 O(n²) 读写 ✓）
+//   pairs：[[旧路径, 新路径], ...]
+export func update_paths(Array[Array[string]] pairs): bool {
+    if pairs.len() == 0 { return false }
+    Array[Array[string]] items = load()
+    bool changed = false
+    for pairs to p {
+        if p.len() < 2 { continue }
+        string oldp = p[0]
+        string newp = p[1]
+        if oldp == "" or newp == "" { continue }
+        for items to r {
+            if hpath(r) == oldp {
+                while r.len() < H_LEN { r.add("") }
+                r[H_PATH] = newp
+                changed = true
+            }
+        }
+    }
+    if not changed { return false }
+    return saveall(items)
+}
+
+// 文件被替换 / 改名后更新一条历史（路径、字节数、扩展名、音质、mtime）✓
+export func update_file(string oldp, string newp, int nbytes, string quality, string ext, int mtime): bool {
+    if oldp == "" { return false }
     Array[Array[string]] items = load()
     bool changed = false
     for items to r {
         if hpath(r) == oldp {
             while r.len() < H_LEN { r.add("") }
-            r[H_PATH] = newp
+            if newp != "" { r[H_PATH] = newp }
+            if nbytes > 0 { r[H_BYTES] = _str(nbytes) }
+            if quality != "" { r[H_QUALITY] = quality }
+            if ext != "" { r[H_EXT] = ext }
+            if mtime > 0 { r[H_MTIME] = _str(mtime) }
+            changed = true
+        }
+    }
+    if not changed { return false }
+    return saveall(items)
+}
+
+// 给某条历史改状态（例如「已回收」⇒ 不再算作已下载 ✓）
+export func mark_status(string path, string status): bool {
+    if path == "" { return false }
+    Array[Array[string]] items = load()
+    bool changed = false
+    for items to r {
+        if hpath(r) == path {
+            while r.len() < H_LEN { r.add("") }
+            r[H_STATUS] = status
             changed = true
         }
     }

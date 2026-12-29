@@ -77,6 +77,23 @@ export func record(string playlist, string source, Array[Array[string]] items): 
         while i < MAX_SESSIONS { cut.add(ns[i]); i = i + 1 }
         ns = cut
     }
+    // 已记录过的歌不重复追加（同一歌单反复导入不会把 5000 条上限吃满 ✓）
+    Dict[string, string] seen = {}
+    for sg to r0 {
+        string t0 = ""
+        string a0 = ""
+        if r0.len() > 2 { t0 = r0[2] }
+        if r0.len() > 3 { a0 = r0[3] }
+        string c0 = ms.core_title(t0)
+        if c0 == "" { continue }
+        string b0 = c0 + "|" + tags_key(t0)
+        Array[string] tk0 = ms.artist_tokens(a0)
+        if tk0.len() == 0 {
+            seen[b0] = "1"
+        } else {
+            for tk0 to x0 { seen[b0 + "|" + x0] = "1" }
+        }
+    }
     Array[Array[string]] ng = []
     for items to it {
         // [0] 歌名 [1] 歌手 [5] 平台 [6] 平台歌曲 id（见 import_row ✓）
@@ -88,6 +105,23 @@ export func record(string playlist, string source, Array[Array[string]] items): 
         if it.len() > 1 { artist = it[1] }
         if it.len() > 5 { plat = it[5] }
         if it.len() > 6 { pid = it[6] }
+        string c = ms.core_title(title)
+        if c != "" {
+            string b = c + "|" + tags_key(title)
+            Array[string] tk = ms.artist_tokens(artist)
+            bool dup = false
+            if tk.len() == 0 {
+                if seen.has(b) { dup = true }
+            } else {
+                for tk to x { if seen.has(b + "|" + x) { dup = true } }
+            }
+            if dup { continue }
+            if tk.len() == 0 {
+                seen[b] = "1"
+            } else {
+                for tk to x2 { seen[b + "|" + x2] = "1" }
+            }
+        }
         ng.add([t, nm, title, artist, plat, pid])
     }
     for sg to r { ng.add(r) }

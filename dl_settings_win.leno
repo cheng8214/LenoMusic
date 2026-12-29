@@ -344,7 +344,7 @@ func build_body(Window parent, string defaultCache, OverlayDialog ov, func(DlSet
         value: cur.importWorkers, int_mode: true, font_size: 13})
     rowWkr.add(wkrSpin, {grow: 0, shrink: 0, basis: 110, align: 3})
     rootImp.add(rowWkr, {grow: 0, shrink: 0, align: 3})
-    rootImp.add(SDL3.createLabel({text: "默认偏保守：1 行并发、每次间隔 1.5 秒，适合慢慢跑；导入窗口底部可随时暂停 / 停止匹配。", font_size: 11, wrap: true, wrap_w: wrapW}),
+    rootImp.add(SDL3.createLabel({text: "默认偏保守：2 行并发、每次间隔 1.5 秒，适合慢慢跑；导入窗口底部可随时暂停 / 停止匹配。", font_size: 11, wrap: true, wrap_w: wrapW}),
                 {grow: 0, shrink: 0, align: 0})
     svImp.set_content(rootImp)
     pageImp.add(svImp, {grow: 1, shrink: 1, align: 3})
@@ -519,6 +519,11 @@ func build_body(Window parent, string defaultCache, OverlayDialog ov, func(DlSet
         while si < srcCks.len() and si < allSrc.len() {
             if srcCks[si].is_checked() { picked.add(allSrc[si]) }
             si = si + 1
+        }
+        if picked.len() == 0 {
+            note.set_text("至少勾选一个匹配音源")
+            SDL3.markFrameRedraw()
+            return
         }
         s.importSrcs = picked
         s.importDelay = cfg.clamp_import_delay(_int(delaySpin.get_text()))

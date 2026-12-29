@@ -30,9 +30,8 @@ func find_unique(string root, string name, int size, int depth): string {
             }
         }
     }
-    if hits.len() == 1 { return hits[0] }
     if hits.len() > 1 { return "" }
-    // 子目录
+    // 子目录也要扫完：顶层命中 1 个不代表唯一（子目录可能还有同名同字节文件 ✓）
     for ls to nm1 {
         string nm = _str(nm1)
         if nm == "" or nm.starts_with(".") or nm.starts_with("@") { continue }
@@ -78,6 +77,7 @@ func split_label(string label): Array[string] {
 //   [0] 结果（ok / skip）/ [1] 原因或依据 / [2] 原路径 / [3] 新路径
 export func plan(Array[Array[string]] recs, string root, string pathTpl, string nameTpl): Array[Array[string]] {
     Array[Array[string]] out = []
+    Dict[string, string] claimed = {}
     for recs to rec {
         string status = hist.hstatus(rec)
         string p = hist.hpath(rec)
@@ -135,6 +135,11 @@ export func plan(Array[Array[string]] recs, string root, string pathTpl, string 
             out.add(["skip", "目标已存在", p, np])
             continue
         }
+        if claimed.has(normpath(np)) {
+            out.add(["skip", "目标与计划内其它文件重复", p, np])
+            continue
+        }
+        claimed[normpath(np)] = p
         string why = "路径匹配"
         if viaScan { why = "文件名 + 字节数唯一匹配" }
         out.add(["ok", why, p, np])
@@ -174,6 +179,7 @@ func match_record(Array[Array[string]] recs, string path, int nbytes): Array[str
 //   返回行与 plan() 同形：[0] 结果 / [1] 原因 / [2] 原路径 / [3] 新路径
 export func plan_paths(Array[string] paths, Array[Array[string]] recs, string targetRoot, string pathTpl, string nameTpl): Array[Array[string]] {
     Array[Array[string]] out = []
+    Dict[string, string] claimed = {}
     string root = targetRoot.replace("\\", "/")
     for paths to p0 {
         string p = p0
@@ -219,9 +225,54 @@ export func plan_paths(Array[string] paths, Array[Array[string]] recs, string ta
             out.add(["skip", "目标已存在", p, np])
             continue
         }
+        if claimed.has(normpath(np)) {
+            out.add(["skip", "目标与计划内其它文件重复", p, np])
+            continue
+        }
+        claimed[normpath(np)] = p
         out.add(["ok", "历史匹配", p, np])
     }
     return out
+}
+
+// 流式复制（跨盘 rename 失败时的回退）；成功且字节数一致 ⇒ true
+func copy_file(string src, string dst): bool {
+    try {
+        var fh = files.open(src, "rb")
+        int n = fh.len()
+        var out = files.open(dst, "wb")
+        int done = 0
+        while done < n {
+            string chunk = fh.read(1048576)
+            if chunk == null { break }
+            int bl = chunk.byte_len()
+            if bl == 0 { break }
+            out.write(chunk)
+            done = done + bl
+        }
+        fh.close()
+        out.close()
+        var st = dirs.stat(dst)
+        return st.exists and _int(st.size) == n
+    } catch e {
+        try { files.delete(dst) } catch e2 { return false }
+        return false
+    }
+}
+
+// 移动文件：先 rename；跨盘失败回退为复制 + 校验 + 删除旧文件
+func move_file(string oldp, string newp): bool {
+    try {
+        dirs.rename(oldp, newp)
+        return true
+    } catch e {
+        // 跨卷 / 权限不同 ⇒ 落到下面用复制 + 校验 + 删除回退
+        print("[organize] rename 失败，改用复制：" + oldp + "\n")
+    }
+    if files.exists(newp) { return false }
+    if not copy_file(oldp, newp) { return false }
+    try { files.delete(oldp) } catch e2 { return true }
+    return true
 }
 
 // 执行计划：返回 [成功, 跳过, 失败]
@@ -229,12 +280,18 @@ export func apply(Array[Array[string]] planRows): Array[int] {
     int ok = 0
     int skip = 0
     int fail = 0
+    Array[Array[string]] movedPairs = []
     for planRows to r {
         if r[0] != "ok" { skip = skip + 1; continue }
         string oldp = r[2]
         string newp = r[3]
         if oldp == "" or newp == "" or not files.exists(oldp) {
             fail = fail + 1
+            continue
+        }
+        // 执行前复查：目标已存在 ⇒ 跳过，绝不覆盖 ✓
+        if files.exists(newp) {
+            skip = skip + 1
             continue
         }
         string nd = dirs.dirname(newp)
@@ -244,13 +301,7 @@ export func apply(Array[Array[string]] planRows): Array[int] {
             fail = fail + 1
             continue
         }
-        bool moved = true
-        try {
-            dirs.rename(oldp, newp)
-        } catch e {
-            moved = false
-        }
-        if not moved {
+        if not move_file(oldp, newp) {
             fail = fail + 1
             continue
         }
@@ -260,11 +311,13 @@ export func apply(Array[Array[string]] planRows): Array[int] {
             string ol = dirs.join(dirs.dirname(oldp), dirs.stem(dirs.basename(oldp)) + le)
             string nl = dirs.join(nd, dirs.stem(dirs.basename(newp)) + le)
             if files.exists(ol) and not files.exists(nl) {
-                try { dirs.rename(ol, nl) } catch e { print("[organize] 旁车文件移动失败：" + ol + "\n") }
+                try { move_file(ol, nl) } catch e { print("[organize] 旁车文件移动失败：" + ol + "\n") }
             }
         }
-        hist.update_path(oldp, newp)
+        movedPairs.add([oldp, newp])
         ok = ok + 1
     }
+    // 一次写回历史（批量整理不再每首读写一遍 ✓）
+    if movedPairs.len() > 0 { hist.update_paths(movedPairs) }
     return [ok, skip, fail]
 }

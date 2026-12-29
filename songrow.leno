@@ -71,6 +71,7 @@ export struct SongRow {
     string playlist = ""       // ★ 导入歌单名（空 = 普通搜索）
     string subdir = ""         // ★ 目录模板算好的相对子目录（空 = 平铺）
     bool force = false         // ★ 2026-12-29：用户明确要求重下（跳过下载历史去重）
+    int track = 0              // ★ 2026-12-29：歌单内序号（1 起；用于 {track:02}）
 }
 
 // 行 → struct（越界字段给默认值，与 accessor 口径完全一致 ⇒ 老行照样能转）

@@ -64,6 +64,8 @@ export struct ImportWindow {
     bool paused = false
     bool stopping = false
     Button pauseBtn
+    Thread? linkThread = null
+    bool linkBusy = false
     OverlayDialog? histOv = null
     bool histOpen = false
     Table histTable
@@ -78,7 +80,6 @@ export struct ImportWindow {
     Label manualStat
     Array[Array[string]] manualCands = []
     Thread? manualThread = null
-    Channel? manualCh = null
 
     // ==================== 构建 ====================
     func build() {
@@ -133,6 +134,7 @@ export struct ImportWindow {
         row3.add(SDL3.createLabel({text: "歌单名：", font_size: 13}), {grow: 0, shrink: 0, align: 1})
         playlistEdit = SDL3.createEdit({text: "", w: 220, h: 28, font_size: 13,
             tip: "用于「按歌单」目录模板的 {playlist}；导入时自动填，可改"})
+        playlistEdit.on_change(func() { playlistName = playlistEdit.get_text().trim() })
         row3.add(playlistEdit, {grow: 0, shrink: 0, basis: 220, align: 3})
         string srcinfo = ""
         for srcs to s0 {
@@ -281,21 +283,37 @@ export struct ImportWindow {
     }
 
     func parse_link() {
+        if linkBusy { status.set_text("正在解析中，请稍候…"); SDL3.markFrameRedraw(); return }
         string text = linkEdit.get_text().trim()
         if text == "" {
             status.set_text("请先粘贴歌单链接或分享文案")
             SDL3.markFrameRedraw()
             return
         }
-        status.set_text("正在解析歌单链接…（公开歌单；私密歌单需要登录，暂不支持）")
+        linkBusy = true
+        status.set_text("正在解析歌单链接…（公开歌单；私密歌单需要登录，暂不支持；可继续其它操作）")
         SDL3.markFrameRedraw()
-        var r = pl.fetch(text)
-        if not r.ok {
-            status.set_text("解析失败：" + r.error)
+        linkThread = threads.start(func(): pl.PlaylistResult {
+            return pl.fetch(text)
+        })
+    }
+
+    func poll_link() {
+        if not linkBusy { return }
+        if linkThread is Thread => t {
+            if t.state() == "running" { return }
+            var r = t.join() as pl.PlaylistResult
+            linkThread = null
+            linkBusy = false
+            if r == null {
+                status.set_text("解析失败：网络异常或链接无法访问")
+            } eif not r.ok {
+                status.set_text("解析失败：" + r.error)
+            } else {
+                load_rows(r.rows, r.name, "链接导入")
+            }
             SDL3.markFrameRedraw()
-            return
         }
-        load_rows(r.rows, r.name, "链接导入")
     }
 
     // 自检 / 外部调用：直接按路径载入清单（与文件选择同一套解析 ✓）
@@ -496,6 +514,7 @@ export struct ImportWindow {
         // 回收已完成的线程
         Array[Thread] keepT = []
         Array[int] keepI = []
+        bool changed = false
         int k = 0
         while k < activeThreads.len() {
             Thread t = activeThreads[k]
@@ -525,19 +544,22 @@ export struct ImportWindow {
                     }
                 }
                 doneCount = doneCount + 1
+                changed = true
             }
             k = k + 1
         }
         activeThreads = keepT
         activeIdx = keepI
         start_next()
-        rebuild()
+        // 只有真的有线程结束时才重建表格 / 刷新汇总（长歌单不卡；进度文字不被覆盖 ✓）
+        if changed {
+            rebuild()
+            if not stopping and not paused { refresh_summary() }
+        }
         if stopping {
             status.set_text("正在停止：等待当前在跑的搜索结束…（已完成 " + _str(doneCount) + "/" + _str(totalCount) + "）")
         } eif paused {
             status.set_text("已暂停：已完成 " + _str(doneCount) + "/" + _str(totalCount) + "（点「继续匹配」恢复）")
-        } else {
-            refresh_summary()
         }
         if activeThreads.len() == 0 and queue.len() == 0 {
             bool wasStopped = stopping
@@ -596,6 +618,7 @@ export struct ImportWindow {
 
     func tick() {
         if not open { return }
+        poll_link()
         poll_matching()
         poll_manual()
     }
@@ -665,7 +688,6 @@ export struct ImportWindow {
         if kw == "" { manualStat.set_text("请输入关键词"); return }
         Array[string] item = items[manualRow]
         manualStat.set_text("正在搜索「" + kw + "」…（" + _str(srcs.len()) + " 个音源）")
-        manualCh = threads.channel(64)
         manualThread = threads.start(im.manual_worker, kw, ir.ititle(item), ir.iartist(item), srcs, limit)
         SDL3.markFrameRedraw()
     }
@@ -749,6 +771,7 @@ export struct ImportWindow {
             if i < checked.len() and checked[i] and i < chosen.len() and chosen[i] >= 0 {
                 Array[string] c = cands[i][chosen[i]]
                 srow.SongRow j = im.to_songrow(c, playlistName)
+                j.track = i + 1      // 歌单内序号（{track:02} 用 ✓）
                 // 已下载过但仍被用户勾选 ⇒ 视为明确要求重下（绕过下载入口的去重 ✓）
                 if i < dupKind.len() and dupKind[i] != "" {
                     j.force = true
@@ -846,11 +869,16 @@ export struct ImportWindow {
         body.add(histStat, {grow: 0, shrink: 0, align: 0})
         Button clearBtn = SDL3.createButton({w: 110, h: 32, text: "清空记录", type: "dark", font_size: 13})
         clearBtn.on_click(func() {
-            ih.clear()
-            if histOv is OverlayDialog => hov0 { hov0.close() }
-            histOpen = false
-            status.set_text("导入记录已清空（不影响下载历史与已下载文件）")
-            SDL3.markFrameRedraw()
+            SDL3.msgBoxIn(dlg, "清空导入记录", [
+                "将清空全部导入记录（歌单名 / 时间 / 曾导入歌曲）。",
+                "不会删除下载历史，也不会删除已下载的文件。"
+            ], "清空", "取消", true, func() {
+                ih.clear()
+                if histOv is OverlayDialog => hov0 { hov0.close() }
+                histOpen = false
+                status.set_text("导入记录已清空（不影响下载历史与已下载文件）")
+                SDL3.markFrameRedraw()
+            })
         })
         Button closeBtn2 = SDL3.createButton({w: 80, h: 32, text: "关闭", type: "dark", font_size: 13})
         closeBtn2.on_click(func() { if histOv is OverlayDialog => hov1 { hov1.close() }; histOpen = false })
