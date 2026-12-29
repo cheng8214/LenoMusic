@@ -33,7 +33,7 @@ const LANG_URL_GITHUB = "https://github.com/cheng8214/LenoLang/releases/tag/v0.5
 // 致谢：**一行一位，要加人就加一行**（顺序 = 显示顺序 ✓）
 //   ⚠ 只写"能被核对的事实"（谁提供了什么）—— 不吹、不替别人认领 ✓
 const Array[string] CREDITS = [
-    "· LenoLang / LenoSDL3 —— 语言运行时与 GUI 框架（cheng8214，MIT 许可）",
+    "· LenoLang / LenoSDL3 —— 语言运行时与 GUI 框架（cheng8214，Apache-2.0 许可）",
     "· 相关榜单和数据接口来源于网络",
     "· 酷我 / 网易云 / QQ音乐 / 酷狗 的公开接口，以及公开的第三方聚合接口 —— 数据来源",
     "· 代码与功能贡献（GitHub PR）：",

@@ -79,6 +79,6 @@ update-desktop-database ~/.local/share/applications/ 2>/dev/null || true
 
 - 本工具只负责按你的要求取直链并保存到本地；不提供内容分发，仓库里也不含音频。
 - 下载内容的版权归各平台与权利人所有，请仅用于个人学习、试听与已购内容的备份，并遵守平台服务条款。
-- 许可：[Apache-2.0](LICENSE)。代码源自 [LenoLang](https://github.com/cheng8214/LenoLang)（MIT），派生部分的版权声明继续保留。
+- 许可：[Apache-2.0](LICENSE)。代码源自 [LenoLang](https://github.com/cheng8214/LenoLang)（Apache-2.0），派生部分的版权声明继续保留。
 
 开发相关：`test/` 下是可直接运行的离线回归脚本；`--check` 可做静态语义检查。
