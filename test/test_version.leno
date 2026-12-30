@@ -1,6 +1,6 @@
 // test_version.leno — 版本号解析/比较 + 服务端清单解析（纯逻辑，离线可跑 ✓）
 // 跑：<发行包>\leno.exe test\test_version.leno
-import "../dl_version.leno" as ver
+import "../lib/core/dl_version.leno" as ver
 
 var fails = 0
 func check(string name, bool ok) {

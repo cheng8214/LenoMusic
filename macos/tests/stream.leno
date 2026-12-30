@@ -1,6 +1,6 @@
 // 与 GUI 共用分片下载和播放器代码，服务端只监听本机回环地址。
-import "./dl_engine.leno" as eng
-import "./player.leno" as pl
+import "./lib/core/dl_engine.leno" as eng
+import "./lib/playback/player.leno" as pl
 import "WebNet" as net
 import threads
 import files

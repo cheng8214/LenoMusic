@@ -10,7 +10,7 @@
 //       译文行并回原文 / 无小数 / 非法标签（必须整行跳过 ✓）
 //
 // 跑：<发行包>\leno.exe test\test_lrc_parse.leno
-import "../player.leno" as pl
+import "../lib/playback/player.leno" as pl
 use pl.Lrc
 
 var fails = 0

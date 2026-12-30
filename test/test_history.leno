@@ -5,7 +5,7 @@
 //   （与 test_settings 同一套思路：读写必须真的过一遍文件系统才算测过 ✓）
 // 跑：build\leno.exe test\test_history.leno
 import jsons
-import "../dl_history.leno" as hist
+import "../lib/core/dl_history.leno" as hist
 
 main() {
     print("=== 下载历史（真文件）===")

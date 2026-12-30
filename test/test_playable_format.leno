@@ -5,7 +5,7 @@
 //   bitrate=20501 > 1 所以旧的试听判断放行），下载下来是随机字节且落盘名退回列表档位 .mp3 ✗
 //   ⇒ 取链按 format 白名单：明文格式放行，mflac / mgg 等加密档拒掉，自然回落 mp3 / 第三方兜底。
 // 跑：build\leno.exe test\test_playable_format.leno
-import "../song_util.leno" as kuwo
+import "../lib/core/song_util.leno" as kuwo
 
 var fails = 0
 func check(string name, bool ok) {

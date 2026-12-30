@@ -30,13 +30,13 @@ import "SDL3" as SDL3
 import dirs
 import files
 import threads
-import "./dl_engine.leno" as eng
-import "./songrow.leno" as srow     // ★ 2026-11-09 P1：下载任务用 srow.SongRow
+import "../core/dl_engine.leno" as eng
+import "../core/songrow.leno" as srow     // ★ 2026-11-09 P1：下载任务用 srow.SongRow
 import "./dl_window.leno" as dlw
-import "./player_bar.leno" as pb
-import "./dl_settings.leno" as dlset
-import "./dl_history.leno" as hist
-import "./dedupe.leno" as dd
+import "../playback/player_bar.leno" as pb
+import "../core/dl_settings.leno" as dlset
+import "../core/dl_history.leno" as hist
+import "../core/dedupe.leno" as dd
 
 // ⚠ `Thread` / `Channel` 是内建类型，**不**进 SDL3 的 use 列表 ✗（放进去报"期望类型名"✗）
 use SDL3.(Label, CheckBox)

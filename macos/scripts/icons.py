@@ -29,7 +29,7 @@ text = text.replace(
     old, 'tray.init(dirs.join(dirs.res_dir(), "LenoMusicTemplate@2x.png"), "LenoMusic")'
 )
 gui.write_text(text)
-for path in (gui, app / "dl_about_win.leno"):
+for path in (gui, app / "lib/ui/dl_about_win.leno"):
     text = path.read_text()
     if text.count('"index.png"') != 1:
         raise RuntimeError(f"请核对应用图标路径 {path}")

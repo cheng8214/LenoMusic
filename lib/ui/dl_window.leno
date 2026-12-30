@@ -30,11 +30,11 @@ import strings
 //   ⇒ 模块改名 `as thr` ✓，字段名保持不变（对外造形不改 ✓）
 import threads as thr
 import times
-import "./dl_engine.leno" as eng
-import "./songrow.leno" as srow          // ★ 2026-11-09 P1：下载任务改用 srow.SongRow
-import "./dl_history.leno" as hist       // 下载历史（纯逻辑模块 ✓ 见它的文件头）
-import "./import_match.leno" as im       // ★ 2026-12-29：换平台重试（复用多源搜索）
-import "./match_score.leno" as ms        // ★ 2026-12-29：版本 / 相似度判定
+import "../core/dl_engine.leno" as eng
+import "../core/songrow.leno" as srow          // ★ 2026-11-09 P1：下载任务改用 srow.SongRow
+import "../core/dl_history.leno" as hist       // 下载历史（纯逻辑模块 ✓ 见它的文件头）
+import "../import/import_match.leno" as im       // ★ 2026-12-29：换平台重试（复用多源搜索）
+import "../core/match_score.leno" as ms        // ★ 2026-12-29：版本 / 相似度判定
 
 // SongRow 的显示名（与 `eng.songlabel` 同一口径：`歌名 - 歌手`）。
 //   为什么不在 eng 里改成 SongRow 版本：`songlabel` 还有 12 个**搜索侧**调用点，

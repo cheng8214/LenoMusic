@@ -29,8 +29,8 @@ import dirs
 import files
 import times
 import "WebNet" as net
-import "../dl_engine.leno" as eng
-import "../dl_settings.leno" as cfg
+import "../lib/core/dl_engine.leno" as eng
+import "../lib/core/dl_settings.leno" as cfg
 
 // ==================== 断言（与 LenoWeb 的 _testkit 同形：够用就好 ✓）====================
 int PASSED = 0

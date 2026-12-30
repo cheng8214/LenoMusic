@@ -6,9 +6,9 @@
 //   8 大小文本 / 9 字节 / 10 直链 / 11 封面
 import strings
 import "./import_row.leno" as ir
-import "./match_score.leno" as ms
-import "./dl_engine.leno" as eng
-import "./songrow.leno" as srow
+import "../core/match_score.leno" as ms
+import "../core/dl_engine.leno" as eng
+import "../core/songrow.leno" as srow
 
 export const int MR_PCT = 0
 export const int MR_SRC = 1

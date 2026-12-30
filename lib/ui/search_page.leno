@@ -40,9 +40,9 @@ import threads
 import times
 import strings
 import SDL3
-import "./dl_engine.leno" as eng
-import "./songrow.leno" as srow           // ★ 2026-11-10：行 → SongRow（本页不再直接读 F_*，见 to_row）
-import "./dl_settings.leno" as dlset   // ⚠ 只借它的**常量与钳位口径**（LIMIT_MIN/MAX ✓）—— 本页不读盘 ✗
+import "../core/dl_engine.leno" as eng
+import "../core/songrow.leno" as srow           // ★ 2026-11-10：行 → SongRow（本页不再直接读 F_*，见 to_row）
+import "../core/dl_settings.leno" as dlset   // ⚠ 只借它的**常量与钳位口径**（LIMIT_MIN/MAX ✓）—— 本页不读盘 ✗
 use SDL3.(Table, Button, CheckBox, ComboBox, Edit, Label, HBox, VBox, ProgressBar, SpinBox)
 
 // ==================== 表格行：按**字段名**绑列（2026-11-10，P1）====================

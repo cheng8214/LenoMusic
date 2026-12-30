@@ -5,9 +5,9 @@
 //   走加密模块包 → 内置兜底 ✓
 import threads
 import dirs
-import "../source_provider.leno" as sprov
-import "../plugin_provider.leno" as pp
-import "../dl_engine.leno" as eng
+import "../lib/core/source_provider.leno" as sprov
+import "../lib/core/plugin_provider.leno" as pp
+import "../lib/core/dl_engine.leno" as eng
 use sprov.(SourceProvider, SourceInfo)
 
 int PASSED = 0

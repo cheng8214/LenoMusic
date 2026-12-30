@@ -9,8 +9,8 @@ import dirs
 import files
 import jsons
 import times
-import "./dl_history.leno" as hist
-import "./match_score.leno" as ms
+import "../core/dl_history.leno" as hist
+import "../core/match_score.leno" as ms
 
 export const int MAX_SESSIONS = 100
 export const int MAX_SONGS = 5000

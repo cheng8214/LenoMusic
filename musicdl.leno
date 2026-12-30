@@ -14,11 +14,11 @@ import files
 import threads
 import "WebNet" as net
 import "CLI" as cli
-import "./dl_version.leno" as ver
-import "./plugin_provider.leno" as pluginprov
-import "./source_provider.leno" as sprov
-import "./songrow.leno" as srow
-import "./song_util.leno" as util
+import "./lib/core/dl_version.leno" as ver
+import "./lib/core/plugin_provider.leno" as pluginprov
+import "./lib/core/source_provider.leno" as sprov
+import "./lib/core/songrow.leno" as srow
+import "./lib/core/song_util.leno" as util
 
 use net.(HttpClient)
 use sprov.SourceProvider

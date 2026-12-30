@@ -18,10 +18,10 @@ import dirs
 import files
 import "sdl_filedialog" as fdlg
 import "./dl_window.leno" as dlw
-import "./dl_settings.leno" as cfg
-import "./dl_history.leno" as hist      // ★ 2026-12-02：批量改名走历史记录（见 rename_files）
-import "./dl_engine.leno" as eng       // 文件名顺序 / 历史 label → 基名
-import "./name_template.leno" as ntpl
+import "../core/dl_settings.leno" as cfg
+import "../core/dl_history.leno" as hist      // ★ 2026-12-02：批量改名走历史记录（见 rename_files）
+import "../core/dl_engine.leno" as eng       // 文件名顺序 / 历史 label → 基名
+import "../core/name_template.leno" as ntpl
 use SDL3.(Window, OverlayDialog, Label, Button, SpinBox, CheckBox, Edit, HBox, VBox, ComboBox, ScrollView, Theme)
 use cfg.DlSettings
 

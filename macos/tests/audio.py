@@ -72,7 +72,7 @@ with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
     thread.start()
     p = server.server_port
     harness = work / "app/local_download.leno"
-    harness.write_text(f"""import "./dl_engine.leno" as eng
+    harness.write_text(f"""import "./lib/core/dl_engine.leno" as eng
 import "WebNet" as net
 main() {{
     var client = net.createClient()

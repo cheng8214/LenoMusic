@@ -4,7 +4,7 @@
 //   ⇒ 只按 has_size 过滤会把它当正常歌留下，下下来只有 30 秒 ✗
 // 判据：声明时长 vs 实际字节数的比值明显偏低（mp3 < 5.5KB/s、无损 < 20KB/s）
 // 跑：build\leno.exe test\test_trial_clip.leno
-import "../dl_engine.leno" as eng
+import "../lib/core/dl_engine.leno" as eng
 
 var fails = 0
 func check(string name, bool ok) {

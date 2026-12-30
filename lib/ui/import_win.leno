@@ -10,17 +10,17 @@ import threads
 import times
 import jsons
 import "sdl_filedialog" as fdlg
-import "./dl_settings.leno" as cfg
-import "./dl_engine.leno" as eng
-import "./songrow.leno" as srow
-import "./import_row.leno" as ir
-import "./import_list.leno" as il
-import "./import_match.leno" as im
-import "./playlist_link.leno" as pl
-import "./match_score.leno" as ms
-import "./dl_history.leno" as hist
-import "./dedupe.leno" as dd
-import "./import_history.leno" as ih
+import "../core/dl_settings.leno" as cfg
+import "../core/dl_engine.leno" as eng
+import "../core/songrow.leno" as srow
+import "../import/import_row.leno" as ir
+import "../import/import_list.leno" as il
+import "../import/import_match.leno" as im
+import "../import/playlist_link.leno" as pl
+import "../core/match_score.leno" as ms
+import "../core/dl_history.leno" as hist
+import "../core/dedupe.leno" as dd
+import "../import/import_history.leno" as ih
 
 use SDL3.(Event, Renderer, Window, TitleBar, Label, Button, Table, VBox, HBox, Scancode, OverlayDialog, Edit, ComboBox)
 

@@ -4,7 +4,7 @@ import dirs
 import files
 import strings
 import "Music" as audio
-import "./parsing.leno" as parsing
+import "../core/parsing.leno" as parsing
 use audio.Sound
 // ★ 2026-11-10：解析改成标准 Result 口径（parsing.leno 的四个解析函数）
 //   ⚠ 别名不能叫 `res`：本文件后面有个局部变量 `res`，会遮蔽模块别名（编译器会警告）

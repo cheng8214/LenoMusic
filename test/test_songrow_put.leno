@@ -8,7 +8,7 @@
 // 现在统一成 `srow.setext/seturl/…`，内部 `put()` 负责"越界先补空串再写"。
 //
 // 这个测试钉的就是那条补齐语义 + 各个 setter 与 accessor 的对称性。
-import "../songrow.leno" as srow
+import "../lib/core/songrow.leno" as srow
 
 main() {
     // ① 空行 → 写最后一个字段：要补到第 9 段（0..9 共 10 段），中间全是空串

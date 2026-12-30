@@ -28,7 +28,7 @@ jsons.encode(obj)                    // 生成 JSON —— **不要手拼字符�
 
 ## 遗留（不要扩散）
 
-- 行协议 + `F_*` 列号常量（`dl_engine.leno` 等）—— 新表一律 `Array[struct]`
+- 行协议 + `F_*` 列号常量（`lib/core/dl_engine.leno` 等）—— 新表一律 `Array[struct]`
 - `insert_sorted()` 是**二分插入**（O(log n)），**不要**改成全量 `sort`（会退化成 O(n² log n)）
 - 以前手写的 `jsonescape` / `padleft` / `powmod` 都已删，别再写回来
 
@@ -36,8 +36,8 @@ jsons.encode(obj)                    // 生成 JSON —— **不要手拼字符�
 
 ```powershell
 ..\Leno\build\leno.exe --check xxx.leno           # 单文件
-Get-ChildItem test -Filter *.leno | % { ..\Leno\build\leno.exe $_.FullName }   # 17 个离线测试
+Get-ChildItem test -Filter *.leno | % { ..\Leno\build\leno.exe $_.FullName }   # test 下全部离线测试（当前 24 个）
 ```
 
-UI 部分需要窗口；纯逻辑（`player.leno` / `parsing.leno` / `crypto_math.leno`）刻意不 import SDL3，
+UI 部分需要窗口；纯逻辑（`lib/playback/player.leno` / `lib/core/parsing.leno` 等）刻意不 import SDL3，
 **新增逻辑优先放这一层**，才能离线测。

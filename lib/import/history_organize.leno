@@ -8,8 +8,8 @@
 import dirs
 import files
 import strings
-import "./dl_history.leno" as hist
-import "./name_template.leno" as ntpl
+import "../core/dl_history.leno" as hist
+import "../core/name_template.leno" as ntpl
 
 // 递归找文件（按文件名 + 字节数；唯一才返回；最多 4 层）
 func find_unique(string root, string name, int size, int depth): string {

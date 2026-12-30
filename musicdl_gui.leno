@@ -55,22 +55,22 @@ import files
 import strings
 import threads
 import times
-import "./dl_engine.leno" as eng
-import "./plugin_provider.leno" as pluginprov   // ★ 2026-12-29：加密音源插件（失败自动回落内置 ✓）
-import "./songrow.leno" as srow             // 行字段的**具名存取**（歌名/歌手…；唯一事实来源 ✓ 见其文件头）
-import "./dl_window.leno" as dlw
-import "./dl_settings.leno" as dlset        // 设置：读/写/钳位（纯逻辑 ⇒ 能被 test/ 单测 ✓）
-import "./dl_settings_win.leno" as dlswin    // "设置"弹窗（SDL3）—— 标题栏右侧 ⚙ 打开 ✓
-import "./import_win.leno" as iw           // ★ 2026-12-29：导入歌单窗口（批量搜索）
-import "./library_win.leno" as lw          // ★ 2026-12-29：音乐库窗口（查重 / 升级 / 整理）
-import "./dl_about_win.leno" as dlabout     // "关于"弹窗（SDL3）—— 标题栏右侧那个 ⓘ 打开 ✓
-import "./player_bar.leno" as pb             // 播放条（嵌在主界面里 ✓ 见它的文件头）
-import "./player.leno" as pl                 // 只为了 strip_ext（删歌时顺带删同名 .lrc ✓）
-import "./dl_history.leno" as hist           // 下载历史（`DDL` 自检要读它的访问器 ✓；窗口那边也用它 ✓）
-import "./search_page.leno" as spg           // 搜索页（★ 2026-10-11 从本文件拧出 ✓ 同理，别名避开字段名 `page`）
-import "./dl_flow.leno" as dlf               // 下载编排 + 边下边播（★ 2026-10-11 从本文件拧出 ✓）
-import "./tray.leno" as tray                 // ★ 2026-12-26：系统托盘（平台差异封装在那边 ✓ 见其文件头）
-import "./dl_version.leno" as ver            // ★ 2026-12-28：版本号唯一来源 + 服务端更新检查 ✓
+import "./lib/core/dl_engine.leno" as eng
+import "./lib/core/plugin_provider.leno" as pluginprov   // ★ 2026-12-29：加密音源插件（失败自动回落内置 ✓）
+import "./lib/core/songrow.leno" as srow             // 行字段的**具名存取**（歌名/歌手…；唯一事实来源 ✓ 见其文件头）
+import "./lib/ui/dl_window.leno" as dlw
+import "./lib/core/dl_settings.leno" as dlset        // 设置：读/写/钳位（纯逻辑 ⇒ 能被 test/ 单测 ✓）
+import "./lib/ui/dl_settings_win.leno" as dlswin    // "设置"弹窗（SDL3）—— 标题栏右侧 ⚙ 打开 ✓
+import "./lib/ui/import_win.leno" as iw           // ★ 2026-12-29：导入歌单窗口（批量搜索）
+import "./lib/library/library_win.leno" as lw          // ★ 2026-12-29：音乐库窗口（查重 / 升级 / 整理）
+import "./lib/ui/dl_about_win.leno" as dlabout     // "关于"弹窗（SDL3）—— 标题栏右侧那个 ⓘ 打开 ✓
+import "./lib/playback/player_bar.leno" as pb             // 播放条（嵌在主界面里 ✓ 见它的文件头）
+import "./lib/playback/player.leno" as pl                 // 只为了 strip_ext（删歌时顺带删同名 .lrc ✓）
+import "./lib/core/dl_history.leno" as hist           // 下载历史（`DDL` 自检要读它的访问器 ✓；窗口那边也用它 ✓）
+import "./lib/ui/search_page.leno" as spg           // 搜索页（★ 2026-10-11 从本文件拧出 ✓ 同理，别名避开字段名 `page`）
+import "./lib/ui/dl_flow.leno" as dlf               // 下载编排 + 边下边播（★ 2026-10-11 从本文件拧出 ✓）
+import "./lib/ui/tray.leno" as tray                 // ★ 2026-12-26：系统托盘（平台差异封装在那边 ✓ 见其文件头）
+import "./lib/core/dl_version.leno" as ver            // ★ 2026-12-28：版本号唯一来源 + 服务端更新检查 ✓
 
 use SDL3.(Event, Renderer, Window, TitleBar, Label, Button, CheckBox, Table, ProgressBar, HBox, VBox, Edit, SpinBox, Separator, Scancode, ComboBox, ImageView, Theme)
 use dlw.DlWindow

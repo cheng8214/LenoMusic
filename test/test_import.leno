@@ -1,14 +1,14 @@
 // test_import.leno — 导入歌单相关纯逻辑回归（离线；不联网 / 不依赖 SDL3 ✓）
 // 跑：leno test/test_import.leno
-import "../import_list.leno" as il
-import "../import_row.leno" as ir
-import "../match_score.leno" as ms
-import "../name_template.leno" as ntpl
-import "../library.leno" as lib
-import "../dedupe.leno" as dd
-import "../import_history.leno" as ih
-import "../dl_history.leno" as hist
-import "../history_organize.leno" as historg
+import "../lib/import/import_list.leno" as il
+import "../lib/import/import_row.leno" as ir
+import "../lib/core/match_score.leno" as ms
+import "../lib/core/name_template.leno" as ntpl
+import "../lib/library/library.leno" as lib
+import "../lib/core/dedupe.leno" as dd
+import "../lib/import/import_history.leno" as ih
+import "../lib/core/dl_history.leno" as hist
+import "../lib/import/history_organize.leno" as historg
 import files
 import dirs
 

@@ -9,12 +9,12 @@ import strings
 import times
 import jsons
 import "Music" as audio
-import "./match_score.leno" as ms
-import "./import_match.leno" as im
-import "./import_row.leno" as ir
-import "./songrow.leno" as srow
-import "./dl_engine.leno" as eng
-import "./dl_history.leno" as hist
+import "../core/match_score.leno" as ms
+import "../import/import_match.leno" as im
+import "../import/import_row.leno" as ir
+import "../core/songrow.leno" as srow
+import "../core/dl_engine.leno" as eng
+import "../core/dl_history.leno" as hist
 
 export const int LIB_PATH = 0
 export const int LIB_TITLE = 1

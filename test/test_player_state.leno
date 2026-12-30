@@ -7,13 +7,13 @@
 // 为什么要单独有它：这些规则是"能不能连续听"的核心，而它们**不需要音频**就能测 ✓
 //   （真正发声那条由 GUI 用例/手测兜 ✓）
 // 跑：<发行包>\leno.exe test\test_player_state.leno（Linux/macOS：<发行包>/leno test/test_player_state.leno）
-import "../player.leno" as pl
-import "../player_bar.leno" as pb        // 只测它的纯逻辑 playable_count（不建控件 ✓）
+import "../lib/playback/player.leno" as pl
+import "../lib/playback/player_bar.leno" as pb        // 只测它的纯逻辑 playable_count（不建控件 ✓）
 import dirs
 import files
 import strings
-import "../dl_engine.leno" as eng        // 测"找本地文件"（定位/删除要用 ✓）
-import "../songrow.leno" as srow
+import "../lib/core/dl_engine.leno" as eng        // 测"找本地文件"（定位/删除要用 ✓）
+import "../lib/core/songrow.leno" as srow
 use pl.Player
 
 var fails = 0

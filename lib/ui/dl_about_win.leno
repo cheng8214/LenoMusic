@@ -8,7 +8,7 @@
 import "SDL3" as SDL3
 import dirs
 import "Sys" as Sys          // ★ 2026-12-02：发行页链接点一下用系统浏览器打开
-import "./dl_version.leno" as ver  // ★ 2026-12-28：版本号唯一事实来源（CLI/标题栏/关于同源 ✓）
+import "../core/dl_version.leno" as ver  // ★ 2026-12-28：版本号唯一事实来源（CLI/标题栏/关于同源 ✓）
 use SDL3.(Window, OverlayDialog, VBox, ScrollView, LinkButton, Theme, Color)
 
 const APP_VERSION = ver.APP_VERSION

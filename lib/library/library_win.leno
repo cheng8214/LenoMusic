@@ -5,13 +5,13 @@ import files
 import strings
 import threads
 import "sdl_filedialog" as fdlg
-import "./dl_settings.leno" as cfg
+import "../core/dl_settings.leno" as cfg
 import "./library.leno" as lib
-import "./import_match.leno" as im
-import "./match_score.leno" as ms
-import "./dl_history.leno" as hist
-import "./history_organize.leno" as historg
-import "./name_template.leno" as ntpl
+import "../import/import_match.leno" as im
+import "../core/match_score.leno" as ms
+import "../core/dl_history.leno" as hist
+import "../import/history_organize.leno" as historg
+import "../core/name_template.leno" as ntpl
 
 use SDL3.(Event, Renderer, Window, TitleBar, Label, Button, Table, VBox, HBox, Scancode, Edit, OverlayDialog, ComboBox)
 

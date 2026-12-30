@@ -3,8 +3,8 @@
 // 覆盖：两种顺序的拼接 / 历史 label → 指定顺序基名 / 设置值钳位。
 //   ⚠ 批量改名（dl_history.rename_files）会动磁盘，不放这里 —— 它的拆名依据
 //     和这里的 `label_base` 是同一份（真跑一遍的验证记录见提交说明 ✓）
-import "../dl_engine.leno" as eng
-import "../dl_settings.leno" as cfg
+import "../lib/core/dl_engine.leno" as eng
+import "../lib/core/dl_settings.leno" as cfg
 
 var fails = 0
 func check(string name, bool ok) {

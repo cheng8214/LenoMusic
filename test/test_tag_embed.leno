@@ -6,7 +6,7 @@
 //     FLAC 只写 LYRICS 字段（部分播放器/工具认 UNSYNCEDLYRICS）。
 // 本测试锁死：PNG/JPEG 封面校验通过；MP3/FLAC 写入后读回封面字节数 + 歌词 + 中文标题/歌手/专辑一致。
 import "Music" as audio
-import "../dl_engine.leno" as eng
+import "../lib/core/dl_engine.leno" as eng
 import dirs
 import files
 import strings

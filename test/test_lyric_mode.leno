@@ -7,8 +7,8 @@
 // 跑：build\leno.exe test\test_lyric_mode.leno
 import dirs
 import files
-import "../song_util.leno" as util
-import "../dl_engine.leno" as eng
+import "../lib/core/song_util.leno" as util
+import "../lib/core/dl_engine.leno" as eng
 
 var fails = 0
 func check(string name, bool ok) {

@@ -3,7 +3,7 @@
 // 只测 `songrow.match_filter`（纯函数）：空词 / 多词 AND / 字段限定 / 大小写 / 不命中。
 //   ⚠ 页面里的"显示行 → songs 下标"映射（viewIdx）依赖表格排序，属于 GUI 路径；
 //     这里钉住判定口径，映射由 `table.source_row` 的既有用例 + 人工验证覆盖 ✓
-import "../songrow.leno" as srow
+import "../lib/core/songrow.leno" as srow
 
 var fails = 0
 func check(string name, bool ok) {

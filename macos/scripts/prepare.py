@@ -34,7 +34,7 @@ for source in [
     project / "resource.toml",
 ]:
     copy2(source, app / source.name)
-for folder in ["images", "test"]:
+for folder in ["lib", "images", "test"]:
     copytree(
         project / folder,
         app / folder,
@@ -175,7 +175,7 @@ change(
 )
 # 与原有 DSEARCH 一起使用。仅查目录信息，避免测试时访问媒体端点。
 change(
-    app / "search_page.leno",
+    app / "lib/ui/search_page.leno",
     "        int total = searchRowsA.len()",
     r"""        if _env("DSEARCH") != null and _env("DSEARCH_METADATA_ONLY") != null {
             print("[metadata] 仅测试目录搜索，跳过媒体探测\n")
@@ -184,7 +184,7 @@ change(
         }
         int total = searchRowsA.len()""",
 )
-engine = app / "dl_engine.leno"
+engine = app / "lib/core/dl_engine.leno"
 s = engine.read_text()
 i = s.index("    return rows\n}", s.index("export func search_source("))
 engine.write_text(
@@ -206,11 +206,11 @@ edit.write_text(
     .replace('shortcut: "Ctrl+', 'shortcut: "⌘')
 )
 copy2(ROOT / "native/desktop.leno", app / "desktop.leno")
-for file in ["dl_window.leno", "musicdl_gui.leno"]:
+for file, rel in [("lib/ui/dl_window.leno", "../desktop.leno"), ("musicdl_gui.leno", "./desktop.leno")]:
     change(
-        app / file, "import dirs\n", 'import dirs\nimport "./desktop.leno" as macui\n'
+        app / file, "import dirs\n", 'import dirs\nimport "' + rel + '" as macui\n'
     )
-window_actions = app / "dl_window.leno"
+window_actions = app / "lib/ui/dl_window.leno"
 txt = window_actions.read_text()
 a = txt.index("export func reveal(")
 b = txt.index("// ==================== 下载窗口", a)
@@ -247,7 +247,7 @@ change(
     "            } else if tray.takeShow() {\n                win.show()\n                win.raise()",
 )
 # 保持系统 TLS 证书和主机名校验。
-for path in app.glob("*.leno"):
+for path in app.rglob("*.leno"):
     s = path.read_text()
     if ".setSSLVerify(false, false)" in s:
         path.write_text(

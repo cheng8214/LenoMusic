@@ -9,7 +9,7 @@ import files
 import strings
 import "./dl_history.leno" as hist
 import "./match_score.leno" as ms
-import "./import_row.leno" as ir
+import "../import/import_row.leno" as ir
 
 func split_label(string label): Array[string] {
     int k = label.find(" - ")

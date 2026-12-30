@@ -20,7 +20,7 @@ import dirs
 import files
 import times
 import "WebNet" as net
-import "../dl_engine.leno" as eng
+import "../lib/core/dl_engine.leno" as eng
 
 int PASSED = 0
 int FAILED = 0

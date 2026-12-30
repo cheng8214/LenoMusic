@@ -5,8 +5,8 @@
 //   ⇒ 边界必须自己钉住，尤其是"**不该抛的地方抛了**"这类：
 //     `_int()` 是**强转**语义（脏数据抛异常），`at_int()` 是**取值**语义（脏数据给默认值 ✓）
 //   这条区别是 2026-10-09 实测踩出来的（详见 parsing.leno 文件头的实测表）。
-import "../parsing.leno" as parsing
-import "../songrow.leno" as srow
+import "../lib/core/parsing.leno" as parsing
+import "../lib/core/songrow.leno" as srow
 // ★ 2026-11-10：解析改成标准 Result 口径
 import "Result" as res
 use res.Result
