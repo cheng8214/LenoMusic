@@ -17,7 +17,7 @@ checkout_source() {
     fi
     echo "$repo $revision"
 }
-checkout_source src/LenoLang cheng8214/LenoLang 92c54dda71a0c9d5022b832a626ae995c65041f2
+checkout_source src/LenoLang cheng8214/LenoLang 47f8d82ee4ce8ec9ceebd752a3c27955a12aa4f5
 checkout_source src/port-reference jarodHAN/LenoMusic-macos 9105624dda75e26acd49d78bc677de1e75980a15
 history=44d187c1bbd206b84d79faa03f3e455ff48dd249
 for file in miniaudio.h miniaudio_dll.c stb_vorbis.c; do

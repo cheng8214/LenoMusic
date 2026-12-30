@@ -24,7 +24,8 @@ def exercise(name, marker, shot="", config=cfg, **options):
     out = logs / (name + ".log")
     err = logs / (name + ".err")
     for f in (out, err):
-        f.write_text("")
+        # macOS 27 的 open 遇到预先创建的空日志会报 -10810；由它自行创建。
+        f.unlink(missing_ok=True)
     settings = dict(XDG_CONFIG_HOME=str(config), DEXIT="450", **options)
     if shot:
         settings["DSHOT"] = str(root / "screenshots" / (shot + ".png"))

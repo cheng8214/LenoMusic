@@ -1,4 +1,4 @@
-"""按 LenoLang 的三份官方清单构建 Intel 编译器和应用 VM。"""
+"""按 LenoLang 的三份官方清单构建本机架构的编译器和应用 VM。"""
 
 import os
 from concurrent.futures import ThreadPoolExecutor
@@ -6,6 +6,9 @@ from pathlib import Path
 from subprocess import run
 
 os.chdir(Path(__file__).resolve().parents[1] / "work")
+arch = os.environ.get("LENO_MAC_ARCH")
+if arch not in ("arm64", "x86_64"):
+    raise SystemExit("LENO_MAC_ARCH 必须为 arm64 或 x86_64")
 
 
 def sources(name):
@@ -16,7 +19,8 @@ def sources(name):
     ]
 
 
-common = sources("core") + ["src/module/ffi/leno_ffi_linux.c"]
+ffi = "leno_ffi_arm64.c" if arch == "arm64" else "leno_ffi_linux.c"
+common = sources("core") + ["src/module/ffi/" + ffi]
 
 
 def compile_one(item):
@@ -27,7 +31,7 @@ def compile_one(item):
             "xcrun",
             "clang",
             "-arch",
-            "x86_64",
+            arch,
             "-O2",
             "-std=c99",
             "-Wno-typedef-redefinition",
@@ -59,7 +63,7 @@ with ThreadPoolExecutor(max_workers=min(7, os.cpu_count() or 2)) as pool:
                 "xcrun",
                 "clang",
                 "-arch",
-                "x86_64",
+                arch,
                 "-o",
                 "build/" + target,
                 *objects,

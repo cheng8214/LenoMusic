@@ -1,7 +1,6 @@
 """在工作副本中应用可重复的 macOS 补丁，只修改工作副本。"""
 
 import os
-import re
 from pathlib import Path
 from shutil import copy2, copytree, ignore_patterns, rmtree
 
@@ -49,34 +48,52 @@ def change(path, a, b):
     path.write_text(s.replace(a, b))
 
 
-# 复用经过逐一比较的兼容改动。新版 SDL 定义、图集、主题、控件、窗口及应用代码保留上游。
-for f in [
-    "LenoMusic/lib/music_core",
-    "LenoCrypto/lib/crypto_fast",
-    "LenoImage/lib/image_native",
-    "LenoSDL3/lib/sdl_font",
-    "LenoWeb/lib/web_curl_core",
-    "LenoWeb/lib/web_charset",
-    "LenoWeb/lib/web_net",
+def section(text, start, end):
+    i = text.index(start)
+    return text[i : text.index(end, i)]
+
+
+# 合并参考移植的苹方 AssetsV2 发现和 TTC 字面选择，同时保留新版加载和 Light 字重。
+font = m / "LenoSDL3/lib/sdl_font.leno"
+font_current = font.read_text()
+font_ref = (ref / "LenoSDL3/lib/sdl_font.leno").read_text()
+copy2(ref / "LenoSDL3/lib/sdl_font.leno", font)
+for start, end in [
+    ("export func ttfLib(): sdl3_ttf {", "// SDL_Surface 头部字段"),
+    (
+        "export func defaultCjkFontLight(): string {",
+        "// 获取一个 Font 并登记引用（引用计数 +1）。配对 releaseFont 释放；",
+    ),
 ]:
-    copy2(ref / (f + ".leno"), m / (f + ".leno"))
-for name in ["LenoMusic", "LenoSDL3", "LenoImage", "LenoCrypto", "LenoZlib"]:
-    toml = m / name / "leno.toml"
-    toml.write_text(
-        re.sub(
-            r'(?m)^linux\s*= "lib/linux/(.+?)\.so"$',
-            r'\g<0>\nmac   = "lib/mac/\1.dylib"',
-            toml.read_text(),
-        )
-    )
-z = m / "LenoZlib/lib/Zlib.leno"
-for prefix, mac in [("linux/", "mac/"), ("", "")]:
-    old = f'return "{prefix}zlib_native.so"'
-    change(
-        z,
-        old,
-        'if _os() == "macos" { return "' + mac + 'zlib_native.dylib" }\n    ' + old,
-    )
+    change(font, section(font_ref, start, end), section(font_current, start, end))
+# 清理直链探测留下的 Range 头；保留新版下载超时和变参 FFI 修复。
+net = m / "LenoWeb/lib/web_net.leno"
+change(
+    net,
+    """            // 空表：**不碰 handle**。它可能仍引用着旧的 slist，这里释放旧表 = use-after-free ✗
+            //   （真要把已设的头清干净，目前请重建客户端 —— 空表极罕见，不值得为它引风险。）
+            return Code.OK""",
+    """            // 显式清空 handle 上的旧请求头，再释放旧 slist。
+            // 否则直链探测的 Range: bytes=0-63 会残留到整首下载。
+            if _slist != null {
+                core.setopt_ptr(handle, Opt.HTTPHEADER, null)
+                core.slistFreeAll(_slist)
+                _slist = null
+            }
+            return Code.OK""",
+)
+change(
+    net,
+    """        //   否则后续请求会莫名其妙带上 `Range:` 头（服务端回 206，正文只剩半截）。
+        setResumeFrom(offset)""",
+    """        //   否则后续请求会莫名其妙带上 `Range:` 头（服务端回 206，正文只剩半截）。
+        Array[string] kept = []
+        for _headers to h {
+            if not h.to_lower().starts_with("range:") { kept.add(h) }
+        }
+        if kept.len() != _headers.len() { replaceHeaders(kept) }
+        setResumeFrom(offset)""",
+)
 core = m / "LenoSDL3/lib/sdl_core.leno"
 prev = (ref / "LenoSDL3/lib/sdl_core.leno").read_text()
 props = prev[
@@ -86,15 +103,6 @@ props = prev[
     + len("    void SDL_DestroyProperties(i32 props)")
 ]
 change(core, "clib sdl3 {", "clib sdl3 {\n" + props)
-for fn in ("libDir", "libPath", "libBare"):
-    sig = "export func " + fn + "("
-    original = core.read_text().split(sig)[1].splitlines()[0]
-    macline = next(
-        l
-        for l in prev.split(sig)[1].split("    return ")[0].splitlines()
-        if '== "macos"' in l
-    )
-    change(core, sig + original, sig + original + "\n" + macline)
 window = m / "LenoSDL3/lib/sdl_window.leno"
 change(
     window,
@@ -114,13 +122,6 @@ change(
                 fnt.set_ui_density(_rdens)
             }
         }""",
-)
-# 跳过 Linux 库探测，系统 libiconv 位于 dyld 共享缓存。
-change(
-    m / "LenoWeb/lib/web_charset.leno",
-    "func _iconvLib(): iconv_charset {",
-    """func _iconvLib(): iconv_charset {
-    if _os() == "macos" { return ffi.load("/usr/lib/libiconv.dylib") }""",
 )
 change(
     app / "musicdl_gui.leno",
@@ -152,7 +153,7 @@ change(
     g_packaged_mode = 1;
     vm_set_res_dir(resolved);
     setvbuf(stdout, NULL, _IOLBF, 0);
-    fprintf(stderr, "[LenoMusic] x86_64 / %s\n", code);
+    fprintf(stderr, "[LenoMusic] macOS / %s\n", code);
     return lenolang_run_lenb(code);
 #endif
     unsigned char* embedded_data = NULL;""",

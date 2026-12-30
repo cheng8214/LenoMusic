@@ -23,7 +23,7 @@ cp native/FTL.TXT "$res/Licenses/FreeType.txt"
 cp "$sdl/sdl3_ttf/external/harfbuzz/COPYING" "$res/Licenses/HarfBuzz.txt"
 cat > "$res/Licenses/Source.txt" <<'TXT'
 LenoMusic https://github.com/cheng8214/LenoMusic
-LenoLang 0.5.3 https://github.com/cheng8214/LenoLang
+LenoLang 47f8d82ee4ce8ec9ceebd752a3c27955a12aa4f5 https://github.com/cheng8214/LenoLang
 macOS native bridges, font support, SDL and HTTP compatibility changes
 https://github.com/jarodHAN/LenoMusic-macos (9105624)
 miniaudio and stb_vorbis from LenoLang 44d187c, public domain option.
@@ -40,7 +40,7 @@ cp work/app/LenoMusicTemplate{,@2x}.png "$res/"
 [[ $(plutil -extract CFBundleIconFile raw "$tree/Info.plist") == LenoMusic.icns ]]
 cmp assets/LenoMusic.icns "$res/LenoMusic.icns"
 for f in "$lib/"*.dylib "$tree/MacOS/LenoMusic"; do
-    lipo "$f" -verify_arch x86_64
+    lipo "$f" -verify_arch "$LENO_MAC_ARCH"
     otool -L "$f"
     otool -L "$f" | awk 'NR > 1 && $1 !~ /^(@loader_path\/|@rpath\/|\/usr\/lib\/|\/System\/Library\/)/ {print "未知外部库", $1; exit 1}'
     codesign --force --sign - --timestamp=none "$f"

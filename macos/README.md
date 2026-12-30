@@ -1,6 +1,8 @@
-# 在 Intel Mac 上构建 LenoMusic
+# 在 Mac 上构建 LenoMusic
 
-目标平台为 macOS 15 及以上的 Intel Mac（x86_64）。已在 macOS 15.7.3 上测试。需要 Xcode Command Line Tools、Python 3.9 及以上版本（含 venv 和 pip），以及已登录的图形桌面。首次构建需要访问 GitHub 和 PyPI。
+目标平台为 macOS 15 及以上的 Intel Mac（x86_64）和 Apple Silicon Mac（arm64）。每次构建只生成当前 Mac 的原生架构，不能在 Rosetta 翻译终端中构建。需要 Xcode Command Line Tools、Python 3.9 及以上版本（含 venv 和 pip），以及已登录的图形桌面。首次构建需要访问 GitHub 和 PyPI。
+
+Apple Silicon 构建和下文测试已在 Apple M1、macOS 27.3.1、Command Line Tools 27.0 上验证。Intel 构建路径保留，但本轮未在 Intel Mac 上重新测试。
 
 ## 构建和运行
 
@@ -24,7 +26,7 @@
 
 `scripts/sources.sh` 固定以下源码版本，下载的依赖保存在本目录的 `src/` 中。
 
-- [LenoLang 0.5.3](https://github.com/cheng8214/LenoLang/tree/92c54dda71a0c9d5022b832a626ae995c65041f2) 提供编译器、虚拟机和模块。
+- [LenoLang 固定提交](https://github.com/cheng8214/LenoLang/tree/47f8d82ee4ce8ec9ceebd752a3c27955a12aa4f5) 提供编译器、虚拟机、ARM64 FFI 和模块。
 - 从 [LenoLang 历史提交](https://github.com/cheng8214/LenoLang/tree/44d187c1bbd206b84d79faa03f3e455ff48dd249/build/leno_module/LenoMusic/src) 提取 miniaudio 和 stb_vorbis 源码并校验 Git 对象。
 - 感谢 [jarodHAN/LenoMusic-macos](https://github.com/jarodHAN/LenoMusic-macos/tree/9105624dda75e26acd49d78bc677de1e75980a15) 提供 SDL、SDL_ttf 源码、原生桥接及字体、网络等兼容改动。
 

@@ -7,7 +7,7 @@ mkdir -p "$out"
 build_lib() {
     local lib="$1"
     shift
-    clang -arch x86_64 -dynamiclib -O2 -install_name "@rpath/$lib.dylib" -o "$out/$lib.dylib" "$@"
+    clang -arch "$LENO_MAC_ARCH" -dynamiclib -O2 -install_name "@rpath/$lib.dylib" -o "$out/$lib.dylib" "$@"
 }
 build_lib sdl3_native -fvisibility=hidden "$ref/LenoSDL3/src/sdl3_native.c"
 build_lib crypto_native -fvisibility=hidden "$ref/LenoCrypto/src/crypto_native.c"
