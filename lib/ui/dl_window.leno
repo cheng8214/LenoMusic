@@ -445,7 +445,7 @@ export struct DlWindow {
                 aligns: [0, 1, 2, 1, 1],
                 header_aligns: [0, 1, 2, 1, 1],
                 zebra: true, item_h: 26, header_h: 28, font_size: 13,
-                sortable: false, col_reorder: false, resizable: false,
+                sortable: false, col_reorder: false, resizable: true,
                 empty_text: "还没有任务 —— 勾选歌曲后点「下载勾选」",
                 cell_types: ["", "", "", "progress", ""],
                 image_col: 0, image_size: 16, image_gap: 6,
@@ -827,7 +827,7 @@ export struct DlWindow {
             aligns: [0, 1, 2, 1, 1],
             header_aligns: [0, 1, 2, 1, 1],
             zebra: true, item_h: 26, header_h: 28, font_size: 13,
-            sortable: false, col_reorder: false, resizable: false,
+            sortable: false, col_reorder: false, resizable: true,
             empty_text: "还没有下载记录 —— 下完一首就会自动记在这儿"
         })
         histTable.on_context_will_open(func(int r) { buildHistMenu(r) })
@@ -903,7 +903,7 @@ export struct DlWindow {
             aligns: [0, 2, 1],
             header_aligns: [0, 2, 1],
             zebra: true, item_h: 26, header_h: 28, font_size: 13,
-            sortable: false, col_reorder: false, resizable: false,
+            sortable: false, col_reorder: false, resizable: true,
             empty_text: "下载目录里还没有音频文件"
         })
         filesTable.on_context_will_open(func(int r) { buildFilesMenu(r) })

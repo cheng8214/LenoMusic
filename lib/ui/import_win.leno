@@ -191,7 +191,7 @@ export struct ImportWindow {
                 header_aligns: [1, 0, 1, 0, 1, 1, 2, 1],
                 check_col: 0,
                 zebra: true, item_h: 26, header_h: 28, font_size: 13,
-                sortable: false, col_reorder: false, resizable: false,
+                sortable: false, col_reorder: false, resizable: true,
                 empty_text: "还没有清单 —— 在上面粘贴歌单链接，或选择 CSV / M3U / TXT 文件"
             })
             table.on_check(func(int col, Array[int] checkedRows) { sync_checked() })
@@ -816,7 +816,7 @@ export struct ImportWindow {
             col_widths: [150.0, 300.0, 120.0, 70.0],
             aligns: [1, 0, 1, 1], header_aligns: [1, 0, 1, 1],
             zebra: true, item_h: 26, header_h: 28, font_size: 13,
-            sortable: false, col_reorder: false, resizable: false,
+            sortable: false, col_reorder: false, resizable: true,
             empty_text: "还没有导入记录 —— 导入一次歌单（链接或文件）就会记在这儿"
         })
         var hh = f.find("impHistTableHost")
@@ -847,7 +847,7 @@ export struct ImportWindow {
             col_widths: [100.0, 220.0, 140.0, 90.0, 60.0, 100.0],
             aligns: [1, 0, 0, 1, 1, 2], header_aligns: [1, 0, 0, 1, 1, 2],
             zebra: true, item_h: 26, header_h: 28, font_size: 13,
-            sortable: false, col_reorder: false, resizable: false,
+            sortable: false, col_reorder: false, resizable: true,
             empty_text: "点「搜索」列出候选（不默认选第一条）"
         })
         var mh = f.find("manualTableHost")

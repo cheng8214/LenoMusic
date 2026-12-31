@@ -128,7 +128,7 @@ export struct LibraryWindow {
                 header_aligns: [1, 0, 0, 1, 2, 0],
                 check_col: 0,
                 zebra: true, item_h: 26, header_h: 28, font_size: 13,
-                sortable: false, col_reorder: false, resizable: false,
+                sortable: false, col_reorder: false, resizable: true,
                 empty_text: "点「扫描」开始（只读，不会改动文件）"
             })
             var host = f.find("libTableHost")
@@ -553,7 +553,7 @@ export struct LibraryWindow {
             col_widths: [180.0, 50.0, 120.0, 240.0, 200.0],
             aligns: [0, 1, 0, 0, 0], header_aligns: [0, 1, 0, 0, 0],
             zebra: true, item_h: 26, header_h: 28, font_size: 12,
-            sortable: false, col_reorder: false, resizable: false,
+            sortable: false, col_reorder: false, resizable: true,
             empty_text: "没有发现问题 —— 音乐库很健康"
         })
         var hh = f.find("libHealthTableHost")
