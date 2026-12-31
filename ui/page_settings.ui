@@ -1,0 +1,392 @@
+{
+  "id": "settingsRoot",
+  "type": "VBox",
+  "pad_x": 14,
+  "pad_y": 10,
+  "spacing": 8,
+  "children": [
+    {
+      "id": "settingsTabs",
+      "type": "TabControl",
+      "basis": 0,
+      "grow": 1,
+      "shrink": 1,
+      "align": 3,
+      "tabs": ["下载", "界面", "缓存", "目录", "导入", "音源"],
+      "active": 0,
+      "show_header": true,
+      "border": false,
+      "bg_color": "@bg",
+      "children": [
+        {
+          "type": "VBox",
+          "pad_x": 0,
+          "pad_y": 6,
+          "spacing": 0,
+          "children": [
+            {
+              "type": "ScrollView",
+              "w": 520,
+              "h": 292,
+              "basis": 0,
+              "grow": 1,
+              "shrink": 1,
+              "align": 3,
+              "border": false,
+              "bar_w": 8,
+              "fit_w": true,
+              "fit_h": true,
+              "bg_color": "#00000000",
+              "children": [
+                {
+                  "type": "VBox",
+                  "pad_x": 4,
+                  "pad_y": 0,
+                  "spacing": 6,
+                  "children": [
+                    {
+                      "type": "HBox",
+                      "align": 3,
+                      "h": 34,
+                      "pad_x": 0,
+                      "pad_y": 0,
+                      "spacing": 10,
+                      "children": [
+                        {"type": "Label", "text": "并行下载线程数（多首歌同时下）", "font_size": 13, "grow": 1, "shrink": 1, "h": 24},
+                        {"id": "spinWorkers", "type": "SpinBox", "basis": 96, "grow": 0, "shrink": 0, "align": 3, "h": 30, "min": 1, "max": 16, "step": 1, "int_mode": true, "font_size": 13, "tip": "同时下几首：1–16。太大只会互相抢带宽，还可能被服务端限流"}
+                      ]
+                    },
+                    {
+                      "type": "HBox",
+                      "align": 3,
+                      "h": 30,
+                      "pad_x": 0,
+                      "pad_y": 0,
+                      "spacing": 10,
+                      "children": [
+                        {"id": "ckLyric", "type": "CheckBox", "text": "默认同时保存歌词（.lrc）", "font_size": 13, "grow": 1, "shrink": 1, "align": 1},
+                        {"id": "ckInstant", "type": "CheckBox", "text": "输入文字自动搜索（打字即搜）", "font_size": 13, "grow": 1, "shrink": 1, "align": 1, "tip": "开：停止输入 600ms 后自动搜索；关（默认）：只按「搜索」按钮或回车才搜，避免边打边搜"}
+                      ]
+                    },
+                    {
+                      "type": "HBox",
+                      "align": 3,
+                      "h": 30,
+                      "pad_x": 0,
+                      "pad_y": 0,
+                      "spacing": 10,
+                      "children": [
+                        {"id": "ckCover", "type": "CheckBox", "text": "同时下载封面（同名 .jpg）", "font_size": 13, "grow": 1, "shrink": 1, "align": 1, "tip": "下载音频时尽量取专辑封面存到音频旁（同名 .jpg）；所有音源都支持；取不到就跳过，不影响下载"},
+                        {"id": "ckEmbed", "type": "CheckBox", "text": "把封面与歌词内嵌进音频文件", "font_size": 13, "grow": 1, "shrink": 1, "align": 1, "tip": "MP3 写 ID3v2（APIC 封面 + USLT 歌词）、FLAC 写 VORBIS_COMMENT + PICTURE；其它格式跳过。会改写音频文件本体"}
+                      ]
+                    },
+                    {
+                      "type": "HBox",
+                      "align": 3,
+                      "h": 34,
+                      "pad_x": 0,
+                      "pad_y": 0,
+                      "spacing": 10,
+                      "children": [
+                        {"type": "Label", "text": "下载文件名顺序", "font_size": 13, "grow": 1, "shrink": 1, "h": 24},
+                        {"id": "comboNameOrder", "type": "ComboBox", "basis": 170, "grow": 0, "shrink": 0, "align": 3, "h": 30, "font_size": 13, "item_h": 26, "items": ["歌名 - 歌手", "歌手 - 歌名"], "tip": "对**新下载**生效；已下载的文件可用右边的「批量改名」"},
+                        {"id": "btnRename", "type": "Button", "text": "批量改名…", "basis": 110, "grow": 0, "shrink": 0, "align": 3, "h": 30, "font_size": 12, "tip": "把**历史记录里**的已下载文件改成上面选的顺序（同名 .lrc / .lrcx 一起改）"}
+                      ]
+                    },
+                    {
+                      "type": "HBox",
+                      "align": 3,
+                      "h": 34,
+                      "pad_x": 0,
+                      "pad_y": 0,
+                      "spacing": 10,
+                      "children": [
+                        {"type": "Label", "text": "歌词保存方式", "font_size": 13, "grow": 1, "shrink": 1, "h": 24},
+                        {"id": "comboLyricMode", "type": "ComboBox", "basis": 210, "grow": 0, "shrink": 0, "align": 3, "h": 30, "font_size": 13, "item_h": 26, "items": ["双语（原文 + 译文）", "只要原文", "只要译文"], "tip": "网易云 / 酷我支持译文；其它源没有译文时按原文保存"}
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "VBox",
+          "pad_x": 0,
+          "pad_y": 6,
+          "spacing": 0,
+          "children": [
+            {
+              "type": "ScrollView",
+              "w": 520,
+              "h": 292,
+              "basis": 0,
+              "grow": 1,
+              "shrink": 1,
+              "align": 3,
+              "border": false,
+              "bar_w": 8,
+              "fit_w": true,
+              "fit_h": true,
+              "bg_color": "#00000000",
+              "children": [
+                {
+                  "type": "VBox",
+                  "pad_x": 4,
+                  "pad_y": 0,
+                  "spacing": 6,
+                  "children": [
+                    {"id": "ckDark", "type": "CheckBox", "text": "黑夜模式（深色界面）", "font_size": 13, "align": 1, "tip": "整个界面切成深色配色（标题栏 / 表格 / 播放条 / 设置等一并生效）；保存后立即切换"},
+                    {
+                      "type": "HBox",
+                      "align": 3,
+                      "h": 34,
+                      "pad_x": 0,
+                      "pad_y": 0,
+                      "spacing": 10,
+                      "children": [
+                        {"type": "Label", "text": "界面字号（重启后生效）", "font_size": 13, "grow": 1, "shrink": 1, "h": 24},
+                        {"id": "comboFont", "type": "ComboBox", "basis": 170, "grow": 0, "shrink": 0, "align": 3, "h": 30, "font_size": 13, "item_h": 26, "items": ["小（90%）", "标准（100%）", "大（115%）"], "tip": "实际字号 = 系统缩放 × 这里的比例（跟随系统显示缩放 / Windows 文本大小）；改完重启应用生效"}
+                      ]
+                    },
+                    {"id": "lblSysScale", "type": "Label", "text": "", "font_size": 11, "text_color": "@txt_dim", "align": 3, "h": 18},
+                    {"id": "ckTray", "type": "CheckBox", "text": "启用系统托盘（图标 + 菜单）", "font_size": 13, "align": 1, "tip": "启动时创建托盘图标：右键弹菜单（显示主窗口 / 打开下载窗口 / 退出）；改动重启后生效"},
+                    {"id": "ckCloseTray", "type": "CheckBox", "text": "关闭时最小化到托盘（而不退出）", "font_size": 13, "align": 1, "tip": "点 ✕ 时窗口收进托盘而不是退出程序（需启用托盘；托盘创建失败时自动退回退出）；改动重启后生效"}
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "VBox",
+          "pad_x": 0,
+          "pad_y": 6,
+          "spacing": 0,
+          "children": [
+            {
+              "type": "ScrollView",
+              "w": 520,
+              "h": 292,
+              "basis": 0,
+              "grow": 1,
+              "shrink": 1,
+              "align": 3,
+              "border": false,
+              "bar_w": 8,
+              "fit_w": true,
+              "fit_h": true,
+              "bg_color": "#00000000",
+              "children": [
+                {
+                  "id": "pageCacheBody",
+                  "type": "VBox",
+                  "pad_x": 4,
+                  "pad_y": 0,
+                  "spacing": 6,
+                  "children": [
+                    {"type": "Label", "text": "试听缓存目录（边下边播的文件放这里，和手动下载分开）", "font_size": 13, "align": 3, "h": 22},
+                    {
+                      "type": "HBox",
+                      "align": 3,
+                      "h": 32,
+                      "pad_x": 0,
+                      "pad_y": 0,
+                      "spacing": 8,
+                      "children": [
+                        {"id": "editCache", "type": "Edit", "grow": 1, "shrink": 1, "align": 3, "h": 28, "font_size": 12, "tip": "留空 = 跟随输出目录下的 试听缓存；也可以选别的目录（如 D:\\LenoMusicCache）"},
+                        {"id": "btnPickCache", "type": "Button", "text": "选择…", "basis": 76, "grow": 0, "shrink": 0, "align": 3, "h": 28, "font_size": 12},
+                        {"id": "btnDefCache", "type": "Button", "text": "默认", "basis": 60, "grow": 0, "shrink": 0, "align": 3, "h": 28, "font_size": 12},
+                        {"id": "btnOpenCache", "type": "Button", "text": "打开", "basis": 60, "grow": 0, "shrink": 0, "align": 3, "h": 28, "font_size": 12, "tip": "在文件管理器里打开当前缓存目录"},
+                        {"id": "btnClearCache", "type": "Button", "text": "清空", "basis": 60, "grow": 0, "shrink": 0, "align": 3, "h": 28, "font_size": 12, "tip": "删除缓存目录里的文件（不动手动下载目录）"}
+                      ]
+                    },
+                    {"id": "lblCacheInfo", "type": "Label", "text": "", "font_size": 11, "text_color": "@txt_dim", "align": 3, "h": 18},
+                    {"id": "lblCacheDef", "type": "Label", "text": "", "font_size": 11, "text_color": "@txt_dim", "wrap": true, "align": 3},
+                    {"id": "lblCacheCfg", "type": "Label", "text": "", "font_size": 11, "text_color": "@txt_dim", "wrap": true, "align": 3}
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "VBox",
+          "pad_x": 0,
+          "pad_y": 6,
+          "spacing": 0,
+          "children": [
+            {
+              "type": "ScrollView",
+              "w": 520,
+              "h": 292,
+              "basis": 0,
+              "grow": 1,
+              "shrink": 1,
+              "align": 3,
+              "border": false,
+              "bar_w": 8,
+              "fit_w": true,
+              "fit_h": true,
+              "bg_color": "#00000000",
+              "children": [
+                {
+                  "type": "VBox",
+                  "pad_x": 4,
+                  "pad_y": 0,
+                  "spacing": 6,
+                  "children": [
+                    {"type": "Label", "text": "目录结构（只影响新下载；已有文件请到主界面「音乐库 → 整理 / 迁移所选」处理）", "font_size": 13, "align": 3, "h": 22},
+                    {
+                      "type": "HBox",
+                      "align": 3,
+                      "h": 34,
+                      "pad_x": 0,
+                      "pad_y": 0,
+                      "spacing": 8,
+                      "children": [
+                        {"type": "Label", "text": "目录模板：", "font_size": 13, "grow": 0, "shrink": 0, "h": 24},
+                        {"id": "comboPathTpl", "type": "ComboBox", "basis": 200, "grow": 0, "shrink": 0, "align": 3, "h": 30, "font_size": 13, "item_h": 26, "tip": "平铺 = 所有歌曲直接放输出目录（原有行为）"},
+                        {"id": "editPathTpl", "type": "Edit", "grow": 1, "shrink": 1, "align": 3, "h": 28, "font_size": 12, "tip": "可用变量：{artist} {album} {platform} {playlist} {quality}；用 / 分隔，最多 6 级"}
+                      ]
+                    },
+                    {"type": "Label", "text": "文件名模板（不含扩展名）", "font_size": 13, "align": 3, "h": 22},
+                    {
+                      "type": "HBox",
+                      "align": 3,
+                      "h": 34,
+                      "pad_x": 0,
+                      "pad_y": 0,
+                      "spacing": 8,
+                      "children": [
+                        {"type": "Label", "text": "文件名：", "font_size": 13, "grow": 0, "shrink": 0, "h": 24},
+                        {"id": "comboNameTpl", "type": "ComboBox", "basis": 200, "grow": 0, "shrink": 0, "align": 3, "h": 30, "font_size": 13, "item_h": 26, "tip": "默认 = 歌名 - 歌手（与原有命名一致）"},
+                        {"id": "editNameTpl", "type": "Edit", "grow": 1, "shrink": 1, "align": 3, "h": 28, "font_size": 12, "tip": "可用变量：{title} {artist} {artists} {album} {year} {platform} {quality} {playlist} {track:02}"}
+                      ]
+                    },
+                    {"id": "lblPreview", "type": "Label", "text": "", "font_size": 12, "text_color": "@txt_dim", "align": 3, "h": 20},
+                    {
+                      "type": "HBox",
+                      "align": 3,
+                      "h": 34,
+                      "pad_x": 0,
+                      "pad_y": 0,
+                      "spacing": 8,
+                      "children": [
+                        {"type": "Label", "text": "同名文件冲突：", "font_size": 13, "grow": 0, "shrink": 0, "h": 24},
+                        {"id": "comboConflict", "type": "ComboBox", "basis": 240, "grow": 0, "shrink": 0, "align": 3, "h": 30, "font_size": 13, "item_h": 26, "items": ["跳过（默认，最安全）", "自动加序号 (2)", "覆盖（会替换已有文件）"], "tip": "同名文件已存在时的处理方式"}
+                      ]
+                    },
+                    {"id": "lblVarHint", "type": "Label", "text": "变量说明：{title} 歌名 / {artist} 主歌手 / {album} 专辑 / {platform} 平台 / {quality} 音质 / {playlist} 歌单名 / {track:02} 序号", "font_size": 11, "text_color": "@txt_dim", "wrap": true, "align": 3}
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "VBox",
+          "pad_x": 0,
+          "pad_y": 6,
+          "spacing": 0,
+          "children": [
+            {
+              "type": "ScrollView",
+              "w": 520,
+              "h": 292,
+              "basis": 0,
+              "grow": 1,
+              "shrink": 1,
+              "align": 3,
+              "border": false,
+              "bar_w": 8,
+              "fit_w": true,
+              "fit_h": true,
+              "bg_color": "#00000000",
+              "children": [
+                {
+                  "type": "VBox",
+                  "pad_x": 4,
+                  "pad_y": 0,
+                  "spacing": 6,
+                  "children": [
+                    {"type": "Label", "text": "导入歌单时参与匹配的音源（默认不含音乐库：该站较慢）", "font_size": 13, "align": 3, "h": 22},
+                    {
+                      "type": "HBox",
+                      "align": 3,
+                      "h": 30,
+                      "pad_x": 0,
+                      "pad_y": 0,
+                      "spacing": 10,
+                      "children": [
+                        {"id": "ckSrc0", "type": "CheckBox", "text": "酷我", "font_size": 13, "grow": 1, "shrink": 1, "align": 1},
+                        {"id": "ckSrc1", "type": "CheckBox", "text": "网易云", "font_size": 13, "grow": 1, "shrink": 1, "align": 1},
+                        {"id": "ckSrc2", "type": "CheckBox", "text": "酷狗", "font_size": 13, "grow": 1, "shrink": 1, "align": 1},
+                        {"id": "ckSrc3", "type": "CheckBox", "text": "QQ", "font_size": 13, "grow": 1, "shrink": 1, "align": 1},
+                        {"id": "ckSrc4", "type": "CheckBox", "text": "音乐库", "font_size": 13, "grow": 1, "shrink": 1, "align": 1}
+                      ]
+                    },
+                    {
+                      "type": "HBox",
+                      "align": 3,
+                      "h": 34,
+                      "pad_x": 0,
+                      "pad_y": 0,
+                      "spacing": 10,
+                      "children": [
+                        {"type": "Label", "text": "每次搜索后的间隔（毫秒，越大越稳）", "font_size": 13, "grow": 1, "shrink": 1, "h": 24},
+                        {"id": "spinImpDelay", "type": "SpinBox", "basis": 110, "grow": 0, "shrink": 0, "align": 3, "h": 30, "min": 0, "max": 10000, "step": 100, "int_mode": true, "font_size": 13}
+                      ]
+                    },
+                    {
+                      "type": "HBox",
+                      "align": 3,
+                      "h": 34,
+                      "pad_x": 0,
+                      "pad_y": 0,
+                      "spacing": 10,
+                      "children": [
+                        {"type": "Label", "text": "每个音源取前几条候选", "font_size": 13, "grow": 1, "shrink": 1, "h": 24},
+                        {"id": "spinImpLimit", "type": "SpinBox", "basis": 110, "grow": 0, "shrink": 0, "align": 3, "h": 30, "min": 3, "max": 30, "step": 1, "int_mode": true, "font_size": 13}
+                      ]
+                    },
+                    {
+                      "type": "HBox",
+                      "align": 3,
+                      "h": 34,
+                      "pad_x": 0,
+                      "pad_y": 0,
+                      "spacing": 10,
+                      "children": [
+                        {"type": "Label", "text": "同时匹配几行（1–4，越大请求越密）", "font_size": 13, "grow": 1, "shrink": 1, "h": 24},
+                        {"id": "spinImpWorkers", "type": "SpinBox", "basis": 110, "grow": 0, "shrink": 0, "align": 3, "h": 30, "min": 1, "max": 4, "step": 1, "int_mode": true, "font_size": 13}
+                      ]
+                    },
+                    {"id": "lblImpHint", "type": "Label", "text": "默认偏保守：2 行并发、每次间隔 1.5 秒，适合慢慢跑；导入窗口底部可随时暂停 / 停止匹配。", "font_size": 11, "text_color": "@txt_dim", "wrap": true, "align": 3}
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {"id": "lblSettingsNote", "type": "Label", "text": "", "font_size": 11, "text_color": "@txt_dim", "align": 3, "h": 18},
+    {
+      "id": "settingsBtnRow",
+      "type": "HBox",
+      "h": 36,
+      "pad_x": 0,
+      "pad_y": 0,
+      "spacing": 10,
+      "align": 3,
+      "children": [
+        {"type": "Label", "text": "", "grow": 1, "shrink": 1, "h": 10, "w": 10},
+        {"id": "btnSetReset", "type": "Button", "text": "恢复默认", "basis": 100, "grow": 0, "shrink": 0, "align": 3, "h": 32, "font_size": 13},
+        {"id": "btnSetCancel", "type": "Button", "text": "取消", "basis": 90, "grow": 0, "shrink": 0, "align": 3, "h": 32, "font_size": 13},
+        {"id": "btnSetSave", "type": "Button", "text": "保存", "style": "primary", "basis": 90, "grow": 0, "shrink": 0, "align": 3, "h": 32, "font_size": 13}
+      ]
+    }
+  ]
+}

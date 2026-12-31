@@ -1,17 +1,12 @@
-// dl_settings_win.leno — 音乐下载器的**设置浮层**（SDL3；纯逻辑在 dl_settings.leno ⇒ 可单测 ✓）
+// dl_settings_win.leno — 音乐下载器的**设置页**（SDL3；纯逻辑在 dl_settings.leno ⇒ 可单测 ✓）
 //
 // 分层照 电脑清理大师：`cleaner_whitelist.leno`（纯逻辑，能被 test/ 直接单测）/ `cleaner_detail.leno`（SDL3 弹窗）
 //   ⇒ 本文件只负责"画出来 + 把结果存下去"，存哪儿、怎么钳位一律问 dl_settings ✓
 //
-// ★ 2026-12-02：从「独立对话框窗口」改成**窗口内浮层**（LenoSDL3 的 OverlayDialog，与 Aria 设置同款）
-//   为什么：
-//     · 开第二个 OS 窗口的代价：任务栏/Alt-Tab 多一条、窗口最小化/隐藏时设置框会孤零零地悬着
-//     · 浮层画在主窗口客户区里，遮罩 + 居中卡片，点遮罩 / ESC / ✕ = 取消，语义与 OS 模态一致
-//     · 单窗口应用（本应用就是）少一条窗口生命周期，打包成 exe 后观感也更整 ✓
-//   ⚠ 浮层只创建**一次**（gDlg），每次打开重建 body —— 反复点齿轮不会在控件表里堆一串隐形浮层 ✓
-//   ⚠ 保存成功改走回调（`onSaved`）：浮层不是 Window，没有同步返回值 ⇒ 调用方在回调里重读配置 ✓
-// ★ 2026-12-28（用户要求）：单页滚动列表改成 **TabControl 分页**（下载 / 界面 / 缓存），
-//   底部「恢复默认 / 取消 / 保存」与提示行固定不动 ✓
+// ★ 2026-12-31：设置从「窗口内浮层」→「主窗口内容页」（pageSettings）→ 布局迁到 `ui/page_settings.ui`：
+//   · 页签「下载 / 界面 / 缓存 / 目录 / 导入」全部在 .ui（TabControl children = 每页 VBox）；
+//   · 「音源」页有动态版本列表 / 异步检查 / 定时器轮询，仍由 build_source_page 代码建后挂到页签 5 ✓
+//   · 本文件按 id 取回控件、套当前配置、绑事件、保存落盘；每次打开重新载入片段 ✓
 import "SDL3" as SDL3
 import strings
 import dirs
@@ -24,7 +19,7 @@ import "../core/dl_history.leno" as hist      // ★ 2026-12-02：批量改名�
 import "../core/dl_engine.leno" as eng       // 文件名顺序 / 历史 label → 基名
 import "../core/name_template.leno" as ntpl
 import "../core/plugin_provider.leno" as plug // ★ 2026-12-31：设置里检查/切换音源版本
-use SDL3.(Window, OverlayDialog, Label, Button, SpinBox, CheckBox, Edit, HBox, VBox, ComboBox, ScrollView, Theme, Timer, Panel)
+use SDL3.(Window, OverlayDialog, Label, Button, SpinBox, CheckBox, Edit, HBox, VBox, ComboBox, ScrollView, Theme, Timer, Panel, UiWindow, TabControl)
 use cfg.DlSettings
 
 // 缓存目录里**直接**文件的总大小（不递归；试听缓存目前是平铺 ✓）
@@ -64,7 +59,7 @@ func clear_cache(string d): int {
 }
 
 // ★ 2026-12-31：设置从「窗口内浮层」改成**主窗口内容页**（pageSettings）——
-//   每次打开重建 body 并挂进占位 Panel（控件挂在主窗口树里 ⇒ 换肤由主窗口统一重刷 ✓）
+//   每次打开重新载入 ui/page_settings.ui（控件挂在主窗口树里 ⇒ 换肤由主窗口统一重刷 ✓）
 Window gHost
 Panel? gPanel = null
 string gDefaultCache = ""
@@ -101,15 +96,23 @@ export func set_settings_page_host(Window host, Panel panel, string defaultCache
     gOnClose = onClose
 }
 
-// 显示设置页（每次调用按当前配置重建 body → 挂进 pageSettings）
+// 显示设置页（每次调用按当前配置重新载入 ui/page_settings.ui）
 export func show_settings_page() {
     stop_src_poll()
     if gPanel is Panel => p {
-        VBox body = build_body(gHost, gDefaultCache,
-            func() { if gOnClose != null { gOnClose() } },
-            func(DlSettings s) { if gOnSaved != null { gOnSaved(s) } })
-        p.setLayoutPadded(body, 0.0)
-        gSrcOpen = true
+        UiWindow f = SDL3.load_ui_fragment("ui/page_settings.ui")
+        if f.root == null {
+            print("[musicdl] 加载 ui/page_settings.ui 失败：" + f.loadError + "\n")
+            return
+        }
+        var rv = f.root
+        if rv is VBox => rootVb {
+            VBox body = build_body(f, rootVb, gHost, gDefaultCache,
+                func() { if gOnClose != null { gOnClose() } },
+                func(DlSettings s) { if gOnSaved != null { gOnSaved(s) } })
+            p.setLayoutPadded(body, 0.0)
+            gSrcOpen = true
+        }
     }
     SDL3.markFrameRedraw()
 }
@@ -120,9 +123,46 @@ export func leave_settings_page() {
     stop_src_poll()
 }
 
-// ★ 2026-12-31：设置「音源」页（单独成函数，避免 build_body 局部量过多）
+// 按 id 取控件（.ui 是静态资源；缺了打一行日志并给占位控件，调用方不用到处判空）
+func need_label(UiWindow f, string id): Label {
+    var v = f.label(id)
+    if v != null { return v }
+    print("[musicdl] 设置页缺少控件：" + id + "\n")
+    return SDL3.createLabel({text: ""})
+}
+func need_button(UiWindow f, string id): Button {
+    var v = f.button(id)
+    if v != null { return v }
+    print("[musicdl] 设置页缺少控件：" + id + "\n")
+    return SDL3.createButton({text: ""})
+}
+func need_check(UiWindow f, string id): CheckBox {
+    var v = f.checkbox(id)
+    if v != null { return v }
+    print("[musicdl] 设置页缺少控件：" + id + "\n")
+    return SDL3.createCheckBox({text: ""})
+}
+func need_combo(UiWindow f, string id): ComboBox {
+    var v = f.combo(id)
+    if v != null { return v }
+    print("[musicdl] 设置页缺少控件：" + id + "\n")
+    return SDL3.createComboBox({items: []})
+}
+func need_edit(UiWindow f, string id): Edit {
+    var v = f.edit(id)
+    if v != null { return v }
+    print("[musicdl] 设置页缺少控件：" + id + "\n")
+    return SDL3.createEdit({text: ""})
+}
+func need_spin(UiWindow f, string id): SpinBox {
+    var v = f.spinbox(id)
+    if v != null { return v }
+    print("[musicdl] 设置页缺少控件：" + id + "\n")
+    return SDL3.createSpinBox({min: 0, max: 10, value: 0})
+}
+
+// ★ 2026-12-31：设置「音源」页（动态版本列表 + 异步检查；其余五个页签都在 ui/page_settings.ui）
 func build_source_page(int dw, float wrapW, Window parent, Label note): VBox {
-    // ==================== 页 5：音源（★ 2026-12-31：版本更新 / 选择指定版本）====================
     var pageSrc = SDL3.createVBox({pad_x: 0, pad_y: 8, spacing: 0})
     ScrollView svSrc = SDL3.createScrollView({w: dw - 32, h: 292, border: false, bar_w: 8.0,
                                               fit_w: true, fit_h: true, bg_color: #00000000})
@@ -324,166 +364,72 @@ func build_source_page(int dw, float wrapW, Window parent, Label note): VBox {
     return pageSrc
 }
 
-// 画设置内容（每次打开重建 ⇒ 数值永远是最新的 ✓）
-// ★ 2026-12-07：正文放 ScrollView、按钮固定底部 —— 跟随系统字体缩放后（125% / 150%）
-//   本来会把说明行和按钮挤在一起 ✗；现在内容多了就滚，按钮永远点得到 ✓
-// ★ 2026-12-28：正文再按 下载 / 界面 / 缓存 分成三个 Tab 页（每页内部仍可滚动 ✓）
-func build_body(Window parent, string defaultCache, func():void onClose, func(DlSettings):void onSaved): VBox {
-    int dw = 600
-    int dh = 430                              // 正文区高（卡片 470 = 标题行 40 + 正文 430）
-    var body = SDL3.createVBox({x: 0, y: 0, w: dw - 4, h: dh, pad_x: 16, pad_y: 8, spacing: 8})
-    float wrapW = _float(dw - 76)             // 折行宽度（滚动条 + 两侧 pad 扣掉 ✓）
+// ==================== 设置页接线（控件在 ui/page_settings.ui，按 id 取回 + 套值 + 绑事件） ====================
+func build_body(UiWindow f, VBox body, Window parent, string defaultCache,
+                func():void onClose, func(DlSettings):void onSaved): VBox {
+    float wrapW = 840.0
+    var wsz = parent.getSize()
+    wrapW = _float(wsz.w) - 340.0
+    if wrapW < 300.0 { wrapW = 300.0 }
     DlSettings cur = cfg.load()
     // 提示行（全局可见 —— 保存失败/批量改名结果别藏进某个页里看不到 ✗）
-    Label note = SDL3.dialogLabel("线程数对**下一次**开始下载生效（正在下的那批不动）", 11)
+    Label note = need_label(f, "lblSettingsNote")
+    note.set_text("线程数对**下一次**开始下载生效（正在下的那批不动）")
+    var tabs = f.tab("settingsTabs")
 
     // ==================== 页 0：下载 ====================
-    var pageDl = SDL3.createVBox({pad_x: 0, pad_y: 8, spacing: 0})
-    ScrollView svDl = SDL3.createScrollView({w: dw - 32, h: 292, border: false, bar_w: 8.0,
-                                             fit_w: true, fit_h: true, bg_color: #00000000})
-    var rootDl = SDL3.createVBox({x: 0, y: 0, w: dw - 52, h: 1, pad_x: 4, pad_y: 0, spacing: 6})
-
-    // ---- 并行下载线程数（**多首歌同时下**）----
-    var row1 = SDL3.createHBox({h: 34, pad_x: 0, pad_y: 0, spacing: 10})
-    row1.add(SDL3.createLabel({text: "并行下载线程数（多首歌同时下）", font_size: 13}), {grow: 1, shrink: 1, align: 1})
-    SpinBox spin = SDL3.createSpinBox({w: 96, h: 30, min: cfg.WORKERS_MIN, max: cfg.WORKERS_MAX, step: 1,
-                               value: cur.workers, int_mode: true, font_size: 13})
-    spin.set_tip("同时下几首：1–" + _str(cfg.WORKERS_MAX) + "。太大只会互相抢带宽，还可能被服务端限流")
-    row1.add(spin, {grow: 0, shrink: 0, basis: 96, align: 3})
-    rootDl.add(row1, {grow: 0, shrink: 0, align: 3})
-
-    // ---- 四个开关：两行两列（★ 2026-12-28 用户要求：一排两个、左右对齐 ✓）----
-    //   默认带歌词（启动时套到工具栏那个勾选框上 ✓）/ 打字即搜（★ 2026-12-28；默认关）
-    CheckBox lyr = SDL3.createCheckBox({text: "默认同时保存歌词（.lrc）", checked: cur.lyric, font_size: 13})
-    CheckBox ckInstant = SDL3.createCheckBox({text: "输入文字自动搜索（打字即搜）", checked: cur.instantSearch, font_size: 13})
-    ckInstant.set_tip("开：停止输入 600ms 后自动搜索；关（默认）：只按「搜索」按钮或回车才搜，避免边打边搜")
-    var rowCkA = SDL3.createHBox({h: 30, pad_x: 0, pad_y: 0, spacing: 10})
-    rowCkA.add(lyr, {grow: 1, shrink: 1, align: 1})
-    rowCkA.add(ckInstant, {grow: 1, shrink: 1, align: 1})
-    rootDl.add(rowCkA, {grow: 0, shrink: 0, align: 3})
-
-    // 封面下载 / 内嵌（★ 2026-12-25，参考 Aria；所有音源都支持封面）
-    CheckBox ckCover = SDL3.createCheckBox({text: "同时下载封面（同名 .jpg）", checked: cur.cover, font_size: 13})
-    ckCover.set_tip("下载音频时尽量取专辑封面存到音频旁（同名 .jpg）；所有音源都支持；取不到就跳过，不影响下载")
-    CheckBox ckEmbed = SDL3.createCheckBox({text: "把封面与歌词内嵌进音频文件", checked: cur.embed, font_size: 13})
-    ckEmbed.set_tip("MP3 写 ID3v2（APIC 封面 + USLT 歌词）、FLAC 写 VORBIS_COMMENT + PICTURE；其它格式跳过。会改写音频文件本体")
-    var rowCkB = SDL3.createHBox({h: 30, pad_x: 0, pad_y: 0, spacing: 10})
-    rowCkB.add(ckCover, {grow: 1, shrink: 1, align: 1})
-    rowCkB.add(ckEmbed, {grow: 1, shrink: 1, align: 1})
-    rootDl.add(rowCkB, {grow: 0, shrink: 0, align: 3})
-
-    // ---- 下载文件名顺序（★ 2026-12-02，用户反馈）----
-    var rowName = SDL3.createHBox({h: 34, pad_x: 0, pad_y: 0, spacing: 10})
-    rowName.add(SDL3.createLabel({text: "下载文件名顺序", font_size: 13}), {grow: 1, shrink: 1, align: 1})
-    ComboBox nameBox = SDL3.createComboBox({w: 170, h: 30, font_size: 13, item_h: 26,
-        selected: (if cur.nameorder == "artist_name" then 1 else 0),
-        items: ["歌名 - 歌手", "歌手 - 歌名"],
-        tip: "对**新下载**生效；已下载的文件可用右边的「批量改名」"})
-    rowName.add(nameBox, {grow: 0, shrink: 0, basis: 170, align: 3})
-    Button renameBtn = SDL3.createButton({w: 110, h: 30, text: "批量改名…", type: "dark", font_size: 12})
-    renameBtn.set_tip("把**历史记录里**的已下载文件改成上面选的顺序（同名 .lrc / .lrcx 一起改）")
-    rowName.add(renameBtn, {grow: 0, shrink: 0, basis: 110, align: 3})
-    rootDl.add(rowName, {grow: 0, shrink: 0, align: 3})
-
-    // ---- 歌词模式（原文 / 译文 / 双语）----
-    var rowLyric = SDL3.createHBox({h: 34, pad_x: 0, pad_y: 0, spacing: 10})
-    rowLyric.add(SDL3.createLabel({text: "歌词保存方式", font_size: 13}), {grow: 1, shrink: 1, align: 1})
+    SpinBox spin = need_spin(f, "spinWorkers")
+    spin.set_value(_float(cur.workers))
+    CheckBox lyr = need_check(f, "ckLyric")
+    lyr.set_checked(cur.lyric)
+    CheckBox ckInstant = need_check(f, "ckInstant")
+    ckInstant.set_checked(cur.instantSearch)
+    CheckBox ckCover = need_check(f, "ckCover")
+    ckCover.set_checked(cur.cover)
+    CheckBox ckEmbed = need_check(f, "ckEmbed")
+    ckEmbed.set_checked(cur.embed)
+    ComboBox nameBox = need_combo(f, "comboNameOrder")
+    nameBox.set_selected(if cur.nameorder == "artist_name" then 1 else 0)
+    Button renameBtn = need_button(f, "btnRename")
+    ComboBox lyricBox = need_combo(f, "comboLyricMode")
     int lsel = 0
     if cur.lyricmode == "orig" { lsel = 1 } eif cur.lyricmode == "trans" { lsel = 2 }
-    ComboBox lyricBox = SDL3.createComboBox({w: 210, h: 30, font_size: 13, item_h: 26,
-        selected: lsel,
-        items: ["双语（原文 + 译文）", "只要原文", "只要译文"],
-        tip: "网易云 / 酷我支持译文；其它源没有译文时按原文保存"})
-    rowLyric.add(lyricBox, {grow: 0, shrink: 0, basis: 210, align: 3})
-    rootDl.add(rowLyric, {grow: 0, shrink: 0, align: 3})
-    svDl.set_content(rootDl)
-    pageDl.add(svDl, {grow: 1, shrink: 1, align: 3})
+    lyricBox.set_selected(lsel)
 
     // ==================== 页 1：界面 ====================
-    var pageUi = SDL3.createVBox({pad_x: 0, pad_y: 8, spacing: 0})
-    ScrollView svUi = SDL3.createScrollView({w: dw - 32, h: 292, border: false, bar_w: 8.0,
-                                             fit_w: true, fit_h: true, bg_color: #00000000})
-    var rootUi = SDL3.createVBox({x: 0, y: 0, w: dw - 52, h: 1, pad_x: 4, pad_y: 0, spacing: 6})
-
-    // ---- 黑夜模式（★ 2026-12-29；issue #33：类似手机深色模式，保存后立即生效 ✓）----
-    CheckBox ckDark = SDL3.createCheckBox({text: "黑夜模式（深色界面）", checked: cur.dark, font_size: 13})
-    ckDark.set_tip("整个界面切成深色配色（标题栏 / 表格 / 播放条 / 设置等一并生效）；保存后立即切换 ✓")
-    rootUi.add(ckDark, {grow: 0, shrink: 0, align: 1})
-
-    // ---- 界面字号（★ 2026-12-02：小屏/笔记本）----
-    var rowFont = SDL3.createHBox({h: 34, pad_x: 0, pad_y: 0, spacing: 10})
-    rowFont.add(SDL3.createLabel({text: "界面字号（重启后生效）", font_size: 13}), {grow: 1, shrink: 1, align: 1})
+    CheckBox ckDark = need_check(f, "ckDark")
+    ckDark.set_checked(cur.dark)
+    ComboBox fontBox = need_combo(f, "comboFont")
     int fsel = 1
     if cur.fontscale <= 95 { fsel = 0 } eif cur.fontscale >= 108 { fsel = 2 }
-    ComboBox fontBox = SDL3.createComboBox({w: 170, h: 30, font_size: 13, item_h: 26,
-        selected: fsel,
-        items: ["小（90%）", "标准（100%）", "大（115%）"],
-        tip: "实际字号 = 系统缩放 × 这里的比例（跟随系统显示缩放 / Windows 文本大小）；改完重启应用生效"})
-    rowFont.add(fontBox, {grow: 0, shrink: 0, basis: 170, align: 3})
-    rootUi.add(rowFont, {grow: 0, shrink: 0, align: 3})
-    // 当前系统缩放（方便用户知道"标准 100%"已经跟着系统放大了 ✓）
-    // ★ 2026-12-25（高分屏适配）：显示缩放走框架密度层（getUIScale），Windows「文本大小」走 getSystemFontScale
+    fontBox.set_selected(fsel)
     int sysPct = _int(SDL3.getUIScale() * SDL3.getSystemFontScale() * 100.0 + 0.5)
-    rootUi.add(SDL3.dialogLabel("系统缩放：" + _str(sysPct) + "%（自动跟随；上面选的是相对系统的倍数）", 11),
-               {grow: 0, shrink: 0, align: 0})
-
-    // ---- 系统托盘（★ 2026-12-26；托盘在**启动时**创建 ⇒ 改动重启后生效 ✓）----
-    CheckBox ckTray = SDL3.createCheckBox({text: "启用系统托盘（图标 + 菜单）", checked: cur.trayEnabled, font_size: 13})
-    ckTray.set_tip("启动时创建托盘图标：右键弹菜单（显示主窗口 / 打开下载窗口 / 退出）；改动重启后生效")
-    rootUi.add(ckTray, {grow: 0, shrink: 0, align: 1})
-    CheckBox ckCloseTray = SDL3.createCheckBox({text: "关闭时最小化到托盘（而不退出）", checked: cur.closeToTray, font_size: 13})
-    ckCloseTray.set_tip("点 ✕ 时窗口收进托盘而不是退出程序（需启用托盘；托盘创建失败时自动退回退出）；改动重启后生效")
-    rootUi.add(ckCloseTray, {grow: 0, shrink: 0, align: 1})
-    svUi.set_content(rootUi)
-    pageUi.add(svUi, {grow: 1, shrink: 1, align: 3})
+    need_label(f, "lblSysScale").set_text("系统缩放：" + _str(sysPct) + "%（自动跟随；上面选的是相对系统的倍数）")
+    CheckBox ckTray = need_check(f, "ckTray")
+    ckTray.set_checked(cur.trayEnabled)
+    CheckBox ckCloseTray = need_check(f, "ckCloseTray")
+    ckCloseTray.set_checked(cur.closeToTray)
 
     // ==================== 页 2：缓存 ====================
-    var pageCache = SDL3.createVBox({pad_x: 0, pad_y: 8, spacing: 0})
-    ScrollView svCache = SDL3.createScrollView({w: dw - 32, h: 292, border: false, bar_w: 8.0,
-                                                fit_w: true, fit_h: true, bg_color: #00000000})
-    var rootCache = SDL3.createVBox({x: 0, y: 0, w: dw - 52, h: 1, pad_x: 4, pad_y: 0, spacing: 6})
-
-    // ---- 试听（边下边播）缓存目录 ----
-    rootCache.add(SDL3.createLabel({text: "试听缓存目录（边下边播的文件放这里，和手动下载分开）", font_size: 13}),
-                  {grow: 0, shrink: 0, align: 0})
-    var rowCache = SDL3.createHBox({h: 32, pad_x: 0, pad_y: 0, spacing: 8})
     string shown = if cur.cachedir != "" then cur.cachedir else defaultCache
-    Edit cacheEdit = SDL3.createEdit({text: shown, w: 300, h: 28, font_size: 12,
-                                 tip: "留空 = 跟随输出目录下的 试听缓存；也可以选别的目录（如 D:\\LenoMusicCache）"})
-    rowCache.add(cacheEdit, {grow: 1, shrink: 1, align: 3})
-    Button pickBtn = SDL3.createButton({w: 76, h: 28, text: "选择…", type: "dark", font_size: 12})
-    Button defBtn = SDL3.createButton({w: 60, h: 28, text: "默认", type: "dark", font_size: 12})
-    Button openBtn = SDL3.createButton({w: 60, h: 28, text: "打开", type: "dark", font_size: 12})
-    Button clearBtn = SDL3.createButton({w: 60, h: 28, text: "清空", type: "dark", font_size: 12})
-    openBtn.set_tip("在文件管理器里打开当前缓存目录")
-    clearBtn.set_tip("删除缓存目录里的文件（不动手动下载目录）")
-    rowCache.add(pickBtn, {grow: 0, shrink: 0, basis: 76, align: 3})
-    rowCache.add(defBtn, {grow: 0, shrink: 0, basis: 60, align: 3})
-    rowCache.add(openBtn, {grow: 0, shrink: 0, basis: 60, align: 3})
-    rowCache.add(clearBtn, {grow: 0, shrink: 0, basis: 60, align: 3})
-    rootCache.add(rowCache, {grow: 0, shrink: 0, align: 3})
-    Label cacheInfo = SDL3.dialogLabel("当前缓存占用：" + strings.fmt_size(cache_size(shown)), 11)
-    rootCache.add(cacheInfo, {grow: 0, shrink: 0, align: 0})
+    Edit cacheEdit = need_edit(f, "editCache")
+    cacheEdit.set_text(shown)
+    Button pickBtn = need_button(f, "btnPickCache")
+    Button defBtn = need_button(f, "btnDefCache")
+    Button openBtn = need_button(f, "btnOpenCache")
+    Button clearBtn = need_button(f, "btnClearCache")
+    Label cacheInfo = need_label(f, "lblCacheInfo")
+    cacheInfo.set_text("当前缓存占用：" + strings.fmt_size(cache_size(shown)))
+    Label lcd = need_label(f, "lblCacheDef")
+    lcd.set_wrap_w(wrapW)
+    lcd.set_text("默认缓存目录：" + defaultCache)
+    Label lcc = need_label(f, "lblCacheCfg")
+    lcc.set_wrap_w(wrapW)
+    lcc.set_text("配置文件：" + cfg.store_path())
+    var cbody = f.find("pageCacheBody")
+    if cbody is VBox => cvb { cvb.remeasure() }
 
-    // ---- 说明（存哪儿 / 什么时候生效）----
-    //   ⚠ 路径长：系统字体缩放后一行放不下 ⇒ 折行，别被卡片右侧裁掉 ✗
-    rootCache.add(SDL3.createLabel({text: "默认缓存目录：" + defaultCache, font_size: 11,
-                                    wrap: true, wrap_w: wrapW}), {grow: 0, shrink: 0, align: 0})
-    rootCache.add(SDL3.createLabel({text: "配置文件：" + cfg.store_path(), font_size: 11,
-                                    wrap: true, wrap_w: wrapW}), {grow: 0, shrink: 0, align: 0})
-    svCache.set_content(rootCache)
-    pageCache.add(svCache, {grow: 1, shrink: 1, align: 3})
-
-    // ==================== TabControl：下载 / 界面 / 缓存 ====================
-
-    // ==================== 页 3：目录与命名（★ 2026-12-29）====================
-    var pageDir = SDL3.createVBox({pad_x: 0, pad_y: 8, spacing: 0})
-    ScrollView svDir = SDL3.createScrollView({w: dw - 32, h: 292, border: false, bar_w: 8.0,
-                                              fit_w: true, fit_h: true, bg_color: #00000000})
-    var rootDir = SDL3.createVBox({x: 0, y: 0, w: dw - 52, h: 1, pad_x: 4, pad_y: 0, spacing: 6})
-
-    rootDir.add(SDL3.createLabel({text: "目录结构（只影响新下载；已有文件请到主界面「音乐库 → 整理 / 迁移所选」处理）", font_size: 13}),
-                {grow: 0, shrink: 0, align: 0})
+    // ==================== 页 3：目录与命名 ====================
     Array[Array[string]] ppres = ntpl.path_presets()
     Array[string] pitems = []
     for ppres to p0 { pitems.add(_str(p0[1])) }
@@ -494,19 +440,12 @@ func build_body(Window parent, string defaultCache, func():void onClose, func(Dl
         if cur.pathTpl == _str(ppres[pi][2]) { psel = pi }
         pi = pi + 1
     }
-    var rowPath = SDL3.createHBox({h: 34, pad_x: 0, pad_y: 0, spacing: 8})
-    rowPath.add(SDL3.createLabel({text: "目录模板：", font_size: 13}), {grow: 0, shrink: 0, align: 1})
-    ComboBox pathBox = SDL3.createComboBox({w: 200, h: 30, font_size: 13, item_h: 26,
-        selected: psel, items: pitems,
-        tip: "平铺 = 所有歌曲直接放输出目录（原有行为）"})
-    rowPath.add(pathBox, {grow: 0, shrink: 0, basis: 200, align: 3})
-    Edit pathEdit = SDL3.createEdit({text: cur.pathTpl, w: 300, h: 28, font_size: 12,
-        tip: "可用变量：{artist} {album} {platform} {playlist} {quality}；用 / 分隔，最多 6 级"})
-    rowPath.add(pathEdit, {grow: 1, shrink: 1, align: 3})
-    rootDir.add(rowPath, {grow: 0, shrink: 0, align: 3})
+    ComboBox pathBox = need_combo(f, "comboPathTpl")
+    pathBox.set_items(pitems)
+    pathBox.set_selected(psel)
+    Edit pathEdit = need_edit(f, "editPathTpl")
+    pathEdit.set_text(cur.pathTpl)
 
-    rootDir.add(SDL3.createLabel({text: "文件名模板（不含扩展名）", font_size: 13}),
-                {grow: 0, shrink: 0, align: 0})
     Array[Array[string]] npres = ntpl.name_presets()
     Array[string] nitems = []
     for npres to n0 { nitems.add(_str(n0[1])) }
@@ -517,98 +456,44 @@ func build_body(Window parent, string defaultCache, func():void onClose, func(Dl
         if cur.nameTpl == _str(npres[ni][2]) { nsel = ni }
         ni = ni + 1
     }
-    var rowNameT = SDL3.createHBox({h: 34, pad_x: 0, pad_y: 0, spacing: 8})
-    rowNameT.add(SDL3.createLabel({text: "文件名：", font_size: 13}), {grow: 0, shrink: 0, align: 1})
-    ComboBox nameTplBox = SDL3.createComboBox({w: 200, h: 30, font_size: 13, item_h: 26,
-        selected: nsel, items: nitems,
-        tip: "默认 = 歌名 - 歌手（与原有命名一致）"})
-    rowNameT.add(nameTplBox, {grow: 0, shrink: 0, basis: 200, align: 3})
-    Edit nameTplEdit = SDL3.createEdit({text: cur.nameTpl, w: 300, h: 28, font_size: 12,
-        tip: "可用变量：{title} {artist} {artists} {album} {year} {platform} {quality} {playlist} {track:02}"})
-    rowNameT.add(nameTplEdit, {grow: 1, shrink: 1, align: 3})
-    rootDir.add(rowNameT, {grow: 0, shrink: 0, align: 3})
-
-    Label previewLbl = SDL3.dialogLabel("预览：周杰伦/叶惠美/晴天 - 周杰伦.flac", 12)
-    rootDir.add(previewLbl, {grow: 0, shrink: 0, align: 0})
-
-    var rowConf = SDL3.createHBox({h: 34, pad_x: 0, pad_y: 0, spacing: 8})
-    rowConf.add(SDL3.createLabel({text: "同名文件冲突：", font_size: 13}), {grow: 0, shrink: 0, align: 1})
-    Array[string] citems = ["跳过（默认，最安全）", "自动加序号 (2)", "覆盖（会替换已有文件）"]
+    ComboBox nameTplBox = need_combo(f, "comboNameTpl")
+    nameTplBox.set_items(nitems)
+    nameTplBox.set_selected(nsel)
+    Edit nameTplEdit = need_edit(f, "editNameTpl")
+    nameTplEdit.set_text(cur.nameTpl)
+    Label previewLbl = need_label(f, "lblPreview")
+    ComboBox conflictBox = need_combo(f, "comboConflict")
     int csel = 0
     if cur.conflict == "rename" { csel = 1 } eif cur.conflict == "overwrite" { csel = 2 }
-    ComboBox conflictBox = SDL3.createComboBox({w: 240, h: 30, font_size: 13, item_h: 26,
-        selected: csel, items: citems,
-        tip: "同名文件已存在时的处理方式"})
-    rowConf.add(conflictBox, {grow: 0, shrink: 0, basis: 240, align: 3})
-    rootDir.add(rowConf, {grow: 0, shrink: 0, align: 3})
+    conflictBox.set_selected(csel)
 
-    rootDir.add(SDL3.createLabel({text: "变量说明：{title} 歌名 / {artist} 主歌手 / {album} 专辑 / {platform} 平台 / {quality} 音质 / {playlist} 歌单名 / {track:02} 序号", font_size: 11, wrap: true, wrap_w: wrapW}),
-                {grow: 0, shrink: 0, align: 0})
-
-    svDir.set_content(rootDir)
-    pageDir.add(svDir, {grow: 1, shrink: 1, align: 3})
-
-    // ==================== 页 4：导入与匹配（★ 2026-12-29）====================
-    var pageImp = SDL3.createVBox({pad_x: 0, pad_y: 8, spacing: 0})
-    ScrollView svImp = SDL3.createScrollView({w: dw - 32, h: 292, border: false, bar_w: 8.0,
-                                              fit_w: true, fit_h: true, bg_color: #00000000})
-    var rootImp = SDL3.createVBox({x: 0, y: 0, w: dw - 52, h: 1, pad_x: 4, pad_y: 0, spacing: 6})
-    rootImp.add(SDL3.createLabel({text: "导入歌单时参与匹配的音源（默认不含音乐库：该站较慢）", font_size: 13}),
-                {grow: 0, shrink: 0, align: 0})
+    // ==================== 页 4：导入与匹配 ====================
     Array[string] allSrc = ["kuwo", "netease", "kugou", "qq", "yinyueku"]
     Array[string] curSrc = cur.importSrcs
     if curSrc.len() == 0 { curSrc = ["kuwo", "netease", "kugou", "qq"] }
     Array[CheckBox] srcCks = []
-    var rowSrc = SDL3.createHBox({h: 30, pad_x: 0, pad_y: 0, spacing: 10})
-    for allSrc to sid0 {
-        string sid = _str(sid0)
+    Array[string] srcIds = ["ckSrc0", "ckSrc1", "ckSrc2", "ckSrc3", "ckSrc4"]
+    int si0 = 0
+    while si0 < allSrc.len() {
+        string sid = allSrc[si0]
         bool on = false
         for curSrc to x { if x == sid { on = true } }
-        CheckBox ck = SDL3.createCheckBox({text: eng.srcname(sid), checked: on, font_size: 13})
+        CheckBox ck = need_check(f, srcIds[si0])
+        ck.set_text(eng.srcname(sid))
+        ck.set_checked(on)
         srcCks.add(ck)
-        rowSrc.add(ck, {grow: 1, shrink: 1, align: 1})
+        si0 = si0 + 1
     }
-    rootImp.add(rowSrc, {grow: 0, shrink: 0, align: 3})
+    SpinBox delaySpin = need_spin(f, "spinImpDelay")
+    delaySpin.set_value(_float(cur.importDelay))
+    SpinBox limSpin = need_spin(f, "spinImpLimit")
+    limSpin.set_value(_float(cur.importLimit))
+    SpinBox wkrSpin = need_spin(f, "spinImpWorkers")
+    wkrSpin.set_value(_float(cur.importWorkers))
 
-    var rowDelay = SDL3.createHBox({h: 34, pad_x: 0, pad_y: 0, spacing: 10})
-    rowDelay.add(SDL3.createLabel({text: "每次搜索后的间隔（毫秒，越大越稳）", font_size: 13}), {grow: 1, shrink: 1, align: 1})
-    SpinBox delaySpin = SDL3.createSpinBox({w: 110, h: 30, min: 0, max: 10000, step: 100,
-        value: cur.importDelay, int_mode: true, font_size: 13})
-    rowDelay.add(delaySpin, {grow: 0, shrink: 0, basis: 110, align: 3})
-    rootImp.add(rowDelay, {grow: 0, shrink: 0, align: 3})
-
-    var rowLim = SDL3.createHBox({h: 34, pad_x: 0, pad_y: 0, spacing: 10})
-    rowLim.add(SDL3.createLabel({text: "每个音源取前几条候选", font_size: 13}), {grow: 1, shrink: 1, align: 1})
-    SpinBox limSpin = SDL3.createSpinBox({w: 110, h: 30, min: 3, max: 30, step: 1,
-        value: cur.importLimit, int_mode: true, font_size: 13})
-    rowLim.add(limSpin, {grow: 0, shrink: 0, basis: 110, align: 3})
-    rootImp.add(rowLim, {grow: 0, shrink: 0, align: 3})
-
-    var rowWkr = SDL3.createHBox({h: 34, pad_x: 0, pad_y: 0, spacing: 10})
-    rowWkr.add(SDL3.createLabel({text: "同时匹配几行（1–4，越大请求越密）", font_size: 13}), {grow: 1, shrink: 1, align: 1})
-    SpinBox wkrSpin = SDL3.createSpinBox({w: 110, h: 30, min: 1, max: 4, step: 1,
-        value: cur.importWorkers, int_mode: true, font_size: 13})
-    rowWkr.add(wkrSpin, {grow: 0, shrink: 0, basis: 110, align: 3})
-    rootImp.add(rowWkr, {grow: 0, shrink: 0, align: 3})
-    rootImp.add(SDL3.createLabel({text: "默认偏保守：2 行并发、每次间隔 1.5 秒，适合慢慢跑；导入窗口底部可随时暂停 / 停止匹配。", font_size: 11, wrap: true, wrap_w: wrapW}),
-                {grow: 0, shrink: 0, align: 0})
-    svImp.set_content(rootImp)
-    pageImp.add(svImp, {grow: 1, shrink: 1, align: 3})
-
-    VBox pageSrc = build_source_page(dw, wrapW, parent, note)
-
-    // 页签底色跟随当前主题（浅色保留原 #F5F6F8，深色用主题 bg ✓）
-    Theme uiTh = SDL3.getTheme()
-    var tabs = SDL3.createTabControl({x: 0, y: 0, w: dw - 32, h: 340,
-                                      tabs: ["下载", "界面", "缓存", "目录", "导入", "音源"], active: 0,
-                                      show_header: true, border: false,
-                                      bg_color: (if uiTh.name == "dark" then uiTh.bg else #F5F6F8FF)})
-    tabs.setPageLayout(0, pageDl)
-    tabs.setPageLayout(1, pageUi)
-    tabs.setPageLayout(2, pageCache)
-    tabs.setPageLayout(3, pageDir)
-    tabs.setPageLayout(4, pageImp)
-    tabs.setPageLayout(5, pageSrc)
+    // ==================== 页 5：音源（动态版本管理 → 代码建页挂到页签 5） ====================
+    VBox pageSrc = build_source_page(600, wrapW - 40.0, parent, note)
+    if tabs != null { tabs.setPageLayout(5, pageSrc) }
 
     // ---- 目录 / 文件名模板：预设下拉 → 填模板；实时预览 ✓ ----
     func updPreview() {
@@ -634,16 +519,14 @@ func build_body(Window parent, string defaultCache, func():void onClose, func(Dl
     })
     pathEdit.on_change(func() { updPreview() })
     nameTplEdit.on_change(func() { updPreview() })
+    updPreview()
 
-    // 提示行（全局可见 —— 保存失败/批量改名结果别藏进某个页里看不到 ✗）
-    // ---- 按钮行（固定在页签区下方 ✓）----
-    Button resetBtn = SDL3.createButton({w: 100, h: 32, text: "恢复默认", type: "dark", font_size: 13})
-    Button cancelBtn = SDL3.createButton({w: 90, h: 32, text: "取消", type: "dark", font_size: 13})
-    Button okBtn = SDL3.createButton({w: 90, h: 32, text: "保存", type: "primary", font_size: 13})
-    var btnRow = SDL3.dialogButtonRow([resetBtn, cancelBtn, okBtn], 10)
+    // ---- 底部按钮行（在 ui/page_settings.ui）----
+    Button resetBtn = need_button(f, "btnSetReset")
+    Button cancelBtn = need_button(f, "btnSetCancel")
+    Button okBtn = need_button(f, "btnSetSave")
 
     // 选择缓存目录 / 恢复默认（默认 = 跟随输出目录下的 试听缓存 ✓）
-    //   ⚠ 浮层不是 Window ⇒ 文件对话框的父窗口用**主窗口**（与 Aria 同一处改动 ✓）
     pickBtn.on_click(func() {
         fdlg.showOpenFolderDialog(parent, func(Array[string] paths, int filter) {
             if paths != null and paths.len() > 0 {
@@ -727,7 +610,7 @@ func build_body(Window parent, string defaultCache, func():void onClose, func(Dl
             SDL3.markFrameRedraw()
         })
     })
-    // 取消 = 收起浮层（✕ / ESC / 点遮罩也走 on_close）
+    // 取消 = 离开设置页
     cancelBtn.on_click(func() { onClose() })
     okBtn.on_click(func() {
         // ⚠ 必须**从当前配置起手**再改这几项（读-改-写 ✓ 否则会把其它字段抹成默认）
@@ -796,8 +679,5 @@ func build_body(Window parent, string defaultCache, func():void onClose, func(Dl
             SDL3.markFrameRedraw()
         }
     })
-    body.add(tabs, {grow: 1, shrink: 1, align: 3})
-    body.add(note, {grow: 0, shrink: 0, align: 0})
-    body.add(btnRow, {grow: 0, shrink: 0, align: 3})
     return body
 }
