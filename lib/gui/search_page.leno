@@ -99,15 +99,16 @@ export struct SearchRow {
     string ext = ""
     string size = ""
     string src = ""          // 来源（多音源同搜时靠它分辨 ✓）
+    string dl = ""           // 单首静默下载按钮列
 }
 
 // 列顺序的**唯一事实来源**（表头与字段名必须等长同序 ⇒ 由 test/test_search_keys.leno 钉住）
 export func search_keys(): Array[string] {
-    return ["pad", "name", "artist", "album", "duration", "ext", "size", "src"]
+    return ["pad", "name", "artist", "album", "duration", "ext", "size", "src", "dl"]
 }
 
 export func search_headers(): Array[string] {
-    return ["", "歌名", "歌手", "专辑", "时长", "格式", "大小", "来源"]
+    return ["", "歌名", "歌手", "专辑", "时长", "格式", "大小", "来源", "下载"]
 }
 
 // ★ 线程入口（2026-10-12 TH2 起）：模块函数、闭包都能直接作 `threads.start` 入口 ✓
@@ -225,6 +226,8 @@ export struct SearchPage {
     pri func():void dlSelected
     pri func(int):void dblPlay
     pri func(int):void ctxMenu
+    pri func(int):void dlRow
+    int hoverDlRow = -1
     pri func(int, string):void ctxSelect
     pri func(int, int, int):void searchDone    // (命中, 隐藏, 耗时 ms)
     pri func():void importCb    // ★ 2026-12-29：点「导入歌单」⇒ 宿主开导入窗口（可选钩子；没设就不建按钮）
@@ -236,6 +239,7 @@ export struct SearchPage {
     func set_on_dl_selected(func():void cb) { dlSelected = cb }
     func set_on_dbl_play(func(int):void cb) { dblPlay = cb }
     func set_on_ctx_menu(func(int):void cb) { ctxMenu = cb }
+    func set_on_dl_row(func(int):void cb) { dlRow = cb }
     func set_on_ctx_select(func(int, string):void cb) { ctxSelect = cb }
     func set_on_search_done(func(int, int, int):void cb) { searchDone = cb }
     func set_import_handler(func():void cb) { importCb = cb }
@@ -285,6 +289,7 @@ export struct SearchPage {
     func table_ref(): Table { return table }
     func status_label(): Label { return stateLbl }
     func keyword(): string { return keywordEdit.get_text() }
+    func set_comp_text(string t) { keywordEdit.set_comp_text(t) }
     func limit(): int { return _int(limitSpin.get_value()) }
     func fmt_pref(): string { return fmtPref }
     func search_err(): string { return searchErr }
@@ -1037,6 +1042,13 @@ export struct SearchPage {
 
     // ==================== 120ms 一拍 ====================
     func tick() {
+        int hr = table.get_hover_row()
+        if hr != hoverDlRow {
+            if hoverDlRow >= 0 { table.set_cell(hoverDlRow, 8, ""); table.set_cell_bg(hoverDlRow, 8, #00000000); table.set_cell_fg(hoverDlRow, 8, #000000FF) }
+            if hr >= 0 { table.set_cell(hr, 8, "下载"); table.set_cell_bg(hr, 8, #2F6FEDFF); table.set_cell_fg(hr, 8, #FFFFFFFF) }
+            hoverDlRow = hr
+            SDL3.markFrameRedraw()
+        }
         poll_search()
         pulse_busy()
         poll_retry()
@@ -1349,9 +1361,9 @@ export struct SearchPage {
             //     的（侧栏 80 那会儿也超 30）⇒ 表现是**最右边「来源」被裁掉半截** ✗（加宽侧栏后更明显）
             //     现在合计 **928 ≤ 931** ⇒ 8 列全可见 ✓（改列宽时请照这个预算来 ✓）
             headers: search_headers(),      // 与 search_keys() 同序（见那两个函数的注释）
-            col_widths: [40.0, 240.0, 120.0, 120.0, 60.0, 94.0, 92.0, 160.0],
-            aligns: [1, 0, 0, 0, 1, 1, 2, 1],
-            header_aligns: [1, 0, 0, 0, 1, 1, 2, 1],
+            col_widths: [40.0, 240.0, 120.0, 110.0, 60.0, 80.0, 92.0, 120.0, 64.0],
+            aligns: [1, 0, 0, 0, 1, 1, 2, 1, 1],
+            header_aligns: [1, 0, 0, 0, 1, 1, 2, 1, 1],
             check_col: 0,
             // ★ 图标列（2026-10-08 ✓）：框架的 `image_col` = 把该列画成 **[图标 + 文字]** ✓
             //   ⇒ 图标自然落在**歌名前** ✓（列 1 = 歌名；列 0 是勾选列 ✓ 见 check_col ✓）
@@ -1373,6 +1385,7 @@ export struct SearchPage {
         // ★ 双击 = **播放**（2026-10-09 二次改 ✓ 边下边播）：从该行起播**整张表** ——
         //   已下载的直接播、没下过的**边下边播**（见宿主的 playFrom ✓）；回车（RETURN）也走这条回调 ✓
         table.on_dbl_click(func(int row, int col) { if dblPlay != null { dblPlay(row) } })
+        table.on_cell(func(int row, int col) { if col == 8 and dlRow != null { dlRow(row) } })
         //   ★ 右键菜单：宿主回调里直接 buildMenu（★ 2026-12-18：原"搜索表/榜单表共用菜单"的
         //     menuCtx 分支已随榜单页退役去掉 ⇒ 只作用于搜索表一张 ✓）
         table.on_context_will_open(func(int row) { if ctxMenu != null { ctxMenu(row) } })

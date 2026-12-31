@@ -409,6 +409,12 @@ func build_body(UiWindow f, VBox body, Window parent, string defaultCache,
     ckTray.set_checked(cur.trayEnabled)
     CheckBox ckCloseTray = need_check(f, "ckCloseTray")
     ckCloseTray.set_checked(cur.closeToTray)
+    if _os() == "macos" {
+        ckTray.set_text("启用菜单栏图标（显示 / 下载 / 退出）")
+        ckTray.set_tip("启动时在菜单栏创建图标：点开可选显示主窗口 / 打开下载窗口 / 退出；改动重启后生效")
+        ckCloseTray.set_text("关闭窗口时保留在程序坞（不勾选 = 直接退出）")
+        ckCloseTray.set_tip("勾选：点红色关闭按钮窗口最小化保留在程序坞，点程序坞图标或菜单栏图标唤回；不勾选：点关闭直接退出程序。需启用菜单栏图标")
+    }
 
     // ==================== 页 2：缓存 ====================
     string shown = if cur.cachedir != "" then cur.cachedir else defaultCache
