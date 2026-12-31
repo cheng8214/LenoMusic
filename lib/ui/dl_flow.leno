@@ -259,7 +259,7 @@ export struct DlFlow {
                 if jobs.len() == 0 {
                     stateLbl.set_text("下载窗口已清空任务 —— 勾选歌曲后再点「下载勾选」")
                 } else {
-                    stateLbl.set_text("下载窗口已换成本批 " + _str(jobs.len()) + " 首 —— 点「开始下载」开始" + skipNote)
+                    stateLbl.set_text("开始下载 " + _str(jobs.len()) + " 首" + skipNote)
                 }
                 SDL3.markFrameRedraw()
                 return
@@ -311,7 +311,7 @@ export struct DlFlow {
         if dl is DlWindow => w {
             if w.is_idle() and w.lyriconly and ensure_dir() {
                 w.reset_batch(jobs, ["lyriconly"], outdir(), cfg.workers)
-                stateLbl.set_text("下载歌词窗口已换成本批 " + _str(jobs.len()) + " 首 —— 点「开始下载歌词」开始")
+                stateLbl.set_text("开始下载歌词 " + _str(jobs.len()) + " 首")
                 SDL3.markFrameRedraw()
                 return
             }

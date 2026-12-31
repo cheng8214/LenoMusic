@@ -356,6 +356,21 @@ export struct DlWindow {
         return s
     }
 
+    // ★ 2026-12-31：入口点「下载」即自动开下（不再需要进下载页再点「开始下载」✓）
+    func auto_start() {
+        if started or jobs.len() == 0 { return }
+        started = true
+        finished = false
+        cancelling = false
+        paused = false
+        done = 0
+        fail = 0
+        setRunningUi(true)
+        stat.set_text("开始下载…")
+        wantStart = true
+        SDL3.markFrameRedraw()
+    }
+
     // 换一批任务：窗口复用、表格重填、状态归零（调用方保证 is_idle 且模式一致 ✓）
     func reset_batch(Array[srow.SongRow] js, Array[string] fs, string od, int mw) {
         jobs = js
@@ -370,7 +385,8 @@ export struct DlWindow {
         if js.len() == 0 {
             stat.set_text("任务列表已清空 —— 勾选歌曲后再点「下载勾选」")
         } else {
-            stat.set_text("已换成本批 " + _str(js.len()) + " 首 —— 点「开始下载」开始")
+            stat.set_text("开始下载 " + _str(js.len()) + " 首…")
+            auto_start()
         }
         tabs.set_active(0)
         SDL3.markFrameRedraw()
@@ -531,6 +547,8 @@ export struct DlWindow {
                     if pending > 0 { stat.set_text("已回到下载窗口（后台仍在继续）…") }
                 }
             }
+            // ★ 2026-12-31：带任务打开（下载勾选 / 下载选中行 / 加入下载队列 等）⇒ 自动开始 ✓
+            auto_start()
             SDL3.markFrameRedraw()
         }
     }
