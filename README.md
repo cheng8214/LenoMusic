@@ -31,7 +31,7 @@
 
 ## 从源码运行
 
-Intel Mac（macOS 15 及以上）可双击 `macos/build.command` 构建 `LenoMusic.app`，详见 [macOS 构建说明](macos/README.md)。
+Intel 和 Apple Silicon Mac（macOS 15 及以上）可双击 `macos/build.command` 构建本机架构的 `LenoMusic.app`，详见 [macOS 构建说明](macos/README.md)。
 
 社区维护的原生 macOS 客户端（Intel + Apple Silicon，Release `v0.2.10-mac.1`）与源码、构建脚本见 [skywong-55/LenoMusic-for-Mac](https://github.com/skywong-55/LenoMusic-for-Mac)。
 
