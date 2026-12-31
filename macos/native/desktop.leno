@@ -1,19 +1,77 @@
 import ffi
+import dirs
 
 clib mac_desktop {
     void lm_listen()
     i32 lm_take_reopen()
     i32 lm_finder(str8 path, i32 reveal)
+    i32 lm_tray_bind(Ptr[u8] entry, i32 idx)
+    i32 lm_tray_take()
+    i32 lm_is_fullscreen(Ptr[u8] w)
+    i32 lm_reapply_titlebar(Ptr[u8] w)
+    i32 lm_enable_fullscreen(Ptr[u8] w)
+    i32 lm_close_only(Ptr[u8] w)
+    i32 lm_ime_install()
+    Ptr[u8] lm_ime_ptr()
+    i32 lm_visible_w()
+    i32 lm_visible_h()
+    i32 lm_dblclick_install()
 }
 mac_desktop desktop = null
+bool desktop_tried = false
 
 func shared(): mac_desktop {
-    if desktop == null { desktop = ffi.load("mac/LenoMac.dylib") }
-    return desktop
+    if desktop != null { return desktop }
+    if desktop_tried { return null }
+    desktop_tried = true
+    Array[string] cands = ["mac/LenoMac.dylib",
+        dirs.join(dirs.res_dir(), "mac", "LenoMac.dylib"),
+        dirs.join(dirs.res_dir(), "LenoMac.dylib"),
+        dirs.join(dirs.script_dir(), "mac", "LenoMac.dylib"),
+        "macos/native/LenoMac.dylib",
+        "@executable_path/../Frameworks/LenoMac.dylib"]
+    for cands to c {
+        try { desktop = ffi.load(c); return desktop } catch e { desktop = null }
+    }
+    return null
 }
 
-export func listen() { shared().lm_listen() }
-export func reopened(): bool { return shared().lm_take_reopen() != 0 }
+export func available(): bool { return shared() != null }
+export func listen() { if shared() != null { shared().lm_listen() } }
+export func reopened(): bool {
+    if shared() == null { return false }
+    return shared().lm_take_reopen() != 0
+}
 export func finder(string path, bool reveal): bool {
+    if shared() == null { return false }
     return shared().lm_finder(path, if reveal then 1 else 0) != 0
 }
+export func tray_bind(Ptr[u8] entry, int idx): bool {
+    if shared() == null { return false }
+    return shared().lm_tray_bind(entry, idx) != 0
+}
+export func tray_take(): int {
+    if shared() == null { return -1 }
+    return shared().lm_tray_take()
+}
+export func is_fullscreen(Ptr[u8] w): bool {
+    if shared() == null { return false }
+    return shared().lm_is_fullscreen(w) != 0
+}
+export func reapply_titlebar(Ptr[u8] w) {
+    if shared() != null { shared().lm_reapply_titlebar(w) }
+}
+export func enable_fullscreen(Ptr[u8] w) {
+    if shared() != null { shared().lm_enable_fullscreen(w) }
+}
+export func close_only(Ptr[u8] w) {
+    if shared() != null { shared().lm_close_only(w) }
+}
+export func ime_install() { if shared() != null { shared().lm_ime_install() } }
+export func ime_text(): string {
+    if shared() == null { return "" }
+    return ffi.read_string(shared().lm_ime_ptr(), 0)
+}
+export func visible_w(): int { if shared() == null { return 0 }; return shared().lm_visible_w() }
+export func visible_h(): int { if shared() == null { return 0 }; return shared().lm_visible_h() }
+export func dblclick_install() { if shared() != null { shared().lm_dblclick_install() } }
