@@ -352,11 +352,12 @@ export struct PlayerBar {
             // 右：时间 + 循环 + 音量 + 重扫 + **列表（最右，与酷狗一致 ✓）**
             var right = SDL3.createHBox({h: BAR_H, pad_x: 0, pad_y: 0, spacing: 6, justify: 2})
             right.add(timeLbl, {grow: 0, shrink: 0, basis: 82, align: 1})
-            btnLoop = icon_btn("loop_all", "循环：关 / 列表 / 单曲（点一下切一档）", 28.0, 26.0)
+            btnLoop = icon_btn("loop_all", "循环：关 / 列表 / 单曲 / 随机（点一下切一档）", 28.0, 26.0)
             btnLoop.on_click(func() {
                 if p is Player => w {
                     if w.loopMode == pl.LOOP_OFF { w.loopMode = pl.LOOP_ALL }
                     eif w.loopMode == pl.LOOP_ALL { w.loopMode = pl.LOOP_ONE }
+                    eif w.loopMode == pl.LOOP_ONE { w.loopMode = pl.LOOP_SHUFFLE }
                     else { w.loopMode = pl.LOOP_OFF }
                 }
                 notify_state()          // ★ 用户换了循环档 ⇒ 让宿主记住（见 set_on_state_change ✓）
@@ -1240,7 +1241,7 @@ export struct PlayerBar {
             if q.loopMode == pl.LOOP_ONE {
                 btnLoop.set_image(icon_path("loop_one"))
                 btnLoop.set_bg_color(if is_dark() then SDL3.brighten(SDL3.getTheme().bg, 20) else #E4E6EAFF)  // 激活态 ✓
-            } eif q.loopMode == pl.LOOP_ALL {
+            } eif q.loopMode == pl.LOOP_ALL or q.loopMode == pl.LOOP_SHUFFLE {
                 btnLoop.set_image(icon_path("loop_all"))
                 btnLoop.set_bg_color(if is_dark() then SDL3.brighten(SDL3.getTheme().bg, 20) else #E4E6EAFF)  // 同上 ✓
             } else {
@@ -1383,7 +1384,7 @@ export struct PlayerBar {
     // 套初值（顺带把图标/底色同步过去 ✓ 见 sync_icons）
     func set_loop_mode(int m) {
         if m < 0 { m = 0 }
-        if m > 2 { m = 2 }
+        if m > 3 { m = 3 }
         if p is Player => q {
             q.loopMode = m
             sync_icons(q)

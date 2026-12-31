@@ -25,8 +25,8 @@ export const int LIMIT_DEF = 20
 export const int VOLUME_MIN = 0
 export const int VOLUME_MAX = 100
 export const int VOLUME_DEF = 80     // 出厂 = player.leno 里 Player.volume 的 0.8 ✓
-export const int LOOP_MIN = 0        // 与 player.leno 的 LOOP_OFF / LOOP_ALL / LOOP_ONE 同一套数 ✓
-export const int LOOP_MAX = 2
+export const int LOOP_MIN = 0        // 与 player.leno 的 LOOP_OFF / LOOP_ALL / LOOP_ONE / LOOP_SHUFFLE 同一套数 ✓
+export const int LOOP_MAX = 3        // 3 = 随机播放（2026-12-31 新增 ✓）
 export const int LOOP_DEF = 1        // 出厂 = LOOP_ALL（列表循环 ✓ 与 Player.loopMode 默认一致 ✓）
 // 窗口尺寸：下限与主界面 `win.setMinSize(780, 460)` **同一口径**（存得再小也拽回这儿 ✓）
 export const int WIN_W_MIN = 780
@@ -60,7 +60,7 @@ export struct DlSettings {
     //   ⚠ 一律**追加在末尾**（本仓约定：加字段只追加，别插中间 ✗）
     //   ⚠ 默认值只能写字面量（不能写常量名 ✗）⇒ 这几个数与 VOLUME_DEF / LOOP_DEF 是同一套 ✓
     int volume = 80         // 播放条音量 0..100（与滑动条同一套整数口径 ✓ = VOLUME_DEF）
-    int loop = 1            // 循环档 0=关 / 1=列表 / 2=单曲（= LOOP_DEF，与 LOOP_* 同一套数 ✓）
+    int loop = 1            // 循环档 0=关 / 1=列表 / 2=单曲 / 3=随机（= LOOP_DEF，与 LOOP_* 同一套数 ✓）
     string outdir = ""      // 输出目录（"" = 没选过 ⇒ 应用走"脚本目录/downloads" ✓）
     string fmt = ""         // 搜索页格式过滤（"" = 全部格式；否则是**小写扩展名** ✓ 如 "flac"）
     // ★ 2026-12-18：原 bangSrc / bangId / bangOnly（榜单页记忆）随榜单页退役去掉 ✓

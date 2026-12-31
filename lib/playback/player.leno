@@ -3,6 +3,7 @@
 import dirs
 import files
 import strings
+import times
 import "Music" as audio
 import "../core/parsing.leno" as parsing
 use audio.Sound
@@ -557,6 +558,7 @@ export func lrc_index_at(Array[float] secs, float sec): int {
 export const LOOP_OFF = 0        // 放完列表就停
 export const LOOP_ALL = 1        // 放完回到第一首
 export const LOOP_ONE = 2        // 单曲循环
+export const LOOP_SHUFFLE = 3    // 随机：每轮洗牌不重复，上一首按历史回退
 
 // 等缓冲时的探测间隔（**拍**；主循环 120ms 一拍 ✓）—— 见 tick_wait
 //   ★ 2026-10-11：由 2 改成 **1**（= 每拍都探），见 tick_wait 的注释
@@ -581,7 +583,11 @@ export struct Player {
     float volume = 0.8
     bool muted = false
     int loopMode = 1                 // LOOP_ALL（列表循环；字段默认值只能是字面量 ✗ ⇒ 不写常量名 ✓）
-                                     //   0=LOOP_OFF / 1=LOOP_ALL / 2=LOOP_ONE（见上面三个 export const ✓）
+                                     //   0=LOOP_OFF / 1=LOOP_ALL / 2=LOOP_ONE / 3=LOOP_SHUFFLE ✓
+    // ★ 2026-12-31：随机播放状态（参考社区手机版：每轮洗牌不重复 + 上一首按历史回退）
+    Array[int] shufPool = []         // 本轮还没播到的下标（已洗牌）
+    Array[int] shufHist = []         // 播过的历史（上一首回退用，上限 200）
+    bool shufBack = false            // true = 正在按历史回退（play_index 不要重复记历史）
     Sound? sound = null
     string err = ""                  // 最近一次失败原因（无声卡 / 文件坏 ⇒ 界面要能说清 ✓）
     int endedCount = 0               // 自检计数：一共自动推进过几次 ✓
@@ -880,12 +886,63 @@ export struct Player {
 
     // ==================== 播放规则（纯逻辑 ✓ 离线可测）====================
 
+    // ===== 随机播放（LOOP_SHUFFLE）辅助 =====
+    pri func shuf_hist_push(int i) {
+        if i < 0 { return }
+        if shufHist.len() > 0 and shufHist[shufHist.len() - 1] == i { return }
+        shufHist.add(i)
+        if shufHist.len() > 200 { shufHist.remove(0) }
+    }
+    pri func shuf_remove_pool(int i) {
+        for shufPool.len() to k {
+            if shufPool[k] == i { shufPool.remove(k); return }
+        }
+    }
+    pri func shuf_refill() {
+        int n = count()
+        Array[int] pool = []
+        for n to i { if i != index { pool.add(i) } }
+        int sd = _int(times.ms()) + n * 131 + (index + 7) * 17
+        if sd < 0 { sd = -sd }
+        int k = pool.len()
+        while k > 1 {
+            sd = (sd * 1103515245 + 12345) % 2147483648
+            if sd < 0 { sd = sd + 2147483648 }
+            int j = sd % k
+            int tmp = pool[k - 1]
+            pool[k - 1] = pool[j]
+            pool[j] = tmp
+            k = k - 1
+        }
+        shufPool = pool
+    }
+    pri func shuf_take_next(): int {
+        int n = count()
+        if n == 0 { return -1 }
+        while shufPool.len() > 0 {
+            int v = shufPool[shufPool.len() - 1]
+            if v < 0 or v >= n or (n > 1 and v == index) {
+                shufPool.remove(shufPool.len() - 1)
+                continue
+            }
+            break
+        }
+        if shufPool.len() == 0 {
+            shuf_refill()
+            if shufPool.len() == 0 { return if n == 1 then index else -1 }
+        }
+        int t = shufPool[shufPool.len() - 1]
+        shufPool.remove(shufPool.len() - 1)
+        return t
+    }
+
     // "这首放完之后，下一首该是谁"：给下标；**-1 = 该停**（列表放完了 ✓）
-    //   LOOP_ONE ⇒ 还是自己 ✓ / LOOP_ALL ⇒ 回到 0 ✓ / LOOP_OFF ⇒ 到底 -1 ✓
+    //   LOOP_ONE ⇒ 还是自己 ✓ / LOOP_ALL ⇒ 回到 0 ✓ / LOOP_OFF ⇒ 到底 -1 ✓ / LOOP_SHUFFLE ⇒ 取洗牌池 ✓
     func next_index_on_end(): int {
         int n = count()                        // ★ 队列在用时就是队列长度（见 count ✓）
         if n == 0 { return -1 }
         if loopMode == LOOP_ONE { return index }
+        if loopMode == LOOP_SHUFFLE { return shuf_take_next() }
         int nxt = index + 1
         if nxt < n { return nxt }
         if loopMode == LOOP_ALL { return 0 }
@@ -896,6 +953,7 @@ export struct Player {
     func next_index(): int {
         int n = count()
         if n == 0 { return -1 }
+        if loopMode == LOOP_SHUFFLE { return shuf_take_next() }
         int nxt = index + 1
         if nxt >= n { nxt = if loopMode == LOOP_OFF then -1 else 0 }
         return nxt
@@ -904,6 +962,10 @@ export struct Player {
     func prev_index(): int {
         int n = count()
         if n == 0 { return -1 }
+        if loopMode == LOOP_SHUFFLE {
+            if shufHist.len() == 0 { return -1 }
+            return shufHist[shufHist.len() - 1]
+        }
         int p = index - 1
         if p < 0 { p = if loopMode == LOOP_OFF then -1 else n - 1 }
         return p
@@ -915,6 +977,15 @@ export struct Player {
         // ★ 队列模式（2026-10-09，移植自二创 LenoMusic-main ✓）：播"当前界面那张表"的第 i 首
         if has_queue() {
             if i < 0 or i >= qName.len() { return false }
+            // ★ 2026-12-31：随机模式维护洗牌池与历史（回退时 shufBack=true 不重复记历史 ✓）
+            if loopMode == LOOP_SHUFFLE {
+                if shufBack {
+                    shuf_remove_pool(i)
+                } eif i != index {
+                    if index >= 0 { shuf_hist_push(index) }
+                    shuf_remove_pool(i)
+                }
+            }
             sound?.stop()                      // ★ 只停**不销毁**：销毁会让引擎引用归 0 ⇒ 切歌也要重开设备 ✗
             reset_stream()                     //   （见 swap_sound 的注释 ✓）
             index = i
@@ -1006,6 +1077,21 @@ export struct Player {
     }
 
     func prev(): bool {
+        if loopMode == LOOP_SHUFFLE {
+            int n = count()
+            if n == 0 { return false }
+            while shufHist.len() > 0 {
+                int t = shufHist[shufHist.len() - 1]
+                shufHist.remove(shufHist.len() - 1)
+                if t < 0 or t >= n or t == index { continue }
+                if index >= 0 { shufPool.add(index) }
+                shufBack = true
+                bool ok = play_index(t)
+                shufBack = false
+                return ok
+            }
+            return false
+        }
         int i = prev_index()
         if i < 0 { return false }
         return play_index(i)
