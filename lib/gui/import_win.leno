@@ -219,8 +219,6 @@ export struct ImportWindow {
             addBtn.on_click(func() { add_to_download() })
             var exportBtn = need_button(f, "btnImpExport")
             exportBtn.on_click(func() { export_list() })
-            var closeBtn = need_button(f, "btnImpClose")
-            closeBtn.on_click(func() { close() })
             pauseBtn = need_button(f, "btnImpPause")
             pauseBtn.on_click(func() { toggle_pause() })
             var stopBtn = need_button(f, "btnImpStop")

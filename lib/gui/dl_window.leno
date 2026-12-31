@@ -480,7 +480,6 @@ export struct DlWindow {
             openBtn = need_button(f, "btnDlOpen")
             altBtn = need_button(f, "btnDlAlt")
             altBtn.on_click(func() { start_alt_retry(-1) })
-            closeBtn = need_button(f, "btnDlClose")
             pauseBtn.set_enabled(false)
             cancelBtn.set_enabled(false)
             clearBtn.set_enabled(jobs.len() > 0)
@@ -531,7 +530,6 @@ export struct DlWindow {
                     stat.set_text("打开目录失败：" + outdir)
                 }
             })
-            closeBtn.on_click(func() { close() })
 
             // ★ 2026-12-31：挂进主窗口占位 Panel（不建窗口、不挂标题栏、不进 dlg.run）
             if gPanel is Panel => gp { gp.setLayoutPadded(droot, 0.0) }

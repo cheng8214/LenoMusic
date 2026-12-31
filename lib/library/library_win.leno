@@ -165,8 +165,6 @@ export struct LibraryWindow {
             orgBtn.on_click(func() { open_organize() })
             var histOrgBtn = need_button(f, "btnLibHistOrg")
             histOrgBtn.on_click(func() { organize_history() })
-            var closeBtn = need_button(f, "btnLibClose")
-            closeBtn.on_click(func() { close() })
 
             // ★ 2026-12-31：体检 / 整理迁移 从浮层改成页内页签（见 lib/ui/page_library.ui）✓
             wire_tabs(f)

@@ -43,7 +43,6 @@
                 {"id": "btnDlClear", "type": "Button", "text": "清空", "style": "dark", "basis": 96, "grow": 0, "shrink": 0, "align": 3, "h": 32, "font_size": 13, "tip": "清空任务列表（含正在下载的 —— 会先取消它们；**不动**已下载的文件）"},
                 {"id": "btnDlAlt", "type": "Button", "text": "换平台重试", "style": "dark", "basis": 110, "grow": 0, "shrink": 0, "align": 3, "h": 32, "font_size": 13, "tip": "下载失败的歌曲自动到其它音源找同版本再试一次"},
                 {"id": "btnDlOpen", "type": "Button", "text": "打开目录", "style": "dark", "basis": 110, "grow": 0, "shrink": 0, "align": 3, "h": 32, "font_size": 13},
-                {"id": "btnDlClose", "type": "Button", "text": "关闭", "style": "dark", "basis": 90, "grow": 0, "shrink": 0, "align": 3, "h": 32, "font_size": 13, "tip": "关闭窗口不会停止下载（会转入后台继续；标题栏下载图标会闪烁）"},
                 {"type": "Label", "text": "", "grow": 1, "shrink": 1, "h": 10, "w": 10}
               ]
             }

@@ -102,29 +102,16 @@
       "spacing": 8,
       "children": [
         {"type": "Label", "text": "", "grow": 1, "shrink": 1, "h": 10, "w": 10},
-        {"id": "btnImpMatch", "type": "Button", "text": "开始匹配", "style": "primary", "basis": 96, "grow": 0, "shrink": 0, "align": 3, "h": 32, "font_size": 13, "tip": "按清单逐首搜索并打分（默认低速、带间隔，适合长跑）"},
-        {"id": "btnImpRematch", "type": "Button", "text": "重匹配未匹配", "style": "dark", "basis": 118, "grow": 0, "shrink": 0, "align": 3, "h": 32, "font_size": 13, "tip": "只对未匹配 / 低分的条目重新搜索"},
-        {"id": "btnImpPause", "type": "Button", "text": "暂停匹配", "style": "dark", "basis": 92, "grow": 0, "shrink": 0, "align": 3, "h": 32, "font_size": 13, "tip": "暂停批量匹配：已在跑的搜索会做完，之后不再开新行；再点一次继续"},
-        {"id": "btnImpStop", "type": "Button", "text": "停止匹配", "style": "dark", "basis": 92, "grow": 0, "shrink": 0, "align": 3, "h": 32, "font_size": 13, "tip": "停止批量匹配：已完成的结果保留，剩余未匹配的可以稍后再点「开始匹配」"},
-        {"id": "btnImpManual", "type": "Button", "text": "手动匹配所选…", "style": "dark", "basis": 124, "grow": 0, "shrink": 0, "align": 3, "h": 32, "font_size": 13, "tip": "改关键词重新搜索，并从候选里手动选一首"},
-        {"id": "btnImpSwap", "type": "Button", "text": "换平台", "style": "dark", "basis": 80, "grow": 0, "shrink": 0, "align": 3, "h": 32, "font_size": 13, "tip": "在已搜到的候选里，换到下一个音乐平台"},
-        {"type": "Label", "text": "", "grow": 1, "shrink": 1, "h": 10, "w": 10}
-      ]
-    },
-    {
-      "type": "HBox",
-      "align": 3,
-      "h": 36,
-      "pad_x": 0,
-      "pad_y": 0,
-      "spacing": 8,
-      "children": [
-        {"type": "Label", "text": "", "grow": 1, "shrink": 1, "h": 10, "w": 10},
-        {"id": "btnImpAll", "type": "Button", "text": "全选", "style": "dark", "basis": 70, "grow": 0, "shrink": 0, "align": 3, "h": 32, "font_size": 13},
-        {"id": "btnImpNone", "type": "Button", "text": "全不选", "style": "dark", "basis": 76, "grow": 0, "shrink": 0, "align": 3, "h": 32, "font_size": 13},
-        {"id": "btnImpAdd", "type": "Button", "text": "加入下载队列", "style": "primary", "basis": 120, "grow": 0, "shrink": 0, "align": 3, "h": 32, "font_size": 13, "tip": "把勾选且已匹配的歌曲交给下载窗口（仍可在下载窗口取消 / 改）"},
-        {"id": "btnImpExport", "type": "Button", "text": "导出清单", "style": "dark", "basis": 92, "grow": 0, "shrink": 0, "align": 3, "h": 32, "font_size": 13, "tip": "把当前清单导出为 CSV（也可另存为 M3U8）"},
-        {"id": "btnImpClose", "type": "Button", "text": "关闭", "style": "dark", "basis": 80, "grow": 0, "shrink": 0, "align": 3, "h": 32, "font_size": 13},
+        {"id": "btnImpMatch", "type": "Button", "text": "开始匹配", "style": "primary", "basis": 88, "grow": 0, "shrink": 0, "align": 3, "h": 32, "font_size": 12, "tip": "按清单逐首搜索并打分（默认低速、带间隔，适合长跑）"},
+        {"id": "btnImpRematch", "type": "Button", "text": "重匹配未匹配", "style": "dark", "basis": 108, "grow": 0, "shrink": 0, "align": 3, "h": 32, "font_size": 12, "tip": "只对未匹配 / 低分的条目重新搜索"},
+        {"id": "btnImpPause", "type": "Button", "text": "暂停匹配", "style": "dark", "basis": 78, "grow": 0, "shrink": 0, "align": 3, "h": 32, "font_size": 12, "tip": "暂停批量匹配：已在跑的搜索会做完，之后不再开新行；再点一次继续"},
+        {"id": "btnImpStop", "type": "Button", "text": "停止匹配", "style": "dark", "basis": 78, "grow": 0, "shrink": 0, "align": 3, "h": 32, "font_size": 12, "tip": "停止批量匹配：已完成的结果保留，剩余未匹配的可以稍后再点「开始匹配」"},
+        {"id": "btnImpManual", "type": "Button", "text": "手动匹配所选…", "style": "dark", "basis": 106, "grow": 0, "shrink": 0, "align": 3, "h": 32, "font_size": 12, "tip": "改关键词重新搜索，并从候选里手动选一首"},
+        {"id": "btnImpSwap", "type": "Button", "text": "换平台", "style": "dark", "basis": 68, "grow": 0, "shrink": 0, "align": 3, "h": 32, "font_size": 12, "tip": "在已搜到的候选里，换到下一个音乐平台"},
+        {"id": "btnImpAll", "type": "Button", "text": "全选", "style": "dark", "basis": 56, "grow": 0, "shrink": 0, "align": 3, "h": 32, "font_size": 12},
+        {"id": "btnImpNone", "type": "Button", "text": "全不选", "style": "dark", "basis": 64, "grow": 0, "shrink": 0, "align": 3, "h": 32, "font_size": 12},
+        {"id": "btnImpAdd", "type": "Button", "text": "加入下载队列", "style": "primary", "basis": 104, "grow": 0, "shrink": 0, "align": 3, "h": 32, "font_size": 12, "tip": "把勾选且已匹配的歌曲交给下载窗口（仍可在下载窗口取消 / 改）"},
+        {"id": "btnImpExport", "type": "Button", "text": "导出清单", "style": "dark", "basis": 80, "grow": 0, "shrink": 0, "align": 3, "h": 32, "font_size": 12, "tip": "把当前清单导出为 CSV（也可另存为 M3U8）"},
         {"type": "Label", "text": "", "grow": 1, "shrink": 1, "h": 10, "w": 10}
       ]
     }

@@ -81,6 +81,7 @@
       "pad_y": 0,
       "spacing": 6,
       "children": [
+        {"type": "Label", "text": "", "grow": 1, "shrink": 1, "h": 10, "w": 10},
         {"id": "btnLibHealth", "type": "Button", "text": "体检", "style": "dark", "basis": 72, "grow": 0, "shrink": 0, "align": 3, "h": 32, "font_size": 12, "tip": "检查音质偏低 / 重复 / 标签缺失 / 文件过小或损坏 / 不在下载记录等问题"},
         {"id": "btnLibOrg", "type": "Button", "text": "整理 / 迁移所选…", "style": "dark", "basis": 130, "grow": 0, "shrink": 0, "align": 3, "h": 32, "font_size": 12, "tip": "按目录 / 文件名模板迁移或重命名选中的文件（只处理下载历史里能匹配到的；同步更新下载记录）"},
         {"id": "btnLibHistOrg", "type": "Button", "text": "整理历史文件…", "style": "dark", "basis": 122, "grow": 0, "shrink": 0, "align": 3, "h": 32, "font_size": 12, "tip": "按设置里的目录 / 文件名模板，整理下载历史里能匹配到的全部文件；手工拷入的文件不动"},
@@ -89,7 +90,7 @@
         {"id": "btnLibRecycle", "type": "Button", "text": "移到回收目录", "style": "dark", "basis": 114, "grow": 0, "shrink": 0, "align": 3, "h": 32, "font_size": 12, "tip": "只移动选中且标记为「可回收」的重复文件；不直接删除"},
         {"id": "btnLibAll", "type": "Button", "text": "全选", "style": "dark", "basis": 60, "grow": 0, "shrink": 0, "align": 3, "h": 32, "font_size": 12},
         {"id": "btnLibNone", "type": "Button", "text": "全不选", "style": "dark", "basis": 68, "grow": 0, "shrink": 0, "align": 3, "h": 32, "font_size": 12},
-        {"id": "btnLibClose", "type": "Button", "text": "关闭", "style": "dark", "basis": 64, "grow": 0, "shrink": 0, "align": 3, "h": 32, "font_size": 12}
+        {"type": "Label", "text": "", "grow": 1, "shrink": 1, "h": 10, "w": 10}
       ]
     }
           ]
