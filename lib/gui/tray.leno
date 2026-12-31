@@ -15,6 +15,7 @@
 //   意图：tray.takeShow()/takeToggle()/takeDl()/takeExit()（取了即清 ✓）
 //   退出：tray.destroy()（Windows 会先恢复原 WndProc 再销毁 ✓ 顺序已保证）
 import "SDL3" as SDL3
+import "../../macos/native/desktop.leno" as macdesk
 use SDL3.(Tray, TrayMenu, PopMenu)
 
 // ===== 模块级状态 =====
@@ -59,8 +60,21 @@ export func init(string iconPath, string tooltip): bool {
             _pm = pm
         }
         // 拦截成功但菜单没建成 ⇒ 托盘只剩图标与 tooltip（静默降级 ✓）
+    } else if _os() == "macos" and macdesk.available() {
+        // macOS：原生菜单 + 原生回调队列（ARM64 上 ffi.callback 跳板被 W^X 禁止）
+        TrayMenu m = t.getMenu()
+        Ptr[u8] e1 = m.addButton("显示主窗口", null)
+        Ptr[u8] e2 = m.addButton("打开下载窗口", null)
+        m.addSeparator()
+        Ptr[u8] e3 = m.addButton("退出", null)
+        macdesk.tray_bind(e1, 0)
+        macdesk.tray_bind(e2, 1)
+        macdesk.tray_bind(e3, 2)
+        _entries.add(e1)
+        _entries.add(e2)
+        _entries.add(e3)
     } else {
-        // Linux/macOS：原生菜单（非模态 ✓）
+        // Linux：原生菜单（非模态 ✓）
         TrayMenu m = t.getMenu()
         Ptr[u8] e1 = m.addButton("显示主窗口", func() { _wantShow = true })
         Ptr[u8] e2 = m.addButton("打开下载窗口", func() { _wantDl = true })
@@ -78,6 +92,15 @@ export func init(string iconPath, string tooltip): bool {
 // 顺带驱动自绘菜单的交互（点菜单外自动收起 ✓）。Linux 原生菜单回调自己置标志 ⇒ 无额外动作 ✓
 export func poll() {
     if _tray == null { return }
+    if _os() == "macos" {
+        int idx = macdesk.tray_take()
+        while idx >= 0 {
+            if idx == 0 { _wantShow = true }
+            else if idx == 1 { _wantDl = true }
+            else if idx == 2 { _wantExit = true }
+            idx = macdesk.tray_take()
+        }
+    }
     if _hooked {
         var p = SDL3.pollTrayClick()          // [] = 没点；[x, y, 键(1左/2右)] ✓
         if p.len() >= 3 {

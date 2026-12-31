@@ -285,6 +285,7 @@ export struct SearchPage {
     func table_ref(): Table { return table }
     func status_label(): Label { return stateLbl }
     func keyword(): string { return keywordEdit.get_text() }
+    func set_comp_text(string t) { keywordEdit.set_comp_text(t) }
     func limit(): int { return _int(limitSpin.get_value()) }
     func fmt_pref(): string { return fmtPref }
     func search_err(): string { return searchErr }

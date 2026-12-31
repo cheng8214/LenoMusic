@@ -71,6 +71,7 @@ import "./lib/gui/search_page.leno" as spg           // 搜索页（★ 2026-10-
 import "./lib/gui/dl_flow.leno" as dlf               // 下载编排 + 边下边播（★ 2026-10-11 从本文件拧出 ✓）
 import "./lib/gui/tray.leno" as tray                 // ★ 2026-12-26：系统托盘（平台差异封装在那边 ✓ 见其文件头）
 import "./lib/core/dl_version.leno" as ver            // ★ 2026-12-28：版本号唯一来源 + 服务端更新检查 ✓
+import "./macos/native/desktop.leno" as macdesk       // macOS Dock 重开 / 输入法 / 全屏（非 mac 平台为空操作）
 
 use SDL3.(Event, Renderer, Window, TitleBar, Label, Button, CheckBox, Table, ProgressBar, HBox, VBox, Edit, SpinBox, Separator, Scancode, ComboBox, ImageView, Theme, UiWindow)
 use dlw.DlWindow
@@ -219,6 +220,7 @@ struct MusicDlApp {
     // ★ 2026-12-26：系统托盘（见 tray.leno ✓）
     bool trayOk = false               // 托盘创建成功了吗（false ⇒ 关闭到托盘自动失效 ✓ 见 handleEvent）
     bool winShown = true              // 主窗口可见性**快照**（托盘左键切换用 ✓ 别在回调里现问窗口 ✗）
+    bool wasFullscreen = false        // macOS 全屏状态（SDL 非 Spaces 全屏不置 styleMask 位）
 
     // ★ 2026-12-28：标题栏显示版本号 + 服务端更新检查（后台线程 → channel → onTick 提示 ✓）
     Channel? updateCh = null
@@ -286,6 +288,17 @@ struct MusicDlApp {
     // ==================== 主循环定时器（120ms 一拍） ====================
     // 搜索进度、下载进度、忙指示都在这里推进 —— 唯一一处"UI 线程排空 channel"的地方
     func onTick() {
+        if _os() == "macos" {
+            macdesk.ime_install()
+            if page is SearchPage => sp0 { sp0.set_comp_text(macdesk.ime_text()) }
+            if macdesk.reopened() {
+                win.restore()
+                win.show()
+                win.raise()
+                winShown = true
+                SDL3.markFrameRedraw()
+            }
+        }
         // ★ 边下边播（2026-09 起）：播放器要歌 ⇒ 起**单任务**下载 + 排空回信通道（编排搬去 dl_flow.leno ✓）
         if flow is DlFlow => f { f.tick_playback() }
         if impWin is ImportWindow => iw0 { iw0.tick() }
@@ -296,7 +309,9 @@ struct MusicDlApp {
             if tray.takeExit() {
                 onTrayExit()
             } else if tray.takeShow() {
+                win.restore()
                 win.show()
+                win.raise()
                 winShown = true
                 stateLbl.set_text("就绪")
                 SDL3.markFrameRedraw()
@@ -1336,6 +1351,13 @@ struct MusicDlApp {
         //   ⇒ 这里必须拦一下：还在下就直接退，进程一结束线程被带走 ⇒ 可能留下**半截文件** ✗
         //   拦法用框架的 `cancelClose()`（"关闭到托盘"同款机制 ✓）：窗口不关，状态栏说清怎么办
         bool winClose = ev.isQuit() or ev.isWindowClose() or titleBar.is_close_requested()
+        if _os() == "macos" and ev.isKeyDown() and ev.scancode() == 9
+            and (ev.keyMod() & 0x0C00) != 0 and (ev.keyMod() & 0x00C0) != 0 {
+            wasFullscreen = not wasFullscreen
+            win.setFullscreen(wasFullscreen)
+            if not wasFullscreen { macdesk.reapply_titlebar(win.handle) }
+            return true
+        }
         bool escQuit = ev.isKeyDown() and ev.scancode() == Scancode.ESCAPE
         if (winClose or escQuit) and downloadingNow() {
             if winClose { win.cancelClose() }      // 只有窗口关闭需要走 cancelClose（框架机制 ✓）
@@ -1352,7 +1374,7 @@ struct MusicDlApp {
             if ev.isWindowClose() { win.cancelClose() }
             if titleBar.is_close_requested() { titleBar.clear_close_request() }
             tray.hideMenu()                          // 顺手收起可能开着的自绘菜单 ✓
-            win.hide()
+            if _os() == "macos" { win.minimize() } else { win.hide() }
             winShown = false
             stateLbl.set_text("已最小化到托盘 —— 托盘菜单选「显示主窗口」恢复")
             SDL3.markFrameRedraw()
@@ -1369,6 +1391,13 @@ struct MusicDlApp {
             shutdownAudio()                          // ★ 点 ✕ = 退出程序：立刻停声 + 把剩下的窗口一起收掉 ✓
             SDL3.requestExit()
             return false
+        }
+        if _os() == "macos" and wasFullscreen and ev.isKeyDown()
+            and ev.scancode() == Scancode.ESCAPE {
+            wasFullscreen = false
+            win.setFullscreen(false)
+            macdesk.reapply_titlebar(win.handle)
+            return true
         }
         if ev.isKeyDown() and ev.scancode() == Scancode.ESCAPE {
             flush_settings()                         // ★ ESC 同口径（见上 ✓）
@@ -1388,6 +1417,7 @@ struct MusicDlApp {
         //     `_console(false)` 会把**你那个终端窗口**一起藏掉 ✗
         //     判据用文档给的那条（打包指南 §7）：**打包后 `res_dir() != script_dir()`** ✓
         if dirs.res_dir() != dirs.script_dir() { _console(false) }
+        if _os() == "macos" { SDL3.setHint("SDL_VIDEO_MAC_FULLSCREEN_SPACES", "0") }
         SDL3.ttfInit()
         // 读设置（文件不存在 / 坏了 ⇒ 出厂默认 ✓，见 dl_settings.load）——**建窗口之前**读：
         //   ① "默认带歌词"要能直接套到工具栏那个勾选框上（setupUI 之前 ✓ 老口径 ✓）
@@ -1409,6 +1439,11 @@ struct MusicDlApp {
         int h0 = dlset.WIN_H_DEF
         if cfg.winW > 0 { w0 = cfg.winW }
         if cfg.winH > 0 { h0 = cfg.winH }
+        if _os() == "macos" and cfg.winW == 0 {
+            int vw = macdesk.visible_w(); int vh = macdesk.visible_h()
+            if vw > 0 { w0 = vw * 70 / 100; if w0 < 1060 { w0 = 1060 }; if w0 > 1400 { w0 = 1400 } }
+            if vh > 0 { h0 = vh * 70 / 100; if h0 < 680 { h0 = 680 }; if h0 > 900 { h0 = 900 } }
+        }
         // 尺寸**快照**（退出前落盘用 ✓ 见 handleEvent 的 resize 分支）：别在退出时现问窗口 ✗
         winW = w0
         winH = h0
@@ -1418,7 +1453,12 @@ struct MusicDlApp {
         // ★ 2026-12-26：系统托盘（图标与任务栏图标同一张 ✓；设置里可关 ✓ cfg.trayEnabled）
         //   创建失败（无托盘宿主等）⇒ trayOk=false ⇒ 关闭到托盘自动失效 ✓（不拦关闭 ✗）
         if cfg.trayEnabled {
-            trayOk = tray.init(dirs.join(dirs.res_dir(), "images", "index.png"), "LenoMusic")
+            string trayIcon = dirs.join(dirs.res_dir(), "images", "index.png")
+            if _os() == "macos" {
+                string tmpl = dirs.join(dirs.res_dir(), "LenoMusicTemplate@2x.png")
+                if files.exists(tmpl) { trayIcon = tmpl }
+            }
+            trayOk = tray.init(trayIcon, "LenoMusic")
             if not trayOk { print("[musicdl] 系统托盘创建失败 ⇒ 退回仅窗口模式（点 ✕ = 退出）") }
         }
 
@@ -1430,6 +1470,11 @@ struct MusicDlApp {
         //     下拉的选项要等搜完才填 ⇒ 那之前它只是"记着" ✓ 见 search_page 的 fmtPref 注释 ✓）
 
         setupUI()
+        if _os() == "macos" and win.ok {
+            macdesk.listen()
+            macdesk.dblclick_install()
+            macdesk.enable_fullscreen(win.handle)
+        }
         if not win.ok {
             SDL3.ttfQuit()
             return

@@ -5,6 +5,7 @@
 // 之后直接 `modules.call(g_bundle, "search" / "probe" / "directurl" / ...)` 调用 ✓
 // 彻底不需要子进程 / 控制台窗 / 本机端口；**主仓不再保留静态音源兜底**——
 // 模块缺失/损坏时无音源可用（plugin_status 报原因）。
+import threads
 import strings
 import jsons
 import dirs
@@ -81,6 +82,10 @@ export func init_plugin(): bool {
         }
         g_bundle = m
         g_ready = true
+        if _os() == "macos" {
+            // macOS: warm the plugin search path on the main thread before worker searches.
+            try { modules.call(g_bundle, "search", ["kuwo", "test", 1, threads.atomic(0), null]) } catch e2 { g_err = "" }
+        }
         return true
     } catch e {
         g_err = sprov.err_text(e)
