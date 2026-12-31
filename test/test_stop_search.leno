@@ -33,8 +33,9 @@ func fake_search(string src, string keyword, int limit, any ch, Atomic cancel): 
     if cancel.load() != 0 { return [] }
     if ch is Channel => cc { cc.try_send(["search", src, "2", "0", ""]) }
     Array[Array[string]] out = []
-    out.add(srow.to_row(new srow.SongRow(name = keyword + " A", artist = "甲", duration = "200", ext = "mp3", src = src)))
-    out.add(srow.to_row(new srow.SongRow(name = keyword + " B", artist = "乙", duration = "210", ext = "flac", src = src)))
+    // ★ 2026-12-31：假行补上 size/bytes（可下载行）—— 手动停止后没 size 的行会被当“无直链”隐藏 ✓
+    out.add(srow.to_row(new srow.SongRow(name = keyword + " A", artist = "甲", duration = "200", ext = "mp3", sizetext = "3 MB", bytes = 3000000, src = src)))
+    out.add(srow.to_row(new srow.SongRow(name = keyword + " B", artist = "乙", duration = "210", ext = "flac", sizetext = "30 MB", bytes = 30000000, src = src)))
     return out
 }
 
