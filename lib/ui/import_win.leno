@@ -22,7 +22,7 @@ import "../core/dl_history.leno" as hist
 import "../core/dedupe.leno" as dd
 import "../import/import_history.leno" as ih
 
-use SDL3.(Event, Renderer, Window, TitleBar, Label, Button, Table, VBox, HBox, Scancode, OverlayDialog, Edit, ComboBox, Panel, UiWindow)
+use SDL3.(Event, Renderer, Window, TitleBar, Label, Button, Table, VBox, HBox, Scancode, OverlayDialog, Edit, ComboBox, Panel, UiWindow, TabControl)
 
 // ★ 2026-12-31：导入歌单从「独立非模态窗口」改成**主窗口内容页**（同 Aria 的单窗口导航）
 Window gHost
@@ -109,13 +109,13 @@ export struct ImportWindow {
     Button pauseBtn
     Thread? linkThread = null
     bool linkBusy = false
-    OverlayDialog? histOv = null
-    bool histOpen = false
+    // ★ 2026-12-31：导入记录 / 手动匹配改成页内页签（不再弹浮层 ✓）
+    TabControl? tabs = null
     Table histTable
     Label histStat
 
     // 手动匹配浮层
-    OverlayDialog? manualOv = null
+    bool histOpen = false
     bool manualOpen = false
     int manualRow = -1
     Edit manualKw
@@ -226,17 +226,8 @@ export struct ImportWindow {
             var stopBtn = need_button(f, "btnImpStop")
             stopBtn.on_click(func() { stop_matching() })
 
-            // 手动匹配浮层（只建一次，每次重建 body ✓）
-            OverlayDialog ov = SDL3.createOverlayDialog({w: 820, h: 540, title: "手动匹配", title_size: 14, scrim: 60})
-            ov.on_close(func() { manualOpen = false })
-            dlg.addOverlayDialog(ov)
-            manualOv = ov
-
-            // 导入记录浮层（只建一次，每次重建 body ✓）
-            OverlayDialog hov = SDL3.createOverlayDialog({w: 760, h: 500, title: "导入记录", title_size: 14, scrim: 60})
-            hov.on_close(func() { histOpen = false })
-            dlg.addOverlayDialog(hov)
-            histOv = hov
+            // ★ 2026-12-31：导入记录 / 手动匹配 从浮层改成导入页的两个页签（见 ui/page_import.ui）✓
+            wire_tabs(f)
 
             // ★ 2026-12-31：挂进主窗口占位 Panel（不建窗口、不挂标题栏、不进 dlg.run）
             if gPanel is Panel => gp { gp.setLayoutPadded(root, 0.0) }
@@ -809,6 +800,71 @@ export struct ImportWindow {
         return viewIdx[d]
     }
 
+    // ★ 2026-12-31：三个页签（导入清单 / 导入记录 / 手动匹配）的接线；后两页表格代码建后挂占位 Panel ✓
+    func switch_tab(int idx) {
+        var tv = tabs
+        if tv is TabControl => t { t.set_active(idx) }
+    }
+
+    func wire_tabs(UiWindow f) {
+        var tv = f.tab("impTabs")
+        if tv is TabControl => tt { tabs = tt }
+
+        // ---- 页签 1：导入记录 ----
+        histTable = SDL3.createTable({
+            headers: ["导入时间", "歌单名", "来源", "首数"],
+            col_widths: [150.0, 300.0, 120.0, 70.0],
+            aligns: [1, 0, 1, 1], header_aligns: [1, 0, 1, 1],
+            zebra: true, item_h: 26, header_h: 28, font_size: 13,
+            sortable: false, col_reorder: false, resizable: false,
+            empty_text: "还没有导入记录 —— 导入一次歌单（链接或文件）就会记在这儿"
+        })
+        var hh = f.find("impHistTableHost")
+        if hh is Panel => hp { hp.setLayoutPadded(histTable, 0.0) }
+        histStat = need_label(f, "lblImpHistStat")
+        var clearBtn = need_button(f, "btnImpHistClear")
+        clearBtn.on_click(func() {
+            SDL3.msgBoxIn(dlg, "清空导入记录", [
+                "将清空全部导入记录（歌单名 / 时间 / 曾导入歌曲）。",
+                "不会删除下载历史，也不会删除已下载的文件。"
+            ], "清空", "取消", true, func() {
+                ih.clear()
+                histOpen = false
+                load_hist_records()
+                status.set_text("导入记录已清空（不影响下载历史与已下载文件）")
+                SDL3.markFrameRedraw()
+            })
+        })
+        var hBack = need_button(f, "btnImpHistBack")
+        hBack.on_click(func() { histOpen = false; switch_tab(0) })
+
+        // ---- 页签 2：手动匹配 ----
+        manualKw = need_edit(f, "editManualKw")
+        var sBtn = need_button(f, "btnManualSearch")
+        sBtn.on_click(func() { manual_search() })
+        manualTable = SDL3.createTable({
+            headers: ["匹配度", "歌名", "歌手", "平台", "格式", "大小"],
+            col_widths: [100.0, 220.0, 140.0, 90.0, 60.0, 100.0],
+            aligns: [1, 0, 0, 1, 1, 2], header_aligns: [1, 0, 0, 1, 1, 2],
+            zebra: true, item_h: 26, header_h: 28, font_size: 13,
+            sortable: false, col_reorder: false, resizable: false,
+            empty_text: "点「搜索」列出候选（不默认选第一条）"
+        })
+        var mh = f.find("manualTableHost")
+        if mh is Panel => mp { mp.setLayoutPadded(manualTable, 0.0) }
+        manualStat = need_label(f, "lblManualStat")
+        var useBtn = need_button(f, "btnManualUse")
+        useBtn.on_click(func() { manual_use() })
+        var mBack = need_button(f, "btnManualBack")
+        mBack.on_click(func() { manualOpen = false; switch_tab(0) })
+
+        // 切到「导入记录」自动刷新（在别处导入过的记录也能立刻看到 ✓）
+        var tv2 = tabs
+        if tv2 is TabControl => tt2 {
+            tt2.on_change(func(int idx) { if idx == 1 { load_hist_records() } })
+        }
+    }
+
     func open_manual_selected() {
         int r = selected_row()
         if r < 0 or r >= items.len() {
@@ -820,43 +876,17 @@ export struct ImportWindow {
     }
 
     func open_manual(int r) {
-        if not (manualOv is OverlayDialog) { return }
+        // ★ 2026-12-31：手动匹配不再弹浮层 ⇒ 切到导入页的「手动匹配」页签 ✓
         manualRow = r
         manualCands = []
         manualOpen = true
         Array[string] item = items[r]
         string kw0 = ir.ititle(item)
         if ir.iartist(item) != "" { kw0 = kw0 + " " + ir.iartist(item) }
-        var body = SDL3.createVBox({x: 0, y: 0, w: 780, h: 480, pad_x: 14, pad_y: 8, spacing: 8})
-        var row = SDL3.createHBox({h: 32, pad_x: 0, pad_y: 0, spacing: 8})
-        row.add(SDL3.createLabel({text: "关键词：", font_size: 13}), {grow: 0, shrink: 0, align: 1})
-        manualKw = SDL3.createEdit({text: kw0, w: 500, h: 30, font_size: 13,
-            tip: "可以改成更准确的关键词，例如「晴天 周杰伦」"})
-        row.add(manualKw, {grow: 1, shrink: 1, align: 3})
-        Button sBtn = SDL3.createButton({w: 90, h: 30, text: "搜索", type: "primary", font_size: 13})
-        sBtn.on_click(func() { manual_search() })
-        row.add(sBtn, {grow: 0, shrink: 0, basis: 90, align: 3})
-        body.add(row, {grow: 0, shrink: 0, align: 3})
-        manualTable = SDL3.createTable({
-            headers: ["匹配度", "歌名", "歌手", "平台", "格式", "大小"],
-            col_widths: [100.0, 220.0, 140.0, 90.0, 60.0, 100.0],
-            aligns: [1, 0, 0, 1, 1, 2], header_aligns: [1, 0, 0, 1, 1, 2],
-            zebra: true, item_h: 26, header_h: 28, font_size: 13,
-            sortable: false, col_reorder: false, resizable: false,
-            empty_text: "点「搜索」列出候选（不默认选第一条）"
-        })
-        body.add(manualTable, {grow: 1, shrink: 1, align: 3})
-        manualStat = SDL3.dialogLabel("原清单：" + ir.label(item), 12)
-        body.add(manualStat, {grow: 0, shrink: 0, align: 0})
-        Button useBtn = SDL3.createButton({w: 110, h: 32, text: "使用所选", type: "primary", font_size: 13})
-        useBtn.on_click(func() { manual_use() })
-        Button cancelBtn = SDL3.createButton({w: 80, h: 32, text: "取消", type: "dark", font_size: 13})
-        cancelBtn.on_click(func() { if manualOv is OverlayDialog => ov { ov.close() }; manualOpen = false })
-        body.add(SDL3.dialogButtonRow([useBtn, cancelBtn], 10), {grow: 0, shrink: 0, align: 3})
-        if manualOv is OverlayDialog => ov {
-            ov.set_body(body)
-            ov.show()
-        }
+        manualKw.set_text(kw0)
+        manualTable.set_rows([])
+        manualStat.set_text("原清单：" + ir.label(item))
+        switch_tab(2)
         SDL3.markFrameRedraw()
         manual_search()
     }
@@ -909,8 +939,8 @@ export struct ImportWindow {
         checked[manualRow] = true
         rebuild()
         refresh_summary()
-        if manualOv is OverlayDialog => ov { ov.close() }
         manualOpen = false
+        switch_tab(0)
         status.set_text("已手动匹配：" + ir.label(items[manualRow]) + " → " + im.mr_name(manualCands[ci]) + " - " + im.mr_artist(manualCands[ci]))
         SDL3.markFrameRedraw()
     }
@@ -1017,19 +1047,15 @@ export struct ImportWindow {
         ], default_filename: "歌单导入模板.csv"})
     }
 
+    // ★ 2026-12-31：导入记录不再弹浮层 ⇒ 切到「导入记录」页签并刷新表格 ✓
     func open_hist_records() {
-        if not (histOv is OverlayDialog) { return }
         histOpen = true
+        switch_tab(1)
+        load_hist_records()
+    }
+
+    func load_hist_records() {
         Array[Array[string]] ss = ih.sessions()
-        var body = SDL3.createVBox({x: 0, y: 0, w: 720, h: 440, pad_x: 14, pad_y: 8, spacing: 8})
-        histTable = SDL3.createTable({
-            headers: ["导入时间", "歌单名", "来源", "首数"],
-            col_widths: [150.0, 300.0, 120.0, 70.0],
-            aligns: [1, 0, 1, 1], header_aligns: [1, 0, 1, 1],
-            zebra: true, item_h: 26, header_h: 28, font_size: 13,
-            sortable: false, col_reorder: false, resizable: false,
-            empty_text: "还没有导入记录 —— 导入一次歌单（链接或文件）就会记在这儿"
-        })
         Array[Array[string]] rows = []
         for ss to r {
             string tm = ""
@@ -1043,29 +1069,7 @@ export struct ImportWindow {
             rows.add([tm, nm, src, cnt])
         }
         histTable.set_rows(rows)
-        body.add(histTable, {grow: 1, shrink: 1, align: 3})
-        histStat = SDL3.dialogLabel("共 " + _str(rows.len()) + " 条导入记录（只记歌单与歌曲信息，不涉及账号/登录）", 12)
-        body.add(histStat, {grow: 0, shrink: 0, align: 0})
-        Button clearBtn = SDL3.createButton({w: 110, h: 32, text: "清空记录", type: "dark", font_size: 13})
-        clearBtn.on_click(func() {
-            SDL3.msgBoxIn(dlg, "清空导入记录", [
-                "将清空全部导入记录（歌单名 / 时间 / 曾导入歌曲）。",
-                "不会删除下载历史，也不会删除已下载的文件。"
-            ], "清空", "取消", true, func() {
-                ih.clear()
-                if histOv is OverlayDialog => hov0 { hov0.close() }
-                histOpen = false
-                status.set_text("导入记录已清空（不影响下载历史与已下载文件）")
-                SDL3.markFrameRedraw()
-            })
-        })
-        Button closeBtn2 = SDL3.createButton({w: 80, h: 32, text: "关闭", type: "dark", font_size: 13})
-        closeBtn2.on_click(func() { if histOv is OverlayDialog => hov1 { hov1.close() }; histOpen = false })
-        body.add(SDL3.dialogButtonRow([clearBtn, closeBtn2], 10), {grow: 0, shrink: 0, align: 3})
-        if histOv is OverlayDialog => ov {
-            ov.set_body(body)
-            ov.show()
-        }
+        histStat.set_text("共 " + _str(rows.len()) + " 条导入记录（只记歌单与歌曲信息，不涉及账号/登录）")
         SDL3.markFrameRedraw()
     }
 }
