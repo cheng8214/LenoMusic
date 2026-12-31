@@ -898,8 +898,7 @@ struct MusicDlApp {
         fdlg.showOpenFolderDialog(win, func(Array[string] paths, int filter) {
             if paths != null and paths.len() > 0 {
                 outdir = paths[0]
-                dirLbl.set_text(outdir)
-                dirLbl.set_tip(outdir)                    // ⚠ 注记也要跟着换（截断时悬停看全路径 ✓）
+                if page is SearchPage => sp2 { sp2.set_outdir_text(outdir) }
                 mark_dirty()                              // ★ 输出目录也记住（下次开机还是它 ✓）
                 stateLbl.set_text("输出目录已改为（已记住）：" + outdir)
                 SDL3.markFrameRedraw()
@@ -1195,23 +1194,12 @@ struct MusicDlApp {
             })
             // ---- 摆"四行一表"（顺序与拆分前**逐行一致** ✓）----
             page0.add(spg0.make_search_row(), {grow: 0, shrink: 0, align: 3})
-            //   ⚠ 源行是**交叉**的：本页的复选框在前、宿主的"输出目录 + 选择目录"在后 ✓
-            //     （所以页只把复选框"追加"进这一行 ⇒ 视觉与拆分前一模一样 ✓）
-            var row2 = SDL3.createHBox({h: 30, pad_x: 0, pad_y: 0, spacing: 10})
-            row2.add(SDL3.createLabel({text: "音源：", font_size: 13}), {grow: 0, shrink: 0, align: 1})
-            spg0.build_sources_into(row2)
-            // ★ 弹性空隙放在这里 ⇒「输出目录 + 路径 + 选择目录」整组被推到**行右侧**、
-            //   贴着"选择目录"按钮（原来空隙在路径标签上，把它顶到了复选框旁边 ✗）
-            row2.add(SDL3.createLabel({text: ""}), {grow: 1, shrink: 0, align: 1})
-            row2.add(SDL3.createLabel({text: "输出目录：", font_size: 13}), {grow: 0, shrink: 0, align: 1})
-            dirLbl = SDL3.createLabel({text: outdir, font_size: 12, truncate: 1, max_w: 320.0})
-            dirLbl.set_tip(outdir)
-            // grow:0（不再抢剩余空间） + shrink:1（窗口变窄时由它让位 ⇒ 配合 max_w 走省略号）
-            row2.add(dirLbl, {grow: 0, shrink: 1, align: 1})
-            dirBtn = SDL3.createButton({w: 88, h: 28, text: "选择目录", font_size: 13})
-            dirBtn.on_click(func() { onPickDir() })
-            row2.add(dirBtn, {grow: 0, shrink: 0, basis: 88, align: 3})
-            page0.add(row2, {grow: 0, shrink: 0, align: 3})
+            // ★ 2026-12-31：音源行（含输出目录标签/选择目录按钮）整体由 search_page 从 .ui 片段建 ✓
+            spg0.set_pick_dir_handler(func() { onPickDir() })
+            var srcRow0 = spg0.make_sources_row()
+            spg0.set_outdir_text(outdir)
+            page0.add(srcRow0, {grow: 0, shrink: 0, align: 3})
+            dirLbl = spg0.dir_label()
             page0.add(spg0.make_action_row(), {grow: 0, shrink: 0, align: 3})
             // ★ 2026-12-02：筛选行（歌名 / 歌手 / 专辑）—— 在操作行与表格之间，紧跟结果表 ✓
             page0.add(spg0.make_filter_row(), {grow: 0, shrink: 0, align: 3})

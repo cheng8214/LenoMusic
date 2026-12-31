@@ -1,0 +1,17 @@
+{
+  "id": "searchSourcesRow",
+  "type": "HBox",
+  "align": 3,
+  "h": 30,
+  "pad_x": 0,
+  "pad_y": 0,
+  "spacing": 8,
+  "children": [
+    {"type": "Label", "text": "音源：", "font_size": 13, "grow": 0, "shrink": 0, "align": 1, "text_align": 0, "h": 20},
+    {"id": "srcCkHost", "type": "HBox", "h": 26, "pad_x": 0, "pad_y": 0, "spacing": 6, "grow": 0, "shrink": 0, "align": 1},
+    {"type": "Label", "text": "", "grow": 1, "shrink": 0, "h": 10, "w": 10},
+    {"type": "Label", "text": "输出目录：", "font_size": 13, "grow": 0, "shrink": 0, "align": 1, "text_align": 0, "h": 20},
+    {"id": "lblSearchDir", "type": "Label", "text": "", "font_size": 12, "truncate": 1, "max_w": 320, "grow": 0, "shrink": 1, "align": 1, "text_align": 0, "h": 18},
+    {"id": "btnSearchDir", "type": "Button", "text": "选择目录", "style": "dark", "basis": 88, "grow": 0, "shrink": 0, "align": 3, "h": 28, "font_size": 13}
+  ]
+}

@@ -126,6 +126,13 @@ export struct SearchPage {
     CheckBox lyricBox                // 「同时下载歌词」：本页把它摆进操作行 + 读写它 ✓
     ProgressBar busyBar              // 忙指示：本页写它的值，**摆放由宿主做**（下载进度也用它 ✓）
 
+    // ★ 2026-12-31：音源行迁到 ui/search_sources_row.ui —— 输出目录标签/按钮由本页持有，
+    //   宿主经 dir_label() / set_pick_dir_handler() 读写（不再自己在宿主里拼这一行 ✓）
+    Label dirLbl
+    Button dirBtn
+    HBox srcRowBox
+    func():void pickDirCb = null
+
     // ===== 本页自己的控件（make_* 之后才有值；字段默认值只能是常量 ⇒ 这里不初始化 ✓）=====
     Edit keywordEdit
     Button btnSearch
@@ -1119,8 +1126,48 @@ export struct SearchPage {
         return SDL3.createHBox({h: 34})
     }
 
-    // ---- ② 音源勾选框：**追加到宿主给的那一行**里（那一行还装着宿主的"输出目录 + 选择目录" ✓
-    //        ⇒ 顺序：音源复选框 -> 弹性空隙 -> 输出目录…… 与拆分前**一模一样** ✓）----
+    // ---- ② 音源行（★ 2026-12-31：整行布局迁到 ui/search_sources_row.ui；动态复选框填进 srcCkHost）----
+    func set_pick_dir_handler(func():void cb) { pickDirCb = cb }
+    // ★ 2026-12-31：目录文字变了要**重算行固有宽**（片段建时文字为空，_natW 缓存据旧文本 ⇒
+    //   只 set_text 不改 _natW 会被压成几个像素宽、文字溢出 ✗）—— 用框架 remeasure() ✓
+    func set_outdir_text(string d) {
+        dirLbl.set_text(d)
+        dirLbl.set_tip(d)
+        srcRowBox.remeasure()
+    }
+    func dir_label(): Label { return dirLbl }
+    func make_sources_row(): HBox {
+        UiWindow f = SDL3.load_ui_fragment("ui/search_sources_row.ui")
+        if f.root == null {
+            print("[musicdl] 加载 ui/search_sources_row.ui 失败：" + f.loadError + "\n")
+            return SDL3.createHBox({h: 30})
+        }
+        var rv = f.root
+        if rv is HBox => row {
+            var hv = f.find("srcCkHost")
+            if hv is HBox => hb0 {
+                build_sources_into(hb0)
+                // 嵌套 HBox 宽 = 子复选框实际宽之和 + 间距（measure_w 对自量控件会偏大 ⇒ 挤掉目录标签 ✗）
+                float tw = 0.0
+                int bi = 0
+                while bi < srcBoxes.len() {
+                    if bi > 0 { tw = tw + 6.0 }
+                    tw = tw + srcBoxes[bi].get_w()
+                    bi = bi + 1
+                }
+                hb0.set_size(tw, 26.0)
+                row.remeasure()
+            }
+            dirLbl = need_label(f, "lblSearchDir")
+            dirBtn = need_button(f, "btnSearchDir")
+            dirBtn.on_click(func() { if pickDirCb != null { pickDirCb() } })
+            srcRowBox = row
+            return row
+        }
+        return SDL3.createHBox({h: 30})
+    }
+
+    // ---- ② 音源勾选框：**追加到传入的行**里（兼容旧调用 / 离线测试 ✓）----
     func build_sources_into(HBox row) {
         Array[Array[string]] srcs = eng.sources()
         for srcs to s {
