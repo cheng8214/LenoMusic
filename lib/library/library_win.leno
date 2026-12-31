@@ -593,6 +593,9 @@ export struct LibraryWindow {
         runBtn.on_click(func() { run_organize() })
         var backBtn = need_button(f, "btnOrgBack")
         backBtn.on_click(func() { orgOpen = false; switch_tab(0) })
+        // ★ 2026-12-31：建页就把整理页初值装好（直接点页签也能看到当前模板，不再是“请选择”灰框 ✓）
+        org_init_fields(root)
+        org_prev()
     }
 
     func run_health() {
@@ -633,20 +636,9 @@ export struct LibraryWindow {
     // ==================== ★ 整理 / 迁移所选（2026-12-29）====================
     //   按目录 / 文件名模板迁移或重命名选中的文件（含下载文件夹名与歌曲文件名）；
     //   只处理下载历史里能匹配到的文件；完成后 historg.apply 会同步更新下载记录 ✓
-    func open_organize() {
-        Array[int] sel = table.get_checked_rows()
-        if sel.len() == 0 { sel = table.get_selected_rows() }
-        if sel.len() == 0 {
-            status.set_text("请先在音乐库表里勾选（或选中）要整理的文件")
-            SDL3.markFrameRedraw()
-            return
-        }
+    // ★ 2026-12-31：整理页的模板下拉 / 输入框初值（建页时先填一次 ⇒ 直接点页签也不是“请选择”灰框 ✓）
+    func org_init_fields(string baseRoot) {
         var s = cfg.load()
-        string baseRoot = root
-        if baseRoot == "" { baseRoot = dirEdit.get_text().trim() }
-        orgOpen = true
-
-        // ★ 2026-12-31：不再弹浮层 ⇒ 套初值后切到「整理 / 迁移」页签 ✓
         orgRootEdit.set_text(baseRoot)
         orgPathEdit.set_text(s.pathTpl)
         orgNameEdit.set_text(s.nameTpl)
@@ -676,6 +668,22 @@ export struct LibraryWindow {
         }
         orgNameBox.set_items(nitems)
         orgNameBox.set_selected(nsel)
+    }
+
+    func open_organize() {
+        Array[int] sel = table.get_checked_rows()
+        if sel.len() == 0 { sel = table.get_selected_rows() }
+        if sel.len() == 0 {
+            status.set_text("请先在音乐库表里勾选（或选中）要整理的文件")
+            SDL3.markFrameRedraw()
+            return
+        }
+        string baseRoot = root
+        if baseRoot == "" { baseRoot = dirEdit.get_text().trim() }
+        orgOpen = true
+
+        // ★ 2026-12-31：不再弹浮层 ⇒ 套初值后切到「整理 / 迁移」页签 ✓
+        org_init_fields(baseRoot)
 
         orgT0 = ""
         orgA0 = ""
