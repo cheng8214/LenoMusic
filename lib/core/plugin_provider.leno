@@ -205,7 +205,8 @@ func pp_cancel_all() {
 }
 
 // ★ 阶段 4：后台拉远程 sources-manifest.json 自更新（主程序启动时起一条线程调用 ✓）
-//   协议/密钥版本与 sha256 全校验；坏包丢弃，更新下次启动生效（不打断已加载模块 ✓）
+//   只校验协议/密钥版本，按 manifest 的 version 与本地版本比较；不用 sha256 核对
+//   （少一步哈希维护，更新音源只要推 sources-manifest.json + sources.bin 即可）✓
 export func check_sources_update(): Array[string] {
     Array[string] urls = [
         "https://gitee.com/cheng8214/LenoMusicSources/raw/main/plugins/sources-manifest.json",
@@ -232,13 +233,24 @@ export func check_sources_update(): Array[string] {
     Dict m = parsed as Dict
     if _str(m.get("protocol", "")) != "1" { return ["error", "协议版本不匹配"] }
     if _int(m.get("keyVer", 0)) != 1 { return ["error", "密钥版本不匹配"] }
-    string wantHash = _str(m.get("sha256", ""))
-    if wantHash.len() != 64 { return ["error", "manifest 缺 sha256"] }
-    string local = dirs.join(plugin_dir(), "sources.bin")
-    if not files.exists(local) { local = dirs.join(dirs.res_dir(), "plugins", "sources.bin") }
-    if files.exists(local) and crypto.sha256(files.read(local)) == wantHash {
-        return ["up-to-date", _str(m.get("version", ""))]
+    string remoteVer = _str(m.get("version", ""))
+    if remoteVer == "" { return ["error", "manifest 缺 version"] }
+
+    // 本地版本：优先看更新目录里的 manifest，其次看打包带的 manifest
+    string localMan = dirs.join(plugin_dir(), "sources-manifest.json")
+    if not files.exists(localMan) { localMan = dirs.join(dirs.res_dir(), "plugins", "sources-manifest.json") }
+    string localVer = ""
+    if files.exists(localMan) {
+        var lp = jsons.decode(files.read(localMan))
+        if lp is Dict => lm { localVer = _str(lm.get("version", "")) }
     }
+    string local = dirs.join(plugin_dir(), "sources.bin")
+    bool hasLocal = files.exists(local)
+    if not hasLocal { local = dirs.join(dirs.res_dir(), "plugins", "sources.bin") }
+    if hasLocal and remoteVer == localVer {
+        return ["up-to-date", remoteVer]
+    }
+
     Array[string] binUrls = [
         "https://gitee.com/cheng8214/LenoMusicSources/raw/main/plugins/sources.bin",
         "https://raw.githubusercontent.com/cheng8214/LenoMusicSources/main/plugins/sources.bin"
@@ -249,10 +261,11 @@ export func check_sources_update(): Array[string] {
     d.setDownloadTimeouts(true)
     var b = d.get(binUrls[idx])
     if not b.ok() { return ["error", "sources.bin 拉不到"] }
-    if crypto.sha256(b.body) != wantHash { return ["error", "sources.bin 校验失败"] }
+    if b.body.byte_len() < 64 { return ["error", "sources.bin 内容异常"] }
     dirs.mkdir_p(plugin_dir())
-    files.write(local, b.body)
-    return ["updated", _str(m.get("version", ""))]
+    files.write(dirs.join(plugin_dir(), "sources.bin"), b.body)
+    files.write(dirs.join(plugin_dir(), "sources-manifest.json"), txt)
+    return ["updated", remoteVer]
 }
 
 // 诊断：插件是否已就绪（失败原因给排障用 ✓）
