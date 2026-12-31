@@ -19,9 +19,6 @@
   "titlebar_title_icon_size": 20,
   "titlebar_icon_size": 16,
   "titlebar_actions": [
-    {"id": "download", "icon": "download", "tip": "下载勾选的歌（打开下载窗口；已开着就切到前台）"},
-    {"id": "settings", "icon": "settings", "tip": "设置：并行下载线程数、默认是否带歌词"},
-    {"id": "about", "icon": "info", "tip": "关于：版本 / 致谢 / 免责声明"},
     {"id": "theme", "icon": "sun", "tip": "切换到黑夜模式"}
   ],
   "children": [
@@ -170,20 +167,6 @@
                   "align": 3,
                   "w": 188,
                   "h": 1
-                },
-                {
-                  "id": "btnSideTheme",
-                  "type": "Button",
-                  "text": "切换主题",
-                  "font_size": 12.5,
-                  "h": 34,
-                  "radius": 8,
-                  "align": 3,
-                  "bg_color": "@bg_alt",
-                  "text_color": "@txt",
-                  "hover_color": "@bg_hover",
-                  "border_color": "@border",
-                  "on": {"click": "on_side_theme"}
                 },
                 {
                   "id": "btnSideSettings",

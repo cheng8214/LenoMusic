@@ -431,24 +431,7 @@ struct MusicDlApp {
             if page is SearchPage => sp6 { sp6.tick() }
             // 下载窗口点了"开始" ⇒ 由 dl_flow 起线程（worker 是本文件的函数值 ✓）+ 排空通道刷窗口 ✓
             if flow is DlFlow => f { f.tick_download() }
-            // ★ 2026-12-29：下载进行中（含后台）⇒ 标题栏下载图标闪烁 + 悬停提示进度
-            if downloadingNow() {
-                dlFlashTick = dlFlashTick + 1
-                if dlFlashTick >= 4 {
-                    dlFlashTick = 0
-                    dlFlashOn = not dlFlashOn
-                    titleBar.set_action_icon("download", if dlFlashOn then "dot" else "download")
-                }
-                if flow is DlFlow => f2 { titleBar.set_action_tip("download", f2.download_tip()) }
-                dlWasDownloading = true
-            } eif dlWasDownloading {
-                dlWasDownloading = false
-                dlFlashTick = 0
-                dlFlashOn = false
-                titleBar.set_action_icon("download", "download")
-                titleBar.set_action_tip("download", "下载勾选的歌（打开下载窗口；已开着就切到前台）")
-                SDL3.markFrameRedraw()
-            }
+            // ★ 2026-12-31：标题栏下载图标已去掉（下载入口在侧栏「下载」）⇒ 不再刷标题栏动作
             // 播放条：同一拍推进（放完自动下一首 + 刷进度/时间/按钮态 ✓）
             if pbar is PlayerBar => b { b.tick() }
             // ★ 设置落盘的攒批（见 mark_dirty ✓）：连续 8 拍（≈1 秒）没人再动 ⇒ 写一次盘
@@ -989,13 +972,8 @@ struct MusicDlApp {
     // ★ 2026-12-29（issue #33）：黑夜模式切换 —— 全局主题 + 各独立窗口/自绘组件一起刷新 ✓
     //   浅色时标题栏保留原自定义灰蓝配色；深色用框架主题色，并把「关于」图片图标换成矢量 info
     func restyle_titlebar() {
+        // ★ 2026-12-31：标题栏只保留明暗主题切换图标（设置/关于/下载入口都在侧栏）✓
         titleBar.set_action_tip("theme", if cfg.dark then "切换到浅色模式（白昼）" else "切换到黑夜模式")
-        // ★ 2026-12-31：颜色交给 .ui 的主题 token（ui.applyTheme 负责重刷），这里只管图标/提示
-        if cfg.dark {
-            if aboutIconPath != "" { titleBar.set_action_icon("about", "info") }
-            return
-        }
-        if aboutIconPath != "" { titleBar.set_action_icon("about", aboutIconPath) }
     }
 
     func apply_theme_all() {
@@ -1116,11 +1094,7 @@ struct MusicDlApp {
         titleBar.set_title("Leno 音乐下载器  v" + ver.APP_VERSION)
         titleBar.set_title_icon(iconApp)
         titleBar.on_action(func(string id) {
-            // 下载入口：判定 / 防重复 / 起线程都在那几处，这里只做"该说清的说清" ✓
-            if id == "download" { onDownloadAction() }
-            eif id == "settings" { onSettings() }
-            eif id == "about" { onAbout() }
-            eif id == "theme" { onToggleTheme() }
+            if id == "theme" { onToggleTheme() }
         })
         // 侧栏底部版本号 + 「关于」图标按当前主题选（浅色用图片、黑夜模式用内置矢量 info）
         var lblVer = ui0.label("lblSideVer")
@@ -1226,7 +1200,6 @@ struct MusicDlApp {
                 "on_nav_download": func() { openDownloadPage() },
                 "on_nav_library": func() { openLibraryWindow() },
                 "on_nav_import": func() { openImportWindow() },
-                "on_side_theme": func() { onToggleTheme() },
                 "on_side_settings": func() { onSettings() },
                 "on_side_about": func() { onAbout() }
             })
