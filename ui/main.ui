@@ -314,10 +314,11 @@
         {
           "id": "playerHost",
           "type": "Panel",
-          "basis": 64,
+          "basis": 86,
           "grow": 0,
           "shrink": 0,
-          "bg_color": "@bg_alt",
+          "align": 3,
+          "bg_color": "@bg",
           "border": false,
           "radius": 0,
           "clip": false

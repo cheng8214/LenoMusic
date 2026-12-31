@@ -67,10 +67,10 @@ const float LIST_GAP = 16.0          // 浮层下沿与播放条上沿的缺口�
 //   ⚠ 别按"每拍几十条"来想：现在排序是二分插入（实测 5000 首全扫完才 ~30ms ✓）
 //     ⇒ 一拍 1000 条，5000 首大约分 5 拍（≈0.6 秒）出完：既不冻界面，也不故意拖慢 ✓
 const int SCAN_PER_TICK = 1000
-// 播放条主行高度（进度条已并入本行 ✓ 见下面布局注释）
-const float BAR_H = 52.0
-// 总高 = 主行（**不再有单独那行细进度线** ✓ ⇒ 整体矮了 6px ✓）
-const float BAR_TOTAL = 52.0
+// 播放条布局（★ 2026-12-31 参考 Aria 重排）：顶部通栏细进度条（SEEK_STRIP_H）+ 下方三栏主行（BAR_H）
+const float SEEK_STRIP_H = 30.0
+const float BAR_H = 56.0
+const float BAR_TOTAL = 86.0
 // 左侧"歌名 / 歌手"信息块的宽度 —— **一处定义、两处用**（块宽 basis + 标签截断上限 max_w ✓）
 //   ⚠ 这两个数**必须一致** ✗：`Label` 的截断上限是 `min(max_w, 盒子宽度)`（sdl_label.leno:242 ✓）
 //     ⇒ 写岔了（比如 max_w 200 但盒子只有 45）就又变成"只显示几个字"✗（2026-10-07 踩过 ✓）
@@ -216,7 +216,7 @@ export struct PlayerBar {
             //     进度条**不再独占一行** ✗ —— 原来它顶在最上面却是"0% 的空槽 + 大片留白" ✗
             //     ⇒ 挪到"歌名之后"那段空白里 ✓：省掉一整行高度、中间也不再空 ✗✓
             //     只读：拖拽定位是二期（要先看护"正在读的文件被换掉" ✓）
-            var row = SDL3.createHBox({h: BAR_H, pad_x: 0, pad_y: 0, spacing: 10})
+            var row = SDL3.createHBox({h: BAR_H, pad_x: 18, pad_y: 0, spacing: 12})
             //   ⚠⚠ 为什么用**画布自绘**而不是 `ProgressBar` 控件：
             //     布局里 `grow: 1` 在 HBox 会**连高度一起撑满**（sdl_layout:213 `else if g > 0.0 { ch = innerH }` ✓）
             //     ⇒ 控件版进度条会变成 60×52 的**圆饼** ✗（`drawBar` 用 h/2 当圆角 ⇒ 宽≈高就是圆 ✓）
@@ -226,8 +226,10 @@ export struct PlayerBar {
             //     "输入框底色"（sdl_canvas:107 `bgColor = th.bgInput` ✓）⇒ 浅色主题下就是**白白一块** ✗
             //     （看着像"进度条带白底" ✓ 其实那是控件底、不是我画的条 ✗）
             //     ⇒ 必须 `bg_color` 透明 ✓；且要用 **setter**（写 opts 会被主题覆盖 ✓ 同 Button 那次 ✗）
-            seekBar = SDL3.createCanvas({w: 400, h: BAR_H, pad: 0, border: false, border_w: 0})
+            seekBar = SDL3.createCanvas({w: 400, h: SEEK_STRIP_H, pad: 0, border: false, border_w: 0})
             seekBar.set_bg_color(#00000000)
+            // ★ 2026-12-31：进度条改成**顶部通栏细条**（参考 Aria 底栏）—— 横向吃满整条、不再挤在主行中间 ✓
+            box.add(seekBar, {left: 0, right: 0, top: 0, h: SEEK_STRIP_H})
             seekBar.on_draw(func(Renderer r, float ox, float oy, float cw, float ch) {
                 float ratio = 0.0
                 bool playing = false
@@ -240,7 +242,7 @@ export struct PlayerBar {
                 if p is Player => qh {
                     string h = stream_hint(qh)
                     if h != "" and barHintFont.ok {
-                        r.drawText(barHintFont, h, ox + 2.0, oy + ch * 0.5 + 9.0, SDL3.getTheme().txtDim)
+                        r.drawText(barHintFont, h, ox + 18.0, oy + 19.0, SDL3.getTheme().txtDim)
                     }
                 }
             })
@@ -316,23 +318,19 @@ export struct PlayerBar {
             info.add(artistLbl, {grow: 0, shrink: 0, align: 3})
             row.add(info, {grow: 0, shrink: 0, basis: INFO_W, align: 1})
 
-            // 中①：进度条 —— 吃掉"歌名之后"的空白 ✓（grow:1 ⇒ 剩余宽度全给它 ✓；
-            //   高度由画布里的 8px 条自己定 ✓ 不受 grow 影响 ✓）
-            row.add(seekBar, {grow: 1, shrink: 1, basis: 420, align: 1})
-            // 中②：时间紧跟进度条（不再塞在歌手行里 ✓）
+            // 中②：时间（★ 2026-12-31 移到右侧工具组最前，与 Aria 一致）
             timeLbl = SDL3.createLabel({text: "0:00 / 0:00", font_size: 12})
-            row.add(timeLbl, {grow: 0, shrink: 0, basis: 92, align: 1})
 
             // 中：控制按钮（`justify: 1` = 居中 ✓；子项都 grow:0 它才生效 ✓）
-            var mid = SDL3.createHBox({h: BAR_H, pad_x: 0, pad_y: 0, spacing: 4, justify: 1})
+            var mid = SDL3.createHBox({h: BAR_H, pad_x: 0, pad_y: 0, spacing: 16, justify: 1})
             btnPrev = icon_btn("prev", "上一曲", 34.0, 34.0)
             btnPrev.on_click(func() {
                 if p is Player => w { w.prev() }
                 SDL3.markFrameRedraw()
             })
-            btnPlay = icon_btn("play", "播放 / 暂停", 46.0, 34.0)
+            btnPlay = icon_btn("play", "播放 / 暂停", 46.0, 46.0)
+            btnPlay.set_radius(23.0)
             // 播放键给一层**极淡的主题蓝底** ⇒ 浅色页面上看得出它是主操作 ✓
-            //   ⚠ 别用 `image_tint` 去染它 ✗：tint 是**相乘**着色 ⇒ 深色图标只会更黑 ✓（本题的图标是深色的 ✓）
             btnPlay.set_bg_color(#E6EEFAFF)
             btnPlay.set_hover_color(#D6E4F7FF)
             btnPlay.set_pressed_color(#C6DAF4FF)
@@ -348,16 +346,13 @@ export struct PlayerBar {
             mid.add(btnPrev, {grow: 0, shrink: 0, basis: 34, align: 1})
             mid.add(btnPlay, {grow: 0, shrink: 0, basis: 46, align: 1})
             mid.add(btnNext, {grow: 0, shrink: 0, basis: 34, align: 1})
-            // ⚠ 这里**不能** grow ✗：空闲宽度已经全给进度条了 ✓
-            //   （否则两者各分一半 ⇒ 进度条只剩半截 ✗）
-            // ⚠⚠ **必须显式给 basis** ✗：Button 的"自然宽度"会把**图标**也算进去
-            //   （实测：三个按钮的容器自报 ≈248px，而它们的 `w` 加起来才 122 ⇒ 中间凭空多出 130px 空档 ✗）
-            //   给了 basis 之后布局才按我们要的宽度走 ✓（转盘 44 / 信息列 200 都是这么精确对上的 ✓）
-            row.add(mid, {grow: 0, shrink: 0, basis: 122, align: 1})
+            // ★ 2026-12-31：中间控制组吃掉剩余宽度并**自身居中**（参考 Aria：左曲目信息 / 中播放控制 / 右时间与工具）
+            row.add(mid, {grow: 1, shrink: 1, align: 1})
 
-            // 右：循环 / 音量 / 重扫 / **列表（最右，与酷狗一致 ✓）**
-            var right = SDL3.createHBox({h: BAR_H, pad_x: 0, pad_y: 0, spacing: 6})
-            btnLoop = icon_btn("loop_all", "循环：关 / 列表 / 单曲（点一下切一档）", 32.0, 26.0)
+            // 右：时间 + 循环 + 音量 + 重扫 + **列表（最右，与酷狗一致 ✓）**
+            var right = SDL3.createHBox({h: BAR_H, pad_x: 0, pad_y: 0, spacing: 6, justify: 2})
+            right.add(timeLbl, {grow: 0, shrink: 0, basis: 82, align: 1})
+            btnLoop = icon_btn("loop_all", "循环：关 / 列表 / 单曲（点一下切一档）", 28.0, 26.0)
             btnLoop.on_click(func() {
                 if p is Player => w {
                     if w.loopMode == pl.LOOP_OFF { w.loopMode = pl.LOOP_ALL }
@@ -367,37 +362,37 @@ export struct PlayerBar {
                 notify_state()          // ★ 用户换了循环档 ⇒ 让宿主记住（见 set_on_state_change ✓）
                 SDL3.markFrameRedraw()
             })
-            right.add(btnLoop, {grow: 0, shrink: 0, basis: 32, align: 1})
+            right.add(btnLoop, {grow: 0, shrink: 0, basis: 28, align: 1})
 
             // ⚠ 初值别写死 "60%" ✗（那是老文案，和 Player.volume 默认的 0.8 对不上 ✓）
             //   一律按**当前音量**显示；宿主启动套初值也走同一个口子（见 set_volume_pct ✓）
             volLbl = SDL3.createLabel({text: _str(_int(q.volume * 100.0)) + "%", font_size: 12})
-            right.add(volLbl, {grow: 0, shrink: 0, align: 1})
+            right.add(volLbl, {grow: 0, shrink: 0, basis: 34, align: 1})
             // ⚠ 滑块的"滑块"尺寸取自**字高**（sdl_slider.leno:235 `float th = fontH` ✓）⇒
             //   默认 font_size=15 会让它变成一个大黑球 ✗ ⇒ 压到 11 才像样 ✓；配色也显式给 ✓
             volSld = SDL3.createSlider({
-                w: 76, h: 20, min: 0, max: 100, value: q.volume * 100.0, step: 1, font_size: 11,
+                w: 64, h: 20, min: 0, max: 100, value: q.volume * 100.0, step: 1, font_size: 11,
                 track_color: #3A4050FF, fill_color: #3C82DCFF, thumb_color: #D8DCE8FF
             })
             volSld.set_tip("音量（只影响本播放器，不动系统音量）")
-            right.add(volSld, {grow: 0, shrink: 0, basis: 76, align: 1})
+            right.add(volSld, {grow: 0, shrink: 0, basis: 64, align: 1})
 
-            Button btnScan = SDL3.createButton({w: 48, h: 26, text: "重扫", type: "dark", font_size: 12, radius: 6})
+            Button btnScan = SDL3.createButton({w: 44, h: 26, text: "重扫", type: "dark", font_size: 11, radius: 6})
             btnScan.set_tip("重新扫描输出目录（下完新歌后不用重启）")
             btnScan.on_click(func() { rescan() })
-            right.add(btnScan, {grow: 0, shrink: 0, basis: 48, align: 1})
+            right.add(btnScan, {grow: 0, shrink: 0, basis: 44, align: 1})
 
-            btnLrc = icon_btn("lrc", "歌词（点开/收起；与播放列表互斥）", 30.0, 26.0)
+            btnLrc = icon_btn("lrc", "歌词（点开/收起；与播放列表互斥）", 28.0, 26.0)
             btnLrc.on_click(func() { toggle_lrc() })
-            right.add(btnLrc, {grow: 0, shrink: 0, basis: 30, align: 1})
+            right.add(btnLrc, {grow: 0, shrink: 0, basis: 28, align: 1})
 
-            btnList = icon_btn("list", "播放列表（点开/收起）", 30.0, 26.0)
+            btnList = icon_btn("list", "播放列表（点开/收起）", 28.0, 26.0)
             btnList.on_click(func() { toggle_pop() })
-            right.add(btnList, {grow: 0, shrink: 0, basis: 30, align: 1})
-            // 同样显式给宽：32(循环) + 6 + 34(音量%) + 6 + 76(滑块) + 6 + 48(重扫) + 6 + 30(歌词) + 6 + 30(列表) ≈ 276 ✓
-            row.add(right, {grow: 0, shrink: 0, basis: 276, align: 1})
+            right.add(btnList, {grow: 0, shrink: 0, basis: 28, align: 1})
+            // 右组固定宽（Aria 同款）：时间 82 + 循环 28 + 音量% 34 + 滑块 64 + 重扫 44 + 歌词 28 + 列表 28 + 间距 36 ≈ 344 ✓
+            row.add(right, {grow: 0, shrink: 0, basis: 344, align: 1})
 
-            box.add(row, {left: 0, right: 0, top: 0, h: BAR_H})
+            box.add(row, {left: 0, right: 0, top: SEEK_STRIP_H, h: BAR_H})
 
             // ---- 歌单浮层：框架 `ListBox`（自带滚动/命中/文字 ✓；**先不挂**，展开时才挂 ✓）----
             // ★ 浮层的"登记员"（2026-10-07 修"穿透"）：一块**透明**画布，和浮层同矩形、同挂同摘 ✓
