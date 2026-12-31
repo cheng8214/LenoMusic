@@ -122,7 +122,8 @@ export struct LibraryWindow {
 
             table = SDL3.createTable({
                 headers: ["", "曲目", "文件", "音质", "大小", "状态"],
-                col_widths: [40.0, 240.0, 300.0, 80.0, 90.0, 160.0],
+                // ★ 2026-12-31：音质列加宽（80→110）—— "FLAC Hi-Res" / "MP3 320K" 这类新名称要显示完整 ✓
+                col_widths: [40.0, 230.0, 280.0, 110.0, 90.0, 160.0],
                 aligns: [1, 0, 0, 1, 2, 0],
                 header_aligns: [1, 0, 0, 1, 2, 0],
                 check_col: 0,
