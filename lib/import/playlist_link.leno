@@ -103,6 +103,19 @@ export func identify(string url): Array[string] {
             string id = path_id(u, "/special/single/")
             if id == "" { id = path_id(u, "/plist/list/") }
             if id == "" { id = query_param(u, "specialid") }
+            // ★ 2026-12-31：支持酷狗 H5 分享链接 m.kugou.com/songlist/gcid_xxx/（gcid 概念版歌单 ✓）
+            if id == "" {
+                int gp = low.find("gcid_")
+                if gp >= 0 {
+                    string rest = u.slice(gp + 5, u.len() - 1)
+                    int e = rest.len()
+                    for rest.len() to i {
+                        string ch = rest.slice(i, i)
+                        if ch == "/" or ch == "?" or ch == "&" or ch == "#" { e = i; break }
+                    }
+                    if e > 0 { id = "gcid_" + rest.slice(0, e - 1) }
+                }
+            }
             return ["kugou", id, ""]
         }
         if low.find("kuwo.cn") >= 0 {
@@ -149,22 +162,36 @@ func netease_fetch(HttpClient client, string id): PlaylistResult {
         out.error = "网易云歌单链接里没找到 id"
         return out
     }
-    string url = "https://music.163.com/api/playlist/detail?id=" + id
-    Response r = client.get(url)
-    if not r.ok() {
-        out.error = "网易云歌单请求失败（HTTP " + _str(r.statusCode) + "）"
-        return out
+    // ★ 2026-12-31（参考社区版）：优先 v6 详情接口（100+ 首用户歌单不会只返回前 10 首），失败回退旧接口 ✓
+    string url6 = "https://music.163.com/api/v6/playlist/detail"
+    Response r = client.post(url6, "id=" + id + "&n=1000&s=0")
+    Dict[string, any]? resOpt = null
+    if r.ok() {
+        var root6 = jsons.decode(r.body) as Dict[string, any]
+        if root6 != null {
+            var p6 = root6["playlist"] as Dict[string, any]
+            if p6 != null { resOpt = p6 }
+        }
     }
-    var root = jsons.decode(r.body) as Dict[string, any]
-    if root == null {
-        out.error = "网易云返回内容无法解析"
-        return out
+    if resOpt == null {
+        string url = "https://music.163.com/api/playlist/detail?id=" + id
+        Response r2 = client.get(url)
+        if not r2.ok() {
+            out.error = "网易云歌单请求失败（HTTP " + _str(r2.statusCode) + "）"
+            return out
+        }
+        var root = jsons.decode(r2.body) as Dict[string, any]
+        if root == null {
+            out.error = "网易云返回内容无法解析"
+            return out
+        }
+        resOpt = root["result"] as Dict[string, any]
     }
-    var res = root["result"] as Dict[string, any]
-    if res == null {
+    if resOpt == null {
         out.error = "网易云歌单不存在或需要登录（私密歌单 / 我喜欢的音乐）"
         return out
     }
+    Dict[string, any] res = resOpt
     out.name = jsons.get_str(res, "name", "")
     // 曲目 id：优先 trackIds；没有则 tracks[].id
     Array[string] ids = []
@@ -313,12 +340,56 @@ func qq_fetch(HttpClient client, string id): PlaylistResult {
 }
 
 // ---- 酷狗 ----
+// ★ 2026-12-31：从酷狗 H5 分享页 HTML/JSON 里找 specialid（数字）
+func kugou_page_specialid(string body): string {
+    int pos = 0
+    while pos < body.len() {
+        string sub = body.slice(pos, body.len() - 1)
+        int p = sub.find("specialid")
+        if p < 0 { return "" }
+        int i = p + 10
+        int lim = i + 40
+        if lim > sub.len() { lim = sub.len() }
+        string digits = ""
+        bool started = false
+        while i < lim {
+            string ch = sub.slice(i, i)
+            if ch >= "0" and ch <= "9" {
+                digits = digits + ch
+                started = true
+            } eif started {
+                break
+            }
+            i = i + 1
+        }
+        if digits != "" { return digits }
+        pos = pos + p + 10
+    }
+    return ""
+}
+
 func kugou_fetch(HttpClient client, string id): PlaylistResult {
     PlaylistResult out = new PlaylistResult()
     out.platform = "kugou"
     if id == "" {
         out.error = "酷狗歌单链接里没找到 id"
         return out
+    }
+    // ★ 2026-12-31：gcid_ 分享页（m.kugou.com/songlist/gcid_xxx/）先解析页面里的 specialid ✓
+    if id.starts_with("gcid_") {
+        string sid = ""
+        try {
+            client.addHeaders(["Referer: https://m.kugou.com/"])
+            Response gr = client.get("https://m.kugou.com/songlist/" + id + "/")
+            if gr.ok() { sid = kugou_page_specialid(gr.body) }
+        } catch e {
+            sid = ""
+        }
+        if sid == "" {
+            out.error = "酷狗分享歌单解析失败（可能需要登录或页面结构变化）"
+            return out
+        }
+        id = sid
     }
     // 歌单名（失败不影响曲目解析 ✓）
     try {
