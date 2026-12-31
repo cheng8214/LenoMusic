@@ -48,6 +48,19 @@
       "align": 3
     },
     {
+      "type": "HBox",
+      "align": 3,
+      "h": 30,
+      "pad_x": 0,
+      "pad_y": 0,
+      "spacing": 8,
+      "children": [
+        {"type": "Label", "text": "筛选：", "font_size": 12, "grow": 0, "shrink": 0, "align": 1, "text_align": 0, "h": 20},
+        {"id": "editLibFilter", "type": "Edit", "grow": 1, "shrink": 1, "align": 3, "h": 26, "font_size": 12, "placeholder": "按歌名 / 歌手 / 文件名筛选"},
+        {"id": "comboLibQual", "type": "ComboBox", "basis": 130, "grow": 0, "shrink": 0, "align": 3, "h": 28, "font_size": 12, "item_h": 24, "selected": 0, "items": ["全部音质", "无损 / Hi-Res", "有损", "重复项"]}
+      ]
+    },
+    {
       "id": "libTableHost",
       "type": "Panel",
       "basis": 0,

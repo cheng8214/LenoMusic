@@ -78,6 +78,10 @@ export struct LibraryWindow {
     Button healthBtn
     string scanDoneMsg = ""
     string cacheSig = ""
+    // ★ 2026-12-31：列表筛选（关键词 + 音质档）；viewIdx = 显示行 → rows 下标映射
+    Array[int] viewIdx = []
+    Edit libFilterEdit
+    int libQual = 0
     Array[string] srcs = []
     int limit = 10
     // ★ 2026-12-31：体检 / 整理迁移 从浮层改成库页内的页签（TabControl）✓
@@ -133,8 +137,14 @@ export struct LibraryWindow {
                 sortable: false, col_reorder: false, resizable: true,
                 empty_text: "点「扫描」开始（只读，不会改动文件）"
             })
-            var host = f.find("libTableHost")
-            if host is Panel => hp { hp.setLayoutPadded(table, 0.0) }
+        var host = f.find("libTableHost")
+        if host is Panel => hp { hp.setLayoutPadded(table, 0.0) }
+        // ★ 2026-12-31：列表筛选控件（关键词 + 音质档）
+        libFilterEdit = need_edit(f, "editLibFilter")
+        var qualBox = need_combo(f, "comboLibQual")
+        qualBox.set_selected(libQual)
+        libFilterEdit.on_change(func() { rebuild() })
+        qualBox.on_change(func(int idx) { libQual = idx; rebuild() })
 
             status = need_label(f, "lblLibStatus")
             status.set_text("就绪")
@@ -307,6 +317,9 @@ export struct LibraryWindow {
 
     func rebuild() {
         Array[Array[string]] tr = []
+        viewIdx = []
+        string kw = ""
+        if libFilterEdit != null { kw = libFilterEdit.get_text().trim().to_lower() }
         // 统计同 key 数量（Dict 计数，O(n) ✓）
         Dict[string, int] cnts = {}
         int z = 0
@@ -331,8 +344,21 @@ export struct LibraryWindow {
                 st = st + " · 可升级→" + im.mr_ext(c).to_upper()
             }
             string name = lib.lib_title(r) + " - " + lib.lib_artist(r)
-            tr.add(["", name, dirs.basename(lib.lib_path(r)), lib.lib_qname(r),
-                    strings.fmt_size(lib.lib_size(r)), st])
+            // ★ 2026-12-31：关键词 + 音质档筛选（只影响显示；选中映射走 viewIdx ✓）
+            bool pass = true
+            if kw != "" {
+                string hay = (name + " " + dirs.basename(lib.lib_path(r)) + " " + lib.lib_album(r)).to_lower()
+                if not strings.has(hay, kw) { pass = false }
+            }
+            int rk = lib.lib_rank(r)
+            if pass and libQual == 1 and rk < 4 { pass = false }
+            if pass and libQual == 2 and (rk <= 0 or rk >= 4) { pass = false }
+            if pass and libQual == 3 and cnt <= 1 { pass = false }
+            if pass {
+                viewIdx.add(i)
+                tr.add(["", name, dirs.basename(lib.lib_path(r)), lib.lib_qname(r),
+                        strings.fmt_size(lib.lib_size(r)), st])
+            }
             i = i + 1
         }
         table.set_rows(tr)
@@ -430,10 +456,18 @@ export struct LibraryWindow {
         }
     }
 
+    func map_disp(Array[int] ds): Array[int] {
+        Array[int] out = []
+        for ds to d {
+            if d >= 0 and d < viewIdx.len() { out.add(viewIdx[d]) }
+        }
+        return out
+    }
+
     func selected_rows(): Array[int] {
-        Array[int] sel = table.get_selected_rows()
+        Array[int] sel = map_disp(table.get_selected_rows())
         if sel.len() > 0 { return sel }
-        return table.get_checked_rows()
+        return map_disp(table.get_checked_rows())
     }
 
     func start_check_upgrade() {
@@ -545,7 +579,7 @@ export struct LibraryWindow {
     }
 
     func recycle_selected() {
-        Array[int] chk = table.get_checked_rows()
+        Array[int] chk = map_disp(table.get_checked_rows())
         Array[int] todo = []
         for chk to idx0 {
             int idx = idx0
@@ -738,8 +772,8 @@ export struct LibraryWindow {
     }
 
     func open_organize() {
-        Array[int] sel = table.get_checked_rows()
-        if sel.len() == 0 { sel = table.get_selected_rows() }
+        Array[int] sel = map_disp(table.get_checked_rows())
+        if sel.len() == 0 { sel = map_disp(table.get_selected_rows()) }
         if sel.len() == 0 {
             status.set_text("请先在音乐库表里勾选（或选中）要整理的文件")
             SDL3.markFrameRedraw()
@@ -779,8 +813,8 @@ export struct LibraryWindow {
             SDL3.markFrameRedraw()
             return
         }
-        Array[int] sel = table.get_checked_rows()
-        if sel.len() == 0 { sel = table.get_selected_rows() }
+        Array[int] sel = map_disp(table.get_checked_rows())
+        if sel.len() == 0 { sel = map_disp(table.get_selected_rows()) }
         Array[string] paths = []
         for sel to i {
             if i >= 0 and i < rows.len() { paths.add(lib.lib_path(rows[i])) }
