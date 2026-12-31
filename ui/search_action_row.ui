@@ -9,8 +9,6 @@
   "children": [
     {"id": "btnDlChecked", "type": "Button", "text": "下载勾选", "style": "success", "basis": 128, "grow": 0, "shrink": 0, "align": 3, "h": 32, "font_size": 14, "tip": "下载列表里勾选的歌曲（默认不勾选，挑几首再下）；一首都没勾也能点 —— 会打开（空的）下载窗口，可看「历史」"},
     {"id": "btnDlSel", "type": "Button", "text": "下载选中行", "basis": 112, "grow": 0, "shrink": 0, "align": 3, "h": 32, "font_size": 14, "tip": "下载表格里当前选中的行（Ctrl/Shift 可多选）"},
-    {"id": "btnImport", "type": "Button", "text": "导入歌单", "style": "dark", "basis": 104, "grow": 0, "shrink": 0, "align": 3, "h": 32, "font_size": 14, "tip": "从歌单链接或 CSV / M3U / M3U8 / TXT 清单批量搜索、匹配后下载（不需要登录）"},
-    {"id": "btnLibrary", "type": "Button", "text": "音乐库", "style": "dark", "basis": 84, "grow": 0, "shrink": 0, "align": 3, "h": 32, "font_size": 14, "tip": "扫描目录：查重、低音质升级为高音质（只读报告 + 确认后执行）"},
     {"id": "lyricHost", "type": "HBox", "h": 28, "pad_x": 0, "pad_y": 0, "spacing": 0, "grow": 0, "shrink": 0, "align": 1},
     {
       "id": "selGroup",

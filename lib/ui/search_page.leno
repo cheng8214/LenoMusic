@@ -1216,15 +1216,7 @@ export struct SearchPage {
             dlSelBtn = need_button(f, "btnDlSel")
             dlSelBtn.on_click(func() { if dlSelected != null { dlSelected() } })
             dlSelBtn.set_enabled(false)
-            // ★ 2026-12-29：「导入歌单」按钮（宿主设了钩子才建 ⇒ 不影响原有布局 ✓）
-            if importCb != null {
-                importBtn = need_button(f, "btnImport")
-                importBtn.on_click(func() { if importCb != null { importCb() } })
-            }
-            if libraryCb != null {
-                var libBtn = need_button(f, "btnLibrary")
-                libBtn.on_click(func() { if libraryCb != null { libraryCb() } })
-            }
+            // ★ 2026-12-31：导入歌单 / 音乐库 入口已由侧栏导航承担，搜索页不再重复摆这两个按钮
             // 歌词开关：宿主建（值来自设置 ✓）⇒ 本页只摆 + 接线 ✓
             lyricBox.set_tip("下载音频时顺带存一份同名 .lrc（酷我官方歌词，含译文行）")
             lyricBox.on_change(func(bool v) {
