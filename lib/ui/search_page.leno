@@ -497,7 +497,7 @@ export struct SearchPage {
                 fmtProg = true
                 fmtBox.set_items(["全部格式"])
                 fmtBox.set_selected(0)
-                fmtBox.set_enabled(false)
+                fmtBox.set_enabled(true)
                 on_fmt_changed()
                 fmtProg = false
                 SDL3.markFrameRedraw()
@@ -577,7 +577,7 @@ export struct SearchPage {
             }
         }
         fmtBox.set_selected(want)
-        fmtBox.set_enabled(its.len() > 1)      // 只有一种格式 ⇒ 没得选（禁用更清楚 ✓ 仍可见 ✓）
+        fmtBox.set_enabled(true)
         on_fmt_changed()
         fmtProg = false
     }
@@ -1112,7 +1112,7 @@ export struct SearchPage {
             })
             fmtBox = need_combo(f, "comboSearchFmt")
             fmtBox.on_change(func(int idx) { on_fmt_changed() })
-            fmtBox.set_enabled(false)
+            fmtBox.set_enabled(true)      // ★ 始终可点（搜完只是选项变多 ✓）
             showHiddenBox = need_check(f, "ckShowHidden")
             showHiddenBox.on_change(func(bool v) { on_show_hidden(v) })
             retryHiddenBtn = need_button(f, "btnRetryHidden")
