@@ -40,7 +40,22 @@ import "../core/match_score.leno" as ms        // ★ 2026-12-29：版本 / 相�
 //   为什么不在 eng 里改成 SongRow 版本：`songlabel` 还有 12 个**搜索侧**调用点，
 //   那边拿的还是行；这里只是本地小工具，不新增跨模块 API。
 func lbl(srow.SongRow r): string { return r.name + " - " + r.artist }
-use SDL3.(Event, Renderer, Window, TitleBar, Label, Button, Table, ProgressBar, VBox, HBox, TabControl, Scancode, ComboBox, Theme)
+use SDL3.(Event, Renderer, Window, TitleBar, Label, Button, Table, ProgressBar, VBox, HBox, TabControl, Scancode, ComboBox, Theme, Panel)
+
+// ★ 2026-12-31：下载窗口从「独立非模态窗口」改成**主窗口内容页**（参考 Aria 的单窗口侧栏导航）——
+//   · build() 不再 createModelessDialog / dlg.run，而是把 root VBox 挂进主窗口占位 Panel（setLayoutPadded）
+//   · 文件对话框 / 浮层都用主窗口（dlg 字段在建时指向主窗口 ✓）
+//   · 切页显隐/导航高亮由主界面经 onShow / onClose 回调统一管（本模块不碰主窗口壳层 ✓）
+Window gHost
+Panel? gPanel = null
+func():void gOnShow = null
+func():void gOnClose = null
+export func set_page_host(Window host, Panel panel, func():void onShow, func():void onClose) {
+    gHost = host
+    gPanel = panel
+    gOnShow = onShow
+    gOnClose = onClose
+}
 
 // flags 里有没有某项（与主界面、引擎层的同名私有函数各管各的，不跨模块 ✓）
 func hasflag(Array[string] flags, string name): bool {
@@ -365,18 +380,12 @@ export struct DlWindow {
     //   收尾动作必须写在按钮/事件回调里（cleaner_master 踩过："点确认什么也不发生" ✗）
     // ⚠ 非模态 ⇒ 别再用 `runModal`：它是 `pushModal + run`，而模态会让主窗口**收不到任何事件** ✗
     func build() {
-        string title = if lyriconly then "下载歌词" else "下载"
         int dw = 860
         int dh = 500                     // ★ 加「历史」页签后加高一点（不然历史表只剩三四行 ✓）
-        int tbH = SDL3.DIALOG_TB_H
-        // ★ 非模态对话框（**不 pushModal**）⇒ 主窗口照样收事件 ✓
-        //   `createDialogWindow` 是模态那条（UTILITY 标志 + 自动 raise）；非模态这条不自动置前
-        //   ⇒ 下面自己补一个 `raise()`，否则新窗口可能开在主窗口**后面**（观感像"没反应" ✗）
-        dlg = SDL3.createModelessDialog({title: title, w: dw, h: tbH + dh})
-        dlg.raise()
-        TitleBar tb = SDL3.dialogTitleBar(dlg, title)
+        // ★ 2026-12-31：不再建独立非模态窗口；dlg 指向主窗口（供浮层/文件对话框用），
+        //   root VBox 直接挂进主窗口的 pageDownload 占位 Panel ✓
+        dlg = gHost
         var droot = SDL3.createVBox({x: 0, y: 0, w: dw, h: dh, pad_x: 16, pad_y: 14, spacing: 8})
-        dlg.setRootAt(droot, 0, tb.get_h())
         // ★ 2026-10-09：内容拆成**两个页签**（页 0 = 下载任务 / 页 1 = 下载历史 ✓）
         //   为什么用页签、不再开一个窗口：任务与历史是同一条流程的两面（刚下完就想回头看看 ✓），
         //   而本窗口已经是**非模态**的；再开一个窗口只多一个"要记得关"的东西 ✗
@@ -521,23 +530,11 @@ export struct DlWindow {
             }
         })
         closeBtn.on_click(func() { close() })
-        // 标题栏 ✕ 必须自己接（TitleBar 只置 closeRequested ✓）
-        tb.on_close(func() { close() })
-
-        // ★ `dlg.run`（**不是** `runModal`）：只 registerOnly —— 主循环已在跑 ⇒ 立即返回、不阻塞 ✓
-        //   回调返回 false ⇒ 主循环只销毁**这一个**窗口（其余窗口继续跑 ✓ 见 sdl_window 的收尾段）
-        dlg.run(
-            func(Event ev): bool {
-                if ev.isQuit() { return false }
-                if ev.isWindowClose() { close(); return false }
-                if ev.isKeyDown() and ev.scancode() == Scancode.ESCAPE { close(); return false }
-                if closing { return false }
-                return true
-            },
-            func(Renderer r) { SDL3.dialogFramePaint(r, dw, tbH + dh) }
-        )
+        // ★ 2026-12-31：挂进主窗口占位 Panel（不建窗口、不挂标题栏、不进 dlg.run）
+        if gPanel is Panel => gp { gp.setLayoutPadded(droot, 0.0) }
         // ⚠ `open` 放在**控件都建好之后**：tick() 的总开关就是它（早置会让 tick 摸到空控件 ✗）
         open = true
+        if gOnShow != null { gOnShow() }
         if keep {
             preserveState = false
             if started and not finished { setRunningUi(true) }
@@ -550,10 +547,10 @@ export struct DlWindow {
         SDL3.markFrameRedraw()
     }
 
-    // 把窗口提到前台（"已经开着时再点一次入口"就靠它 ✓）
-    //   ⚠ 只在 `dlg.ok` 时才碰 SDL：纯逻辑单测可以 `new` 一个**没建过窗口**的 DlWindow ✓
+    // 切到下载页（"已经开着/在后台时再点一次入口"靠它 ✓）
+    //   ⚠ 只在建过 page host（gOnShow 非空）时才通知；纯逻辑单测不建窗口也不会崩 ✓
     func bringToFront() {
-        if dlg.ok { dlg.raise() }
+        if dlg.ok and gOnShow != null { gOnShow() }
     }
 
     // 主界面起好线程/通道后交回本窗口（入口由主界面持有，见文件头 ★）
@@ -582,14 +579,16 @@ export struct DlWindow {
                 hostLbl.set_text("下载已转入后台继续（标题栏下载图标闪烁，点击可回到下载窗口；要停止请点「取消」）")
             }
             SDL3.markFrameRedraw()
+            if gOnClose != null { gOnClose() }
             return
         }
         open = false
         closing = true
         SDL3.markFrameRedraw()
+        if gOnClose != null { gOnClose() }
     }
 
-    // 重新打开窗口（后台下载中 / 关闭后）—— 保留当前任务与进度 ✓
+    // 重新打开（后台下载中 / 关闭后）—— 保留当前任务与进度，重新挂进内容页 ✓
     func reopen() {
         preserveState = true
         background = false
@@ -597,10 +596,8 @@ export struct DlWindow {
         build()
     }
 
-    // ★ 2026-12-29：主题切换时刷新下载窗口（独立 Window，主窗口 applyThemeAll 管不到它 ✓）
-    func refresh_theme() {
-        if dlg.ok { dlg.applyThemeAll(SDL3.getTheme()) }
-    }
+    // ★ 2026-12-31：控件挂在主窗口内容页里 ⇒ 换肤由主界面 `ui.applyTheme(t)` 统一重刷 ✓
+    func refresh_theme() { }
 
     // 排空下载通道 + 刷新控件（主界面每 120ms 调一次 ✓）
     func tick() {

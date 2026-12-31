@@ -1,0 +1,212 @@
+{
+  "id": "aboutRoot",
+  "type": "VBox",
+  "pad_x": 18,
+  "pad_y": 12,
+  "spacing": 8,
+  "children": [
+    {
+      "id": "lblAboutTitle",
+      "type": "Label",
+      "text": "关于 Leno 音乐下载器",
+      "font_size": 18,
+      "font_style": 1,
+      "text_color": "@txt",
+      "align": 3,
+      "h": 28
+    },
+    {
+      "id": "lblAboutVer",
+      "type": "Label",
+      "text": "",
+      "font_size": 12,
+      "text_color": "@txt_dim",
+      "wrap": true,
+      "align": 3
+    },
+    {
+      "id": "aboutSep1",
+      "type": "Separator",
+      "color": "@sep",
+      "align": 3,
+      "h": 1
+    },
+    {
+      "id": "aboutScroll",
+      "type": "ScrollView",
+      "basis": 0,
+      "grow": 1,
+      "shrink": 1,
+      "align": 3,
+      "bg_color": "#00000000",
+      "border": false,
+      "bar_w": 8,
+      "fit_h": true,
+      "fit_w": true,
+      "children": [
+        {
+          "id": "aboutBody",
+          "type": "VBox",
+          "pad_x": 4,
+          "pad_y": 0,
+          "spacing": 8,
+          "children": [
+            {
+              "id": "lblCreditsTitle",
+              "type": "Label",
+              "text": "致谢（这份工具的每一块都不是凭空来的）",
+              "font_size": 13,
+              "font_style": 1,
+              "text_color": "@txt",
+              "align": 3,
+              "h": 22
+            },
+            {
+              "id": "lblCredits",
+              "type": "Label",
+              "text": "",
+              "font_size": 12,
+              "text_color": "@txt_dim",
+              "wrap": true,
+              "align": 3
+            },
+            {
+              "id": "aboutSep2",
+              "type": "Separator",
+              "color": "@sep",
+              "align": 3,
+              "h": 1
+            },
+            {
+              "id": "lblDiscTitle",
+              "type": "Label",
+              "text": "免责声明",
+              "font_size": 13,
+              "font_style": 1,
+              "text_color": "@txt",
+              "align": 3,
+              "h": 22
+            },
+            {
+              "id": "lblDisclaimer",
+              "type": "Label",
+              "text": "",
+              "font_size": 12,
+              "text_color": "@txt_dim",
+              "wrap": true,
+              "align": 3
+            },
+            {
+              "id": "aboutSep3",
+              "type": "Separator",
+              "color": "@sep",
+              "align": 3,
+              "h": 1
+            },
+            {
+              "id": "lblLangTitle",
+              "type": "Label",
+              "text": "开发环境 · LenoLang",
+              "font_size": 13,
+              "font_style": 1,
+              "text_color": "@txt",
+              "align": 3,
+              "h": 22
+            },
+            {
+              "id": "lblLangNotes",
+              "type": "Label",
+              "text": "",
+              "font_size": 12,
+              "text_color": "@txt_dim",
+              "wrap": true,
+              "align": 3
+            },
+            {
+              "id": "lnkSite",
+              "type": "LinkButton",
+              "text": "官网下载页（s4.v100.vip:19416/download.html）",
+              "font_size": 12,
+              "underline": true,
+              "tip": "点击在浏览器中打开",
+              "align": 0,
+              "on": {"click": "on_link_site"}
+            },
+            {
+              "id": "lnkZip",
+              "type": "LinkButton",
+              "text": "Windows x64 直链（29.0 MB）",
+              "font_size": 12,
+              "underline": true,
+              "tip": "点击在浏览器中打开",
+              "align": 0,
+              "on": {"click": "on_link_zip"}
+            },
+            {
+              "id": "lnkGitee",
+              "type": "LinkButton",
+              "text": "Gitee 发行页",
+              "font_size": 12,
+              "underline": true,
+              "tip": "点击在浏览器中打开",
+              "align": 0,
+              "on": {"click": "on_link_gitee"}
+            },
+            {
+              "id": "lnkGithub",
+              "type": "LinkButton",
+              "text": "GitHub 发行页",
+              "font_size": 12,
+              "underline": true,
+              "tip": "点击在浏览器中打开",
+              "align": 0,
+              "on": {"click": "on_link_github"}
+            },
+            {
+              "id": "lblLinkHint",
+              "type": "Label",
+              "text": "（链接点击后用系统默认浏览器打开）",
+              "font_size": 11,
+              "text_color": "@txt_dim",
+              "align": 3,
+              "h": 18
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "aboutBtnRow",
+      "type": "HBox",
+      "h": 36,
+      "pad_x": 0,
+      "pad_y": 0,
+      "spacing": 8,
+      "align": 3,
+      "children": [
+        {
+          "id": "aboutSpacer",
+          "type": "Label",
+          "text": "",
+          "grow": 1,
+          "shrink": 1,
+          "h": 10,
+          "w": 10
+        },
+        {
+          "id": "btnAboutClose",
+          "type": "Button",
+          "text": "关闭",
+          "style": "primary",
+          "basis": 100,
+          "grow": 0,
+          "shrink": 0,
+          "h": 32,
+          "radius": 8,
+          "font_size": 13,
+          "on": {"click": "on_about_close"}
+        }
+      ]
+    }
+  ]
+}

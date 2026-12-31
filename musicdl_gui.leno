@@ -72,7 +72,7 @@ import "./lib/ui/dl_flow.leno" as dlf               // 下载编排 + 边下边�
 import "./lib/ui/tray.leno" as tray                 // ★ 2026-12-26：系统托盘（平台差异封装在那边 ✓ 见其文件头）
 import "./lib/core/dl_version.leno" as ver            // ★ 2026-12-28：版本号唯一来源 + 服务端更新检查 ✓
 
-use SDL3.(Event, Renderer, Window, TitleBar, Label, Button, CheckBox, Table, ProgressBar, HBox, VBox, Edit, SpinBox, Separator, Scancode, ComboBox, ImageView, Theme)
+use SDL3.(Event, Renderer, Window, TitleBar, Label, Button, CheckBox, Table, ProgressBar, HBox, VBox, Edit, SpinBox, Separator, Scancode, ComboBox, ImageView, Theme, UiWindow)
 use dlw.DlWindow
 use pb.PlayerBar
 use dlset.DlSettings
@@ -159,6 +159,10 @@ int dlFrames = 0
 struct MusicDlApp {
     // ===== 主窗口控件（**只剩宿主自己那一份** —— 搜索页的控件都在 search_page.leno ✓）=====
     Window win
+    // ★ 2026-12-31：主窗口壳层（ui/main.ui：侧栏 + 内容区 + 播放条占位）；换肤走它的 applyTheme ✓
+    UiWindow? uiWin = null
+    // ★ 2026-12-31：当前内容页（search / download / library / import）—— 参考 Aria 单窗口侧栏导航
+    string curPage = "search"
     TitleBar titleBar
     Button dirBtn
     CheckBox lyricBox            // 「同时下载歌词」：**本文件建**（值来自设置 ✓）⇒ 交搜索页摆进操作行 ✓
@@ -915,7 +919,49 @@ struct MusicDlApp {
     //   · 线程数只影响**下一次**开始下载（正在下的那批照旧 ✓）—— 设置浮层里也写着这句
     //   · 纯逻辑（读/写/钳位）在 dl_settings.leno，画界面在 dl_settings_win.leno ✓
     //   ★ 2026-12-02：设置改成**窗口内浮层**（与 Aria 同款）⇒ 保存结果走回调（不再有同步返回值）
-    // 打开「导入歌单」窗口（已开着就置前 ✓）—— 解析 / 匹配 / 确认都在那个窗口里
+    // ==================== 内容页切换（★ 2026-12-31：参考 Aria 单窗口侧栏导航）====================
+    // 四个页面 Panel 叠在 AnchorBox 里，一次只显示当前页（set_visible）；侧栏按钮同步高亮 ✓
+    func apply_nav_active() {
+        if uiWin is UiWindow => u {
+            Theme t = SDL3.getTheme()
+            Array[string] ids = ["btnNavSearch", "btnNavDownload", "btnNavLibrary", "btnNavImport", "btnSideSettings", "btnSideAbout"]
+            Array[string] names = ["search", "download", "library", "import", "settings", "about"]
+            for ids.len() to i {
+                var b = u.button(ids[i])
+                if b != null {
+                    if names[i] == curPage {
+                        b.set_bg_color(t.accent)
+                        b.set_text_color(t.txtOnAccent)
+                        b.set_hover_color(t.accentFocus)
+                        b.set_border_color(t.accent)
+                    } else {
+                        b.set_bg_color(t.bgAlt)
+                        b.set_text_color(t.txt)
+                        b.set_hover_color(t.bgHover)
+                        b.set_border_color(t.border)
+                    }
+                }
+            }
+        }
+    }
+
+    func show_page(string name) {
+        // 离开设置页 ⇒ 停掉音源版本检查轮询 ✓
+        if curPage == "settings" and name != "settings" { dlswin.leave_settings_page() }
+        curPage = name
+        if uiWin is UiWindow => u {
+            Array[string] ids = ["pageSearch", "pageDownload", "pageLibrary", "pageImport", "pageSettings", "pageAbout"]
+            Array[string] names = ["search", "download", "library", "import", "settings", "about"]
+            for ids.len() to i {
+                var p = u.panel(ids[i])
+                if p != null { p.set_visible(names[i] == name) }
+            }
+        }
+        apply_nav_active()
+        SDL3.markFrameRedraw()
+    }
+
+    // 打开「音乐库」页（已开着就切到它 ✓；未建过则建一次并挂进 pageLibrary）
     func openLibraryWindow() {
         if libWin is LibraryWindow => w {
             if w.open { w.bringToFront(); return }
@@ -936,32 +982,36 @@ struct MusicDlApp {
         SDL3.markFrameRedraw()
     }
 
+    // 打开「下载」页（不顺手开始下载 ✓；沿用 DlFlow 的复用/开空页/后台回到下载页口径）
+    func openDownloadPage() {
+        if flow is DlFlow => f { f.open_dl_window() }
+    }
+
     // ★ 2026-12-29（issue #33）：黑夜模式切换 —— 全局主题 + 各独立窗口/自绘组件一起刷新 ✓
     //   浅色时标题栏保留原自定义灰蓝配色；深色用框架主题色，并把「关于」图片图标换成矢量 info
     func restyle_titlebar() {
         titleBar.set_action_tip("theme", if cfg.dark then "切换到浅色模式（白昼）" else "切换到黑夜模式")
+        // ★ 2026-12-31：颜色交给 .ui 的主题 token（ui.applyTheme 负责重刷），这里只管图标/提示
         if cfg.dark {
-            titleBar.applyTheme(SDL3.getTheme())
             if aboutIconPath != "" { titleBar.set_action_icon("about", "info") }
             return
         }
-        titleBar.set_bg_color(#E8E8EEFF)
-        titleBar.set_text_color(#1E1E28FF)
-        titleBar.set_icon_color(#3C414BFF)
-        titleBar.set_separator_color(#D5D8DFFF)
-        titleBar.set_hover_color(#D9DBE3FF)
-        titleBar.set_close_hover_color(#FDE7E9FF)
         if aboutIconPath != "" { titleBar.set_action_icon("about", aboutIconPath) }
     }
 
     func apply_theme_all() {
         Theme t = if cfg.dark then SDL3.darkTheme() else SDL3.lightTheme()
-        win.applyThemeAll(t)
+        // ★ 2026-12-31：`.ui` 壳层用 UiWindow.applyTheme —— 先 applyThemeAll 再按主题 token 重刷
+        //   （侧栏/按钮/标题栏的 @bg_alt / @accent / @bg_header 等跟着明暗切换 ✓）
+        if uiWin is UiWindow => u { u.applyTheme(t) } else { win.applyThemeAll(t) }
+        // 片段页（ui/page_about.ui 等）没有自己的 Window ⇒ 主窗口换肤后补刷它们的 token 绑定 ✓
+        dlabout.refresh_about_theme(t)
         restyle_titlebar()
         if pbar is PlayerBar => b { b.refresh_theme() }
         if flow is DlFlow => f { f.refresh_theme() }
         if impWin is ImportWindow => iw0 { iw0.refresh_theme() }
         if libWin is LibraryWindow => lw0 { lw0.refresh_theme() }
+        apply_nav_active()      // ★ 2026-12-31：换肤后 token 会把按钮色重置 ⇒ 重新标当前页高亮 ✓
     }
 
     // ★ 2026-12-29（用户要求）：标题栏太阳按钮 = 黑夜 / 白昼一键切换（立即生效 + 立刻落盘 ✓）
@@ -973,35 +1023,45 @@ struct MusicDlApp {
         SDL3.markFrameRedraw()
     }
 
-    func onSettings() {
-        dlswin.show_settings_overlay(win, cache_dir_now(), func(DlSettings s) {
-            cfg = s
-            // ★ 2026-12-25：DlFlow 在创建时存的是**当时那个** DlSettings 引用；这里换成了新对象 s，
-            //   不同步过去的话 flow 读到的还是旧值（线程数 / 封面 / 内嵌开关改了要重启才生效 ✗）
-            if flow is DlFlow => f0 { f0.cfg = s }
-            eng.set_name_order(cfg.nameorder)      // 设置里改了顺序 ⇒ 立刻对新下载生效 ✓
-            eng.set_lyric_mode(cfg.lyricmode)      // 歌词模式同理（下一首歌词生效 ✓）
-            eng.set_templates(cfg.pathTpl, cfg.nameTpl, cfg.conflict)   // ★ 2026-12-29：模板立即生效 ✓
-            // ★ 2026-10-08 修：设置里改了「默认同时保存歌词」⇒ **当场回灌**主窗口那个勾选框 ✓
-            //   先前只在启动时套一次（见文件末尾 setupUI 之后那句 ✓）⇒ 用户在设置里取消勾选、
-            //   回头看主窗口**还勾着** ✗（用户实测就是这条 ✓）
-            //   ⚠ `set_checked` 是纯赋值（不触发 on_change ✓ 见 sdl_checkbox）⇒ 不会反向写盘循环 ✓
-            lyricBox.set_checked(cfg.lyric)
-            if page is SearchPage => sp { sp.set_instant_search(cfg.instantSearch) }
-            apply_theme_all()                      // ★ 2026-12-29：主题切换立即生效 ✓
-            string extra = if cfg.lyric then "，默认带歌词" else ""
-            if cfg.dark { extra = extra + "，黑夜模式" }
-            stateLbl.set_text("设置已保存：并行 " + _str(cfg.workers) + " 线程" + extra
-                              + "；试听缓存：" + cache_dir_now())
-            SDL3.markFrameRedraw()
-        })
+    // ★ 2026-12-31：设置从「窗口内浮层」改为**主窗口内容页**（pageSettings，行为与 Aria 的页面一致）
+    //   · 每次点开都按当前配置重建设置页（挂进 pageSettings，由 dl_settings_win 负责）；
+    //   · 保存/取消后回搜索页（onClose 回调）
+    func onSettingsSaved(DlSettings s) {
+        cfg = s
+        // ★ 2026-12-25：DlFlow 在创建时存的是**当时那个** DlSettings 引用；这里换成了新对象 s，
+        //   不同步过去的话 flow 读到的还是旧值（线程数 / 封面 / 内嵌开关改了要重启才生效 ✗）
+        if flow is DlFlow => f0 { f0.cfg = s }
+        eng.set_name_order(cfg.nameorder)      // 设置里改了顺序 ⇒ 立刻对新下载生效 ✓
+        eng.set_lyric_mode(cfg.lyricmode)      // 歌词模式同理（下一首歌词生效 ✓）
+        eng.set_templates(cfg.pathTpl, cfg.nameTpl, cfg.conflict)   // ★ 2026-12-29：模板立即生效 ✓
+        // ★ 2026-10-08 修：设置里改了「默认同时保存歌词」⇒ **当场回灌**主窗口那个勾选框 ✓
+        //   ⚠ `set_checked` 是纯赋值（不触发 on_change ✓ 见 sdl_checkbox）⇒ 不会反向写盘循环 ✓
+        lyricBox.set_checked(cfg.lyric)
+        if page is SearchPage => sp { sp.set_instant_search(cfg.instantSearch) }
+        apply_theme_all()                      // ★ 2026-12-29：主题切换立即生效 ✓
+        string extra = if cfg.lyric then "，默认带歌词" else ""
+        if cfg.dark { extra = extra + "，黑夜模式" }
+        stateLbl.set_text("设置已保存：并行 " + _str(cfg.workers) + " 线程" + extra
+                          + "；试听缓存：" + cache_dir_now())
+        SDL3.markFrameRedraw()
     }
 
-    // 打开「ⓘ 关于」（标题栏最右那个）：版本 / 致谢 / 免责声明 ✓
-    //   · 纯展示 ⇒ 没有返回值、也不改任何状态（关掉就完事 ✓）
-    //   · 文案与致谢名单都在 dl_about_win.leno 顶部那两个常量里（要加人就加一行 ✓）
+    func onSettings() {
+        dlswin.show_settings_page()
+        show_page("settings")
+        SDL3.markFrameRedraw()
+    }
+
+    // 打开「关于」页（标题栏 ⓘ / 侧栏「关于」）：版本 / 致谢 / 免责声明（布局在 ui/page_about.ui）
     func onAbout() {
-        dlabout.show_about_overlay(win)
+        if uiWin is UiWindow => u {
+            var pa = u.panel("pageAbout")
+            if pa != null {
+                var wsz = win.getSize()
+                float ww = _float(wsz.w) - 276.0
+                if dlabout.ensure_about_page(pa, ww, func() { show_page("search") }) { show_page("about") }
+            }
+        }
         stateLbl.set_text("关于：版本 / 致谢 / 免责声明")
         SDL3.markFrameRedraw()
     }
@@ -1041,39 +1101,21 @@ struct MusicDlApp {
         }
         if dlShot != "" { print("[musicdl] 图标目录（自检）：" + imgDir + "\n") }
         aboutIconPath = iconAbout
-        Theme cth = SDL3.getTheme()
-        bool cdk = cth.name == "dark"
-        titleBar = SDL3.createTitleBar({
-            title: "Leno 音乐下载器  v" + ver.APP_VERSION, h: 36, font_size: 15, icon_size: 19,
-            // ★ 标题前的应用图标（2026-10-07 新增）：只有文字时标题前面空一块、观感差 ✗
-            //   与文字**整体**居中/左对齐，尺寸比窗口按钮图标略大一点（18 vs 16 ✓）
-            title_icon: iconApp, title_icon_size: 20,
-            // ★ 浅灰标题栏（2026-10-09 改 ✓）：标题栏**默认配色是深色**（#262830），
-            //   而本应用整体是浅色（页面 #F0F0F5 / 页签 #F5F6F8，`setTheme(lightTheme())` ✓）
-            //   ⇒ 头顶压着一整块黑、割裂感强 ✗ ⇒ 改成浅灰工具条 + 深字/深图标 + 底部发丝线 ✓
-            //   ⚠ 用浅灰（#E8E8EE，浅色主题的 bgAlt）而不是纯白：白条**比页面还亮**，反而"浮"起来 ✗；
-            //     浅灰正好比页面(#F0F0F5)深一档 ⇒ 一条明确的"工具条"，也是 Win11/macOS 的做法 ✓
-            //   ⚠ 各键都是**框架现成的入口**（见 sdl_titlebar 的 _opts_keys ✓）
-            // ★ 2026-12-29：浅色保留原自定义配色；黑夜模式用框架深色主题色（bgHeader / txt / sep …）
-            bg_color: if cdk then cth.bgHeader else #E8E8EEFF,
-            text_color: if cdk then cth.txt else #1E1E28FF,
-            //   ⚠ `icon_color` **只管矢量图标**（窗口三键 + 内置矢量动作）——图片图标是按原色画的 ✗
-            //     （实测：download.png/setting.png 是**纯白** glyph，放浅色栏上直接"消失" ✗）
-            //     ⇒ 两个动作按钮改用**内置矢量名**（"download"/"settings"）⇒ 跟着这个色走、永不会白 ✓
-            icon_color: if cdk then SDL3.darken(cth.txt, 64) else #3C414BFF,
-            sep_color: if cdk then cth.sep else #D5D8DFFF,     // 发丝分隔线
-            hover_color: if cdk then cth.bgHover else #D9DBE3FF,
-            close_hover_color: if cdk then cth.btnDanger else #FDE7E9FF,
-            actions: [
-                {id: "download", icon: "download", tip: "下载勾选的歌（打开下载窗口；已开着就切到前台）"},
-                {id: "settings", icon: "settings", tip: "设置：并行下载线程数、默认是否带歌词"},
-                // ★ 「关于」放**最后**（= 最靠内、紧挨设置 ✓ 用户 2026-10-09：放设置旁边 ✓）
-                //   ⚠ 浅色用图片路径（按原色画）；黑夜模式图标是深色 glyph 看不清 ⇒ 换内置矢量 "info"（跟着 icon_color ✓）
-                {id: "about", icon: if cdk then "info" else iconAbout, tip: "关于：版本 / 致谢 / 免责声明"},
-                // ★ 2026-12-29（用户要求）：标题栏主题切换按钮（放在最左/最靠内，紧挨关于 ✓）
-                {id: "theme", icon: "sun", tip: if cdk then "切换到浅色模式（白昼）" else "切换到黑夜模式"}
-            ]
-        })
+        // ★ 2026-12-31：主窗口壳层改走 `.ui`（ui/main.ui）—— 左窄侧栏 + 右侧内容卡片 + 底部通栏播放条
+        //   · 标题栏配色/动作按钮、侧栏配色全部用**主题 token**（@bg_header / @bg_alt / @accent …），
+        //     换肤走 `ui.applyTheme(t)` ⇒ 一份 .ui 适配明暗两套（见 sdl_theme.tokenColor ✓）
+        //   · 搜索页 page0 / 播放条 pbar.box 仍由代码建，挂进 .ui 的占位 Panel（setLayoutPadded）✓
+        var ui0 = SDL3.load_ui("ui/main.ui")
+        if not ui0.win.ok {
+            print("[musicdl] 加载 ui/main.ui 失败：" + ui0.loadError + "\n")
+            return
+        }
+        uiWin = ui0
+        win = ui0.win
+        var tb0 = ui0.titleBar
+        if tb0 is TitleBar => tbv0 { titleBar = tbv0 }
+        titleBar.set_title("Leno 音乐下载器  v" + ver.APP_VERSION)
+        titleBar.set_title_icon(iconApp)
         titleBar.on_action(func(string id) {
             // 下载入口：判定 / 防重复 / 起线程都在那几处，这里只做"该说清的说清" ✓
             if id == "download" { onDownloadAction() }
@@ -1081,10 +1123,29 @@ struct MusicDlApp {
             eif id == "about" { onAbout() }
             eif id == "theme" { onToggleTheme() }
         })
-        win.add(titleBar)
-        float titleH = titleBar.get_h()
-
-        var root = SDL3.createVBox({pad_x: 12, pad_y: 10, spacing: 8})
+        // 侧栏底部版本号 + 「关于」图标按当前主题选（浅色用图片、黑夜模式用内置矢量 info）
+        var lblVer = ui0.label("lblSideVer")
+        if lblVer != null { lblVer.set_text("v" + ver.APP_VERSION) }
+        restyle_titlebar()
+        // ★ 2026-12-31：下载 / 音乐库 / 歌单导入 三个模块从独立窗口改为主窗口内容页 ——
+        //   把各自的占位 Panel + 切页回调交给它们（关页时回搜索页，与 Aria 浮层关闭同感 ✓）
+        var pnlDl = ui0.panel("pageDownload")
+        if pnlDl != null {
+            dlw.set_page_host(win, pnlDl, func() { show_page("download") }, func() { show_page("search") })
+        }
+        var pnlLib = ui0.panel("pageLibrary")
+        if pnlLib != null {
+            lw.set_page_host(win, pnlLib, func() { show_page("library") }, func() { show_page("search") })
+        }
+        var pnlImp = ui0.panel("pageImport")
+        if pnlImp != null {
+            iw.set_page_host(win, pnlImp, func() { show_page("import") }, func() { show_page("search") })
+        }
+        var pnlSet = ui0.panel("pageSettings")
+        if pnlSet != null {
+            dlswin.set_settings_page_host(win, pnlSet, cache_dir_now(),
+                func(DlSettings s) { onSettingsSaved(s) }, func() { show_page("search") })
+        }
 
         // ---- 搜索页：整页在 search_page.leno ✓ 这里只"建页 + 套初值 + 摆四行一表 + 接线" ----
         //   ★ 2026-12-18：榜单页退役后**搜索页直接铺满内容区**（不再有侧栏按钮与 TabControl）
@@ -1162,15 +1223,37 @@ struct MusicDlApp {
             page0.add(spg0.make_status_row(), {grow: 0, shrink: 0, align: 3})
         }
 
-        // ★ 2026-12-18：搜索页直接铺满内容区（原侧栏导航 + TabControl 随榜单页退役一并去掉 ✓）
-        //   —— 窗口缩放时页内跟着重排 ✓（VBox 布局驱动，不用一行绝对坐标）
-        root.add(page0, {grow: 1, shrink: 1, align: 3})
+        // ★ 2026-12-31：搜索页挂进 .ui 壳层的内容卡片（pageSearch Panel）——
+        //   Panel.setLayoutPadded 每帧把 page0 同步到面板内区（四周留 10px 内边距）✓
+        if uiWin is UiWindow => u0 {
+            var host = u0.panel("pageSearch")
+            if host != null { host.setLayoutPadded(page0, 10.0) }
+            // 侧栏导航：搜索常驻本页；其余三项先沿用现有独立窗口/浮层（下一步再逐页并入）
+            u0.bind({
+                "on_nav_search": func() {
+                    show_page("search")
+                    stateLbl.set_text("搜索：输入关键词，多音源并行搜索")
+                    SDL3.markFrameRedraw()
+                },
+                "on_nav_download": func() { openDownloadPage() },
+                "on_nav_library": func() { openLibraryWindow() },
+                "on_nav_import": func() { openImportWindow() },
+                "on_side_theme": func() { onToggleTheme() },
+                "on_side_settings": func() { onSettings() },
+                "on_side_about": func() { onAbout() }
+            })
+        }
 
           // ---- 播放条（★ 2026-10-09：放在页面**外面** ⇒ 窗口缩放/重排不打断播放 ✓）----
                 //   它自带两行：① 歌名 + 进度 + 时间  ② 上一首/播放/下一首/循环 + 音量 + 重扫 + 序号
                 //   目录 = 输出目录（downloads/ ⇒ 播的是已下好的本地文件 ✓）
-           pbar = pb.create_player_bar(outdir, imgDir, stateLbl)
-                root.add(pbar.box, {grow: 0, shrink: 0, align: 3})
+           var pbar0 = pb.create_player_bar(outdir, imgDir, stateLbl)
+           pbar = pbar0
+                // ★ 2026-12-31：播放条挂进 .ui 壳层底部的通栏占位（playerHost，clip:false 让浮层能向上弹出）
+                if uiWin is UiWindow => u1 {
+                    var ph = u1.panel("playerHost")
+                    if ph != null { ph.setLayoutPadded(pbar0.box, 0.0) }
+                }
 
                 // ---- 下载编排 + 边下边播（★ 2026-10-11 整块搬去 dl_flow.leno ⇒ 这里只建 + 接线 ✓）----
                 //   ⚠ 得在 stateLbl（搜索页建 ✓）与 pbar 都就位**之后**建 —— 同 busyBar 那次的教训 ✓
@@ -1182,7 +1265,18 @@ struct MusicDlApp {
                 fl0.set_dl_worker(dl_worker_shard)
                 flow = fl0
 
-        win.setRootAt(root, 0, titleH)
+        // ★ 2026-12-31：初始只显示搜索页（其余页 Panel 先藏起来）；侧栏高亮也在这里刷一次 ✓
+        show_page("search")
+        // 自检钩子：DPAGE=download|library|import 启动就切到该内容页（配 DSHOT 截图核对 ✓）
+        var dpv = _env("DPAGE")
+        if dpv != null {
+            string pn = _str(dpv)
+            if pn == "download" { openDownloadPage() }
+            eif pn == "library" { openLibraryWindow() }
+            eif pn == "import" { openImportWindow() }
+            eif pn == "settings" { onSettings() }
+            eif pn == "about" { onAbout() }
+        }
     }
 
 
@@ -1231,6 +1325,8 @@ struct MusicDlApp {
             winW = sz0.w
             winH = sz0.h
             mark_dirty()
+            // ★ 2026-12-31：关于页按新宽度重新折行（片段文本是动态填的 ⇒ 要重算行高 ✓）
+            if curPage == "about" { dlabout.set_about_width(_float(sz0.w) - 276.0) }
         }
         // ★ 播放条的浮层先看事件：它开着时，点别处 / 按 ESC 由它收起（= 失去焦点即收 ✓）
         //   ⚠ 必须排在下面"ESC 关窗口"**之前**：否则开着歌单按 ESC 会直接退程序 ✗
@@ -1312,28 +1408,11 @@ struct MusicDlApp {
         int h0 = dlset.WIN_H_DEF
         if cfg.winW > 0 { w0 = cfg.winW }
         if cfg.winH > 0 { h0 = cfg.winH }
-        win = SDL3.createWindow({title: "Leno 音乐下载器", w: w0, h: h0, flags: 0x20})
-        if not win.ok {
-            SDL3.ttfQuit()
-            return
-        }
-        win.setMinSize(780, 460)
         // 尺寸**快照**（退出前落盘用 ✓ 见 handleEvent 的 resize 分支）：别在退出时现问窗口 ✗
         winW = w0
         winH = h0
-
-        // 窗口 / 任务栏图标（运行时）：**PNG 直接可用** ✓（`win.setIcon` 内部会把像素拷进窗口
-        //   ⇒ 拷完即可释放 surface ✓）
-        //   ⚠ 这跟"打包进 exe 的图标"是两码事：exe 那个**只认 .ico** ✗
-        //     （见 docs/单文件打包使用指南.md §4.2：PNG/JPG 必须先转成 ICO 容器 ✓）
-        string appIcon = dirs.join(dirs.res_dir(), "images", "index.png")
-        if files.exists(appIcon) {
-            var iconSurf = SDL3.loadImage(appIcon)
-            if iconSurf != null {
-                win.setIcon(iconSurf)
-                SDL3.destroySurface(iconSurf)
-            }
-        }
+        // ★ 2026-12-31：窗口改由 .ui 壳层在 setupUI 里创建（默认尺寸/最小尺寸在 ui/main.ui），
+        //   这里不再 createWindow；图标/尺寸恢复放到 setupUI 之后（那时 win 才有值 ✓）
 
         // ★ 2026-12-26：系统托盘（图标与任务栏图标同一张 ✓；设置里可关 ✓ cfg.trayEnabled）
         //   创建失败（无托盘宿主等）⇒ trayOk=false ⇒ 关闭到托盘自动失效 ✓（不拦关闭 ✗）
@@ -1350,6 +1429,20 @@ struct MusicDlApp {
         //     下拉的选项要等搜完才填 ⇒ 那之前它只是"记着" ✓ 见 search_page 的 fmtPref 注释 ✓）
 
         setupUI()
+        if not win.ok {
+            SDL3.ttfQuit()
+            return
+        }
+        // ★ 2026-12-31：恢复上次记住的窗口尺寸（.ui 里是默认尺寸）；窗口 / 任务栏图标（运行时 PNG 直接可用 ✓）
+        win.setSize(w0, h0)
+        string appIcon = dirs.join(dirs.res_dir(), "images", "index.png")
+        if files.exists(appIcon) {
+            var iconSurf = SDL3.loadImage(appIcon)
+            if iconSurf != null {
+                win.setIcon(iconSurf)
+                SDL3.destroySurface(iconSurf)
+            }
+        }
         // ★ 2026-12-28：后台问服务端版本清单（不阻塞界面；有新版本在 onTick 里提示 ✓）
         updateCh = threads.channel(4)
         threads.start(check_update_worker, updateCh)
@@ -1410,7 +1503,7 @@ struct MusicDlApp {
 
         win.run(
             func(Event ev): bool { return handleEvent(ev) },
-            func(Renderer r) { }
+            func(Renderer r) { if uiWin is UiWindow => uw { r.clearColor(uw.bg) } }
         )
         // ★ 退出前收摊：**释放音频设备** ✓
         //   `player` 的 `Sound` 会占着 miniaudio 的设备与线程；不释放的话点退出可能"卡着" ✗

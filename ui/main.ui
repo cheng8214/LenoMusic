@@ -1,0 +1,339 @@
+{
+  "title": "LenoMusic",
+  "w": 1200,
+  "h": 740,
+  "min_w": 780,
+  "min_h": 480,
+  "bg": "@bg",
+  "resizable": true,
+  "titlebar": true,
+  "titlebar_h": 38,
+  "titlebar_title_align": "left",
+  "titlebar_title_pad": 14,
+  "titlebar_bg_color": "@bg_header",
+  "titlebar_text_color": "@txt",
+  "titlebar_icon_color": "@txt_dim",
+  "titlebar_hover_color": "@bg_hover",
+  "titlebar_close_hover_color": "@danger",
+  "titlebar_sep_color": "@sep",
+  "titlebar_title_icon_size": 20,
+  "titlebar_icon_size": 16,
+  "titlebar_actions": [
+    {"id": "download", "icon": "download", "tip": "下载勾选的歌（打开下载窗口；已开着就切到前台）"},
+    {"id": "settings", "icon": "settings", "tip": "设置：并行下载线程数、默认是否带歌词"},
+    {"id": "about", "icon": "info", "tip": "关于：版本 / 致谢 / 免责声明"},
+    {"id": "theme", "icon": "sun", "tip": "切换到黑夜模式"}
+  ],
+  "children": [
+    {
+      "id": "root",
+      "type": "VBox",
+      "x": 0,
+      "y": 0,
+      "w": 1200,
+      "h": 740,
+      "pad_x": 0,
+      "pad_y": 0,
+      "spacing": 0,
+      "children": [
+        {
+          "id": "body",
+          "type": "HBox",
+          "basis": 0,
+          "grow": 1,
+          "shrink": 1,
+          "pad_x": 0,
+          "pad_y": 0,
+          "spacing": 0,
+          "children": [
+            {
+              "id": "sidebar",
+              "type": "VBox",
+              "basis": 188,
+              "grow": 0,
+              "shrink": 0,
+              "pad_x": 10,
+              "pad_y": 14,
+              "spacing": 6,
+              "bg_color": "@bg_alt",
+              "children": [
+                {
+                  "id": "lblBrand",
+                  "type": "Label",
+                  "text": "LenoMusic",
+                  "font_size": 18,
+                  "font_style": 1,
+                  "text_color": "@txt",
+                  "align": 3,
+                  "w": 188,
+                  "h": 26
+                },
+                {
+                  "id": "lblBrandSub",
+                  "type": "Label",
+                  "text": "音乐下载 · 边下边播",
+                  "font_size": 11.5,
+                  "text_color": "@txt_dim",
+                  "truncate": 1,
+                  "align": 3,
+                  "w": 188,
+                  "h": 18
+                },
+                {
+                  "id": "sideSepTop",
+                  "type": "Separator",
+                  "color": "@sep",
+                  "align": 3,
+                  "w": 188,
+                  "h": 1
+                },
+                {
+                  "id": "lblNavCap",
+                  "type": "Label",
+                  "text": "工作区",
+                  "font_size": 11,
+                  "text_color": "@txt_dim",
+                  "align": 3,
+                  "w": 188,
+                  "h": 18
+                },
+                {
+                  "id": "btnNavSearch",
+                  "type": "Button",
+                  "text": "搜索",
+                  "font_size": 13.5,
+                  "h": 38,
+                  "radius": 9,
+                  "align": 3,
+                  "bg_color": "@accent",
+                  "text_color": "@txt_on_accent",
+                  "hover_color": "@accent_focus",
+                  "border_color": "@accent",
+                  "on": {"click": "on_nav_search"}
+                },
+                {
+                  "id": "btnNavDownload",
+                  "type": "Button",
+                  "text": "下载",
+                  "font_size": 13.5,
+                  "h": 38,
+                  "radius": 9,
+                  "align": 3,
+                  "bg_color": "@bg_alt",
+                  "text_color": "@txt",
+                  "hover_color": "@bg_hover",
+                  "border_color": "@border",
+                  "on": {"click": "on_nav_download"}
+                },
+                {
+                  "id": "btnNavLibrary",
+                  "type": "Button",
+                  "text": "音乐库",
+                  "font_size": 13.5,
+                  "h": 38,
+                  "radius": 9,
+                  "align": 3,
+                  "bg_color": "@bg_alt",
+                  "text_color": "@txt",
+                  "hover_color": "@bg_hover",
+                  "border_color": "@border",
+                  "on": {"click": "on_nav_library"}
+                },
+                {
+                  "id": "btnNavImport",
+                  "type": "Button",
+                  "text": "歌单导入",
+                  "font_size": 13.5,
+                  "h": 38,
+                  "radius": 9,
+                  "align": 3,
+                  "bg_color": "@bg_alt",
+                  "text_color": "@txt",
+                  "hover_color": "@bg_hover",
+                  "border_color": "@border",
+                  "on": {"click": "on_nav_import"}
+                },
+                {
+                  "id": "sideSpacer",
+                  "type": "Label",
+                  "text": "",
+                  "grow": 1,
+                  "shrink": 1,
+                  "align": 3,
+                  "w": 188,
+                  "h": 10
+                },
+                {
+                  "id": "sideSepBottom",
+                  "type": "Separator",
+                  "color": "@sep",
+                  "align": 3,
+                  "w": 188,
+                  "h": 1
+                },
+                {
+                  "id": "btnSideTheme",
+                  "type": "Button",
+                  "text": "切换主题",
+                  "font_size": 12.5,
+                  "h": 34,
+                  "radius": 8,
+                  "align": 3,
+                  "bg_color": "@bg_alt",
+                  "text_color": "@txt",
+                  "hover_color": "@bg_hover",
+                  "border_color": "@border",
+                  "on": {"click": "on_side_theme"}
+                },
+                {
+                  "id": "btnSideSettings",
+                  "type": "Button",
+                  "text": "设置",
+                  "font_size": 12.5,
+                  "h": 34,
+                  "radius": 8,
+                  "align": 3,
+                  "bg_color": "@bg_alt",
+                  "text_color": "@txt",
+                  "hover_color": "@bg_hover",
+                  "border_color": "@border",
+                  "on": {"click": "on_side_settings"}
+                },
+                {
+                  "id": "btnSideAbout",
+                  "type": "Button",
+                  "text": "关于",
+                  "font_size": 12.5,
+                  "h": 34,
+                  "radius": 8,
+                  "align": 3,
+                  "bg_color": "@bg_alt",
+                  "text_color": "@txt",
+                  "hover_color": "@bg_hover",
+                  "border_color": "@border",
+                  "on": {"click": "on_side_about"}
+                },
+                {
+                  "id": "lblSideVer",
+                  "type": "Label",
+                  "text": "",
+                  "font_size": 11,
+                  "text_color": "@txt_dim",
+                  "align": 2,
+                  "w": 188,
+                  "h": 16
+                }
+              ]
+            },
+            {
+              "id": "mainCol",
+              "type": "VBox",
+              "basis": 0,
+              "grow": 1,
+              "shrink": 1,
+              "pad_x": 14,
+              "pad_y": 12,
+              "spacing": 8,
+              "children": [
+                {
+                  "id": "pageStack",
+                  "type": "AnchorBox",
+                  "basis": 0,
+                  "grow": 1,
+                  "shrink": 1,
+                  "pad_x": 0,
+                  "pad_y": 0,
+                  "children": [
+                    {
+                      "id": "pageSearch",
+                      "type": "Panel",
+                      "left": 0,
+                      "top": 0,
+                      "right": 0,
+                      "bottom": 0,
+                      "bg_color": "@bg",
+                      "border_color": "@border",
+                      "radius": 12,
+                      "clip": false
+                    },
+                    {
+                      "id": "pageDownload",
+                      "type": "Panel",
+                      "left": 0,
+                      "top": 0,
+                      "right": 0,
+                      "bottom": 0,
+                      "bg_color": "@bg",
+                      "border_color": "@border",
+                      "radius": 12,
+                      "clip": false
+                    },
+                    {
+                      "id": "pageLibrary",
+                      "type": "Panel",
+                      "left": 0,
+                      "top": 0,
+                      "right": 0,
+                      "bottom": 0,
+                      "bg_color": "@bg",
+                      "border_color": "@border",
+                      "radius": 12,
+                      "clip": false
+                    },
+                    {
+                      "id": "pageImport",
+                      "type": "Panel",
+                      "left": 0,
+                      "top": 0,
+                      "right": 0,
+                      "bottom": 0,
+                      "bg_color": "@bg",
+                      "border_color": "@border",
+                      "radius": 12,
+                      "clip": false
+                    },
+                    {
+                      "id": "pageSettings",
+                      "type": "Panel",
+                      "left": 0,
+                      "top": 0,
+                      "right": 0,
+                      "bottom": 0,
+                      "bg_color": "@bg",
+                      "border_color": "@border",
+                      "radius": 12,
+                      "clip": false
+                    },
+                    {
+                      "id": "pageAbout",
+                      "type": "Panel",
+                      "left": 0,
+                      "top": 0,
+                      "right": 0,
+                      "bottom": 0,
+                      "bg_color": "@bg",
+                      "border_color": "@border",
+                      "radius": 12,
+                      "clip": false
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "playerHost",
+          "type": "Panel",
+          "basis": 64,
+          "grow": 0,
+          "shrink": 0,
+          "bg_color": "@bg_alt",
+          "border": false,
+          "radius": 0,
+          "clip": false
+        }
+      ]
+    }
+  ]
+}

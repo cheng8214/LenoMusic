@@ -24,7 +24,7 @@ import "../core/dl_history.leno" as hist      // ★ 2026-12-02：批量改名�
 import "../core/dl_engine.leno" as eng       // 文件名顺序 / 历史 label → 基名
 import "../core/name_template.leno" as ntpl
 import "../core/plugin_provider.leno" as plug // ★ 2026-12-31：设置里检查/切换音源版本
-use SDL3.(Window, OverlayDialog, Label, Button, SpinBox, CheckBox, Edit, HBox, VBox, ComboBox, ScrollView, Theme, Timer)
+use SDL3.(Window, OverlayDialog, Label, Button, SpinBox, CheckBox, Edit, HBox, VBox, ComboBox, ScrollView, Theme, Timer, Panel)
 use cfg.DlSettings
 
 // 缓存目录里**直接**文件的总大小（不递归；试听缓存目前是平铺 ✓）
@@ -63,9 +63,14 @@ func clear_cache(string d): int {
     return n
 }
 
-// 单例浮层（见文件头：只创建一次，body 每次重建）
-OverlayDialog? gDlg = null
-bool gOpen = false
+// ★ 2026-12-31：设置从「窗口内浮层」改成**主窗口内容页**（pageSettings）——
+//   每次打开重建 body 并挂进占位 Panel（控件挂在主窗口树里 ⇒ 换肤由主窗口统一重刷 ✓）
+Window gHost
+Panel? gPanel = null
+string gDefaultCache = ""
+func(DlSettings):void gOnSaved = null
+func():void gOnClose = null
+bool gSrcOpen = false                // 设置页当前是否显示（音源轮询据此自停 ✓）
 
 // ===== 音源版本管理（设置「音源」页；异步请求用主窗口定时器轮询 channel）=====
 Timer? gSrcTimer = null
@@ -86,25 +91,33 @@ func stop_src_poll() {
     }
 }
 
-func ensure_overlay(Window parent): OverlayDialog {
-    if gDlg is OverlayDialog => d { return d }
-    OverlayDialog d = SDL3.createOverlayDialog({w: 600, h: 470, title: "设置", title_size: 14, scrim: 60})
-    // ✕ / ESC / 点遮罩 ⇒ 统一走这里（取消；下次还能再开 ✓）
-    d.on_close(func() { gOpen = false; stop_src_poll() })
-    parent.addOverlayDialog(d)
-    gDlg = d
-    return d
+// 注册设置页宿主（主窗口加载 .ui 后调用一次）
+export func set_settings_page_host(Window host, Panel panel, string defaultCache,
+                                   func(DlSettings):void onSaved, func():void onClose) {
+    gHost = host
+    gPanel = panel
+    gDefaultCache = defaultCache
+    gOnSaved = onSaved
+    gOnClose = onClose
 }
 
-// 打开设置浮层。onSaved 在"保存成功且已写盘"后回调（调用方据此重读配置、刷新界面 ✓）
-export func show_settings_overlay(Window parent, string defaultCache, func(DlSettings):void onSaved) {
-    if gOpen { return }                    // 连点齿轮不该叠出两个
+// 显示设置页（每次调用按当前配置重建 body → 挂进 pageSettings）
+export func show_settings_page() {
     stop_src_poll()
-    gOpen = true
-    OverlayDialog ov = ensure_overlay(parent)
-    ov.set_body(build_body(parent, defaultCache, ov, onSaved))
-    ov.show()
+    if gPanel is Panel => p {
+        VBox body = build_body(gHost, gDefaultCache,
+            func() { if gOnClose != null { gOnClose() } },
+            func(DlSettings s) { if gOnSaved != null { gOnSaved(s) } })
+        p.setLayoutPadded(body, 0.0)
+        gSrcOpen = true
+    }
     SDL3.markFrameRedraw()
+}
+
+// 离开设置页（主界面切走时调：停掉音源版本检查轮询 ✓）
+export func leave_settings_page() {
+    gSrcOpen = false
+    stop_src_poll()
 }
 
 // ★ 2026-12-31：设置「音源」页（单独成函数，避免 build_body 局部量过多）
@@ -223,7 +236,7 @@ func build_source_page(int dw, float wrapW, Window parent, Label note): VBox {
     func start_src_poll() {
         if gSrcTimer != null { return }
         gSrcTimer = parent.addTimer(120, func() {
-            if not gOpen { stop_src_poll(); return }
+            if not gSrcOpen { stop_src_poll(); return }
             var ch = gSrcCh
             if ch == null { return }
             var mm = ch.try_receive()
@@ -315,7 +328,7 @@ func build_source_page(int dw, float wrapW, Window parent, Label note): VBox {
 // ★ 2026-12-07：正文放 ScrollView、按钮固定底部 —— 跟随系统字体缩放后（125% / 150%）
 //   本来会把说明行和按钮挤在一起 ✗；现在内容多了就滚，按钮永远点得到 ✓
 // ★ 2026-12-28：正文再按 下载 / 界面 / 缓存 分成三个 Tab 页（每页内部仍可滚动 ✓）
-func build_body(Window parent, string defaultCache, OverlayDialog ov, func(DlSettings):void onSaved): VBox {
+func build_body(Window parent, string defaultCache, func():void onClose, func(DlSettings):void onSaved): VBox {
     int dw = 600
     int dh = 430                              // 正文区高（卡片 470 = 标题行 40 + 正文 430）
     var body = SDL3.createVBox({x: 0, y: 0, w: dw - 4, h: dh, pad_x: 16, pad_y: 8, spacing: 8})
@@ -715,7 +728,7 @@ func build_body(Window parent, string defaultCache, OverlayDialog ov, func(DlSet
         })
     })
     // 取消 = 收起浮层（✕ / ESC / 点遮罩也走 on_close）
-    cancelBtn.on_click(func() { ov.close() })
+    cancelBtn.on_click(func() { onClose() })
     okBtn.on_click(func() {
         // ⚠ 必须**从当前配置起手**再改这几项（读-改-写 ✓ 否则会把其它字段抹成默认）
         DlSettings s = cfg.load()
@@ -773,10 +786,10 @@ func build_body(Window parent, string defaultCache, OverlayDialog ov, func(DlSet
         if cfg.save(s) {
             eng.set_name_order(s.nameorder)      // 新下载立即按新顺序落盘 ✓
             eng.set_lyric_mode(s.lyricmode)      // 歌词模式同理（下一首生效）✓
-            gOpen = false                        // 保存这条路不经过 on_close，防重入标记要手动放行 ✓
+            gSrcOpen = false                     // 保存后离开设置页：音源轮询自停 ✓
             stop_src_poll()
             onSaved(s)
-            ov.hide()
+            onClose()
         } else {
             // 写盘失败要说清"存在哪儿"，否则用户只能看到"点了没反应" ✗
             note.set_text("保存失败（目录不可写？）：" + cfg.store_path())

@@ -33,8 +33,9 @@ export const int WIN_W_MIN = 780
 export const int WIN_H_MIN = 460
 export const int WIN_W_MAX = 10000   // 上限只为防脏值（手改配置文件不至于开出个怪窗口 ✓）
 export const int WIN_H_MAX = 10000
-export const int WIN_W_DEF = 1060    // 出厂尺寸（原先硬编码在 musicdl_gui 的 createWindow ✓ 挪到这儿）
-export const int WIN_H_DEF = 680
+// ★ 2026-12-31：侧栏布局（188px 侧栏 + 内容卡片）要的横向空间更大 ⇒ 出厂尺寸从 1060×680 调到 1200×740
+export const int WIN_W_DEF = 1200    // 出厂尺寸（原先硬编码在 musicdl_gui 的 createWindow ✓ 挪到这儿）
+export const int WIN_H_DEF = 740
 // 界面字号（★ 2026-12-02，用户反馈：笔记本小屏字太大）：百分比，100 = 标准
 export const int FONT_MIN = 80
 export const int FONT_MAX = 120

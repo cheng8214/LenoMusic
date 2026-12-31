@@ -1,22 +1,20 @@
-// dl_about_win.leno — 「关于」浮层（SDL3）
+// dl_about_win.leno — 「关于」页（SDL3 · ★ 2026-12-31 起改为**内容页 + 独立 .ui 片段**）
 //
-// 入口：标题栏右侧那个 ⓘ（`images/about.png` ✓ 见 musicdl_gui 的 `actions`）→ `show_about_overlay(win)` ✓
-// ★ 2026-12-02：从「独立模态窗口」改成**窗口内浮层**（OverlayDialog，与设置同款）。
-//   为什么：少一个 OS 窗口（任务栏/Alt-Tab），且 DSHOT 能截到它（独立窗口截不到 ✓）。
-//   浮层只创建一次，body 只建一次（文案是常量，不需要重建 ✓）；✕ / ESC / 点遮罩都可关。
+// 为什么改：用户要求设置/关于不要再弹浮层，且页面内部布局走 `.ui`（参考 Aria 的单窗口页面）。
+//   · 布局在 `ui/page_about.ui`（一份 .ui：标题 / 版本 / 致谢 / 免责声明 / LenoLang 发行信息 / 关闭）
+//   · 本文件只管**动态文案**（版本号、致谢列表等常量）+ 链接点击 → 系统浏览器 + 关闭回调
+//   · 片段靠框架 `SDL3.load_ui_fragment` 载入，`UiWindow.mount(panel)` 挂进 pageAbout 占位 Panel ✓
 // 内容三块：这是什么 / 致谢 / 免责声明 —— 后两块的口径与 README 第八、九节**同一套**（改一处看另一处 ✓）
 import "SDL3" as SDL3
-import dirs
-import "Sys" as Sys          // ★ 2026-12-02：发行页链接点一下用系统浏览器打开
+import "Sys" as Sys          // 发行页链接点一下用系统浏览器打开
 import "../core/dl_version.leno" as ver  // ★ 2026-12-28：版本号唯一事实来源（CLI/标题栏/关于同源 ✓）
-use SDL3.(Window, OverlayDialog, VBox, ScrollView, LinkButton, Theme, Color)
+use SDL3.(Panel, UiWindow, Theme, VBox)
 
 const APP_VERSION = ver.APP_VERSION
 
 // ==================== LenoLang 发行信息（★ 2026-12-02 用户要求）====================
 //   "关于"里顺带介绍本应用所用的语言运行时最新发行版与下载入口 ✓
 //   ⚠ 版本号/下载地址是**公告里的原样**，发新版时改这一段即可（别散落在文案里 ✗）
-//   ★ 2026-12-29：随 LenoLang v0.5.3（2026-12-27 发布）更新 —— 原 v0.5.0 的说明已过时 ✓
 const LANG_VERSION = "0.5.3"
 const Array[string] LANG_NOTES = [
     "· 交叉打包：leno -p --pack-target=linux-x64 在 Windows 直接产 Linux ELF（反向同理），LenoIDE 打包选项可选平台",
@@ -60,9 +58,6 @@ const Array[string] DISCLAIMER = [
     "· 若权利人认为本工具不妥，请联系作者删除。"
 ]
 
-// ★ 2026-12-29：次要文字色 / 分隔线色改为跟随当前主题（见 build_body 的 cDim / cLine）；
-//   原来写死浅色 #5A5A5A / #D5D8DF ⇒ 黑夜模式下文字发糊、分隔线刺眼 ✗
-
 // 数组 → 多行文本（Label 认 `\n` ✓ 见 sdl_label 的 wrap/多行那条路 ✓）
 func joinlines(Array[string] ls): string {
     string s = ""
@@ -73,106 +68,71 @@ func joinlines(Array[string] ls): string {
     return s
 }
 
-// 应用图标（标题栏那个同款 ✓）：同样走 `res_dir()` —— 打包后资源在缓存目录，
-//   用 `script_dir()` 会取不到（见 musicdl_gui 那三条 ⚠ 的同一条理由 ✓）
-func appicon(): string {
-    return dirs.join(dirs.join(dirs.res_dir(), "images"), "index.png")
+// ==================== 页面单例（布局在 ui/page_about.ui；只挂一次）====================
+UiWindow? gFrag = null
+func():void gOnClose = null
+bool gMounted = false
+
+// 挂载「关于」页到 pageAbout 占位 Panel（幂等）；wrapW = 正文折行宽（由主界面按窗口宽算）✓
+export func ensure_about_page(Panel panel, float wrapW, func():void onClose): bool {
+    gOnClose = onClose
+    if gMounted {
+        if gFrag is UiWindow => f0 { f0.mount(panel) }
+        set_about_width(wrapW)
+        return true
+    }
+    UiWindow f = SDL3.load_ui_fragment("ui/page_about.ui")
+    if f.root == null {
+        print("[musicdl] 加载 ui/page_about.ui 失败：" + f.loadError + "\n")
+        return false
+    }
+    // 动态文案（常量在文件顶部，改字不用动 .ui ✓）
+    var t0 = f.label("lblAboutTitle")
+    if t0 != null { t0.set_text("关于 Leno 音乐下载器") }
+    var v0 = f.label("lblAboutVer")
+    if v0 != null {
+        v0.set_text("v" + APP_VERSION + " · Apache-2.0 许可 · 搜索 / 试听 / 下载 / 播放（GUI 与 CLI 共用同一套引擎）")
+    }
+    var cr0 = f.label("lblCredits")
+    if cr0 != null { cr0.set_text(joinlines(CREDITS)) }
+    var dc0 = f.label("lblDisclaimer")
+    if dc0 != null { dc0.set_text(joinlines(DISCLAIMER)) }
+    var lt0 = f.label("lblLangTitle")
+    if lt0 != null { lt0.set_text("开发环境 · LenoLang v" + LANG_VERSION + " 已发布") }
+    var ln0 = f.label("lblLangNotes")
+    if ln0 != null { ln0.set_text(joinlines(LANG_NOTES)) }
+    f.bind({
+        "on_link_site": func() { Sys.openWith(LANG_URL_SITE) },
+        "on_link_zip": func() { Sys.openWith(LANG_URL_ZIP) },
+        "on_link_gitee": func() { Sys.openWith(LANG_URL_GITEE) },
+        "on_link_github": func() { Sys.openWith(LANG_URL_GITHUB) },
+        "on_about_close": func() { if gOnClose != null { gOnClose() } }
+    })
+    gFrag = f
+    gMounted = true
+    f.mount(panel)
+    set_about_width(wrapW)
+    return true
 }
 
-// 单例浮层（文案是常量 ⇒ body 只建一次）
-OverlayDialog? gDlg = null
-bool gOpen = false
-
-func ensure_overlay(Window parent): OverlayDialog {
-    if gDlg is OverlayDialog => d { return d }
-    // ★ 2026-12-29：窗口从 560×440 放大到 700×560（文案/致谢变多，读起来不挤 ✓）
-    OverlayDialog d = SDL3.createOverlayDialog({w: 700, h: 560, title: "关于 Leno 音乐下载器", title_size: 14, scrim: 60})
-    d.on_close(func() { gOpen = false })
-    parent.addOverlayDialog(d)
-    gDlg = d
-    return d
+// 按可用宽度设置折行宽并重新量高（★ 2026-12-31：.ui 片段建时文案为空，填完要 remeasure ✓）
+export func set_about_width(float wrapW) {
+    if not gMounted { return }
+    if gFrag is UiWindow => f {
+        float ww = wrapW
+        if ww < 260.0 { ww = 260.0 }
+        for ["lblAboutVer", "lblCredits", "lblDisclaimer", "lblLangNotes"] to id {
+            var l = f.label(id)
+            if l != null { l.set_wrap_w(ww) }
+        }
+        var body = f.find("aboutBody")
+        if body is VBox => vb { vb.remeasure() }
+        var root = f.find("aboutRoot")
+        if root is VBox => vr { vr.remeasure() }
+    }
 }
 
-// 打开「关于」浮层（纯展示 ⇒ 没有返回值 ✓）
-export func show_about_overlay(Window parent) {
-    if gOpen { return }
-    gOpen = true
-    OverlayDialog ov = ensure_overlay(parent)
-    ov.set_body(build_body(ov))
-    ov.show()
-    SDL3.markFrameRedraw()
-}
-
-func build_body(OverlayDialog ov): VBox {
-    Theme bth = SDL3.getTheme()
-    Color cDim = bth.txtDim
-    Color cLine = bth.sep
-    int dw = 700
-    int dh = 520
-    // ★ 2026-12-02：内容加了「LenoLang 发行信息」后超过卡片高度 ⇒ 正文放 ScrollView（底部关闭按钮固定 ✓）
-    var body = SDL3.createVBox({x: 0, y: 0, w: dw - 4, h: dh, pad_x: 18, pad_y: 10, spacing: 8})
-    ScrollView sv = SDL3.createScrollView({w: dw - 36, h: dh - 60, border: false, bar_w: 8.0,
-                                           bg_color: #00000000})
-    var root = SDL3.createVBox({x: 0, y: 0, w: dw - 52, h: 1, pad_x: 4, pad_y: 0, spacing: 8})
-
-    float innerW = _float(dw - 56)       // 正文折行宽度（滚动条 8 + 两侧 pad ✓）
-
-    // ---- ① 头部：图标 + 名称 + 版本（图标与两行文字**同一行**、交叉轴居中 ✓）----
-    var head = SDL3.createHBox({h: 46, pad_x: 0, pad_y: 0, spacing: 12})
-    head.add(SDL3.createImageView({w: 44, h: 44, image_path: appicon()}),
-             {grow: 0, shrink: 0, basis: 44, align: 1})
-    var htext = SDL3.createVBox({pad_x: 0, pad_y: 0, spacing: 2})
-    htext.add(SDL3.createLabel({text: "Leno 音乐下载器", font_size: 18}), {grow: 0, shrink: 0, align: 0})
-    htext.add(SDL3.createLabel({text: "v" + APP_VERSION + " · Apache-2.0 许可 · 搜索 / 试听 / 下载 / 播放（GUI 与 CLI 共用同一套引擎）",
-                                font_size: 11, text_color: cDim, wrap: true, wrap_w: innerW - 56.0}),
-              {grow: 0, shrink: 0, align: 0})
-    head.add(htext, {grow: 1, shrink: 1, align: 1})
-    root.add(head, {grow: 0, shrink: 0, align: 3})
-
-    // ---- ② 致谢 ----
-    root.add(SDL3.createSeparator({w: 100, color: cLine}), {grow: 0, shrink: 0, align: 3})
-    root.add(SDL3.createLabel({text: "致谢（这份工具的每一块都不是凭空来的）", font_size: 13}),
-             {grow: 0, shrink: 0, align: 0})
-    root.add(SDL3.createLabel({text: joinlines(CREDITS), font_size: 12, text_color: cDim,
-                               wrap: true, wrap_w: innerW}),
-             {grow: 0, shrink: 0, align: 0})
-
-    // ---- ③ 免责声明 ----
-    root.add(SDL3.createSeparator({w: 100, color: cLine}), {grow: 0, shrink: 0, align: 3})
-    root.add(SDL3.createLabel({text: "免责声明", font_size: 13}), {grow: 0, shrink: 0, align: 0})
-    root.add(SDL3.createLabel({text: joinlines(DISCLAIMER), font_size: 12, text_color: cDim,
-                               wrap: true, wrap_w: innerW}),
-             {grow: 0, shrink: 0, align: 0})
-
-    // ---- ④ 开发环境：LenoLang 最新发行版（★ 2026-12-02）----
-    root.add(SDL3.createSeparator({w: 100, color: cLine}), {grow: 0, shrink: 0, align: 3})
-    root.add(SDL3.createLabel({text: "开发环境 · LenoLang v" + LANG_VERSION + " 已发布", font_size: 13}),
-             {grow: 0, shrink: 0, align: 0})
-    root.add(SDL3.createLabel({text: joinlines(LANG_NOTES), font_size: 12, text_color: cDim,
-                               wrap: true, wrap_w: innerW}),
-             {grow: 0, shrink: 0, align: 0})
-    root.add(link("官网下载页（s4.v100.vip:19416/download.html）", LANG_URL_SITE),
-             {grow: 0, shrink: 0, align: 0})
-    root.add(link("Windows x64 直链（29.0 MB）", LANG_URL_ZIP), {grow: 0, shrink: 0, align: 0})
-    root.add(link("Gitee 发行页", LANG_URL_GITEE), {grow: 0, shrink: 0, align: 0})
-    root.add(link("GitHub 发行页", LANG_URL_GITHUB), {grow: 0, shrink: 0, align: 0})
-    root.add(SDL3.createLabel({text: "（链接点击后用系统默认浏览器打开 ✓）", font_size: 11, text_color: cDim}),
-             {grow: 0, shrink: 0, align: 0})
-
-    // ---- ⑤ 按钮行：固定在最下面（正文滚动，按钮不动 ✓）----
-    var closeBtn = SDL3.createButton({w: 100, h: 32, text: "关闭", type: "primary", font_size: 13})
-    var btnRow = SDL3.dialogButtonRow([closeBtn], 10)
-    closeBtn.on_click(func() { ov.close() })
-    sv.set_content(root)
-    body.add(sv, {grow: 1, shrink: 1, align: 3})
-    body.add(btnRow, {grow: 0, shrink: 0, align: 3})
-    return body
-}
-
-// 一个可点的外链（LinkButton 的 url 只用于显示/记录 ⇒ 必须自己绑 on_click ✓ 见 Aria ui_kit.link）
-func link(string text, string url): LinkButton {
-    LinkButton lk = SDL3.createLinkButton({text: text, url: url, font_size: 12,
-                                           underline: true, tip: "点击在浏览器中打开：" + url})
-    lk.on_click(func() { Sys.openWith(url) })
-    return lk
+// 换肤：片段没有自己的 Window ⇒ 主窗口 applyTheme 之后补调本函数重刷 token 颜色 ✓
+export func refresh_about_theme(Theme t) {
+    if gFrag is UiWindow => f { f.applyTheme(t) }
 }
