@@ -163,6 +163,8 @@ struct MusicDlApp {
     UiWindow? uiWin = null
     // ★ 2026-12-31：当前内容页（search / download / library / import）—— 参考 Aria 单窗口侧栏导航
     string curPage = "search"
+    // ★ 2026-12-31：侧栏「下载」按钮角标显示剩余在下的首数（-1 = 尚未同步）
+    int dlNavRem = -1
     TitleBar titleBar
     Button dirBtn
     CheckBox lyricBox            // 「同时下载歌词」：**本文件建**（值来自设置 ✓）⇒ 交搜索页摆进操作行 ✓
@@ -431,6 +433,27 @@ struct MusicDlApp {
             if page is SearchPage => sp6 { sp6.tick() }
             // 下载窗口点了"开始" ⇒ 由 dl_flow 起线程（worker 是本文件的函数值 ✓）+ 排空通道刷窗口 ✓
             if flow is DlFlow => f { f.tick_download() }
+            // ★ 2026-12-31：侧栏「下载」角标 = 剩余还在下的首数（下载中/暂停/后台都算 ✓）
+            if flow is DlFlow => f9 {
+                int rem = 0
+                var dv9 = f9.dl_ref()
+                if dv9 is DlWindow => dw9 {
+                    if dw9.started and not dw9.finished {
+                        rem = dw9.jobs.len() - dw9.done - dw9.fail
+                        if rem < 0 { rem = 0 }
+                    }
+                }
+                if rem != dlNavRem {
+                    dlNavRem = rem
+                    if uiWin is UiWindow => u9 {
+                        var nb = u9.button("btnNavDownload")
+                        if nb != null {
+                            nb.set_badge(if rem > 0 then _str(rem) else "")
+                            SDL3.markFrameRedraw()
+                        }
+                    }
+                }
+            }
             // ★ 2026-12-31：标题栏下载图标已去掉（下载入口在侧栏「下载」）⇒ 不再刷标题栏动作
             // 播放条：同一拍推进（放完自动下一首 + 刷进度/时间/按钮态 ✓）
             if pbar is PlayerBar => b { b.tick() }
@@ -916,13 +939,29 @@ struct MusicDlApp {
                         b.set_text_color(t.txtOnAccent)
                         b.set_hover_color(t.accentFocus)
                         b.set_border_color(t.accent)
+                        b.set_image_tint(t.txtOnAccent)
                     } else {
                         b.set_bg_color(t.bgAlt)
                         b.set_text_color(t.txt)
                         b.set_hover_color(t.bgHover)
                         b.set_border_color(t.border)
+                        b.set_image_tint(t.txt)
                     }
                 }
+            }
+        }
+    }
+
+    // ★ 2026-12-31：侧栏导航按钮图标（颜色随主题：apply_nav_active 里设 image_tint）
+    func apply_nav_icons(UiWindow u, string imgDir) {
+        Array[string] ids = ["btnNavSearch", "btnNavDownload", "btnNavLibrary", "btnNavImport", "btnSideSettings", "btnSideAbout"]
+        Array[string] iconFiles = ["sousuo.png", "download.png", "music.png", "list.png", "setting.png", "about.png"]
+        for ids.len() to i {
+            var b = u.button(ids[i])
+            if b != null {
+                b.set_image(dirs.join(imgDir, iconFiles[i]))
+                b.set_image_size(18.0)
+                b.set_image_gap(8.0)
             }
         }
     }
@@ -1100,6 +1139,7 @@ struct MusicDlApp {
         var lblVer = ui0.label("lblSideVer")
         if lblVer != null { lblVer.set_text("v" + ver.APP_VERSION) }
         restyle_titlebar()
+        apply_nav_icons(ui0, imgDir)
         // ★ 2026-12-31：下载 / 音乐库 / 歌单导入 三个模块从独立窗口改为主窗口内容页 ——
         //   把各自的占位 Panel + 切页回调交给它们（关页时回搜索页，与 Aria 浮层关闭同感 ✓）
         var pnlDl = ui0.panel("pageDownload")
