@@ -422,7 +422,19 @@ export struct SearchPage {
         r.artist = s.artist
         r.album = s.album
         r.duration = eng.fmtduration(_int(s.duration))
-        r.ext = s.ext
+        // ★ 2026-12-31（参考社区 Web 版）：格式列显示更具体的音质 —— 有损按 大小/时长 估算码率（MP3 320K），
+        //   无损直接显示格式（FLAC/APE/WAV）；拿不到大小/时长则退回原扩展名 ✓
+        string ex = strings.to_lower(s.ext)
+        string ql = s.ext.to_upper()
+        if ex == "mp3" or ex == "m4a" or ex == "aac" or ex == "ogg" or ex == "opus" {
+            int dur = _int(s.duration)
+            if s.bytes > 0 and dur > 0 {
+                int kbps = s.bytes * 8 / dur / 1000
+                string base = if ex == "m4a" then "AAC" else ex.to_upper()
+                if kbps > 0 { ql = base + " " + _str(kbps) + "K" }
+            }
+        }
+        r.ext = ql
         r.size = s.sizetext
         // ★ 2026-12-25：老行/酷我行 src 可能为空（缺第 8 段）⇒ 显示名按 kuwo 回落，
         //   否则「来源」列对酷我结果显示空白（issue #10/#17 用户反馈“来源那列是空的”）
@@ -1282,7 +1294,7 @@ export struct SearchPage {
             //     的（侧栏 80 那会儿也超 30）⇒ 表现是**最右边「来源」被裁掉半截** ✗（加宽侧栏后更明显）
             //     现在合计 **928 ≤ 931** ⇒ 8 列全可见 ✓（改列宽时请照这个预算来 ✓）
             headers: search_headers(),      // 与 search_keys() 同序（见那两个函数的注释）
-            col_widths: [40.0, 280.0, 140.0, 140.0, 66.0, 66.0, 106.0, 90.0],
+            col_widths: [40.0, 276.0, 136.0, 136.0, 64.0, 94.0, 92.0, 90.0],
             aligns: [1, 0, 0, 0, 1, 1, 2, 1],
             header_aligns: [1, 0, 0, 0, 1, 1, 2, 1],
             check_col: 0,
