@@ -22,10 +22,10 @@
       "shrink": 0,
       "align": 3,
       "children": [
-        {"id": "btnSelAll", "type": "Button", "text": "全选", "basis": 68, "grow": 0, "shrink": 0, "align": 3, "h": 32, "font_size": 14},
-        {"id": "btnSelNone", "type": "Button", "text": "全不选", "basis": 68, "grow": 0, "shrink": 0, "align": 3, "h": 32, "font_size": 14}
+        {"id": "btnSelAll", "type": "Button", "text": "全选", "style": "dark", "basis": 68, "grow": 0, "shrink": 0, "align": 3, "h": 32, "font_size": 14},
+        {"id": "btnSelNone", "type": "Button", "text": "全不选", "style": "dark", "basis": 68, "grow": 0, "shrink": 0, "align": 3, "h": 32, "font_size": 14}
       ]
     },
-    {"id": "lblSearchCount", "type": "Label", "text": "已选 0 / 0 首", "font_size": 13, "grow": 0, "shrink": 1, "align": 2, "text_align": 2, "h": 20}
+    {"id": "lblSearchCount", "type": "Label", "text": "已选 0 / 0 首", "font_size": 13, "basis": 240, "grow": 0, "shrink": 1, "align": 1, "text_align": 0, "truncate": 1, "h": 20}
   ]
 }
