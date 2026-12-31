@@ -3,7 +3,7 @@
 import dirs
 import files
 import strings
-import times
+import rands
 import "Music" as audio
 import "../core/parsing.leno" as parsing
 use audio.Sound
@@ -902,19 +902,9 @@ export struct Player {
         int n = count()
         Array[int] pool = []
         for n to i { if i != index { pool.add(i) } }
-        int sd = _int(times.ms()) + n * 131 + (index + 7) * 17
-        if sd < 0 { sd = -sd }
-        int k = pool.len()
-        while k > 1 {
-            sd = (sd * 1103515245 + 12345) % 2147483648
-            if sd < 0 { sd = sd + 2147483648 }
-            int j = sd % k
-            int tmp = pool[k - 1]
-            pool[k - 1] = pool[j]
-            pool[j] = tmp
-            k = k - 1
-        }
-        shufPool = pool
+        // ★ 2026-12-31：用标准库 rands.shuffle 洗牌（别手写 LCG / Fisher-Yates ✗ ✓）
+        Array[int] mixed = rands.shuffle(pool)
+        shufPool = mixed
     }
     pri func shuf_take_next(): int {
         int n = count()
