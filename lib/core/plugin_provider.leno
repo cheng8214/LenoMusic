@@ -333,6 +333,19 @@ export func install_source_version(string want): Array[string] {
     return download_version(_int(fm[0]), ver, fm[1], latest)
 }
 
+// 设置页后台线程入口（线程函数必须接收 Channel 参数，结果通过它回主线程 ✓）
+export func check_sources_ui(bool autoLatest, any ch): Array[string] {
+    Array[string] info = check_sources_and_update(autoLatest)
+    if ch is Channel => cc { cc.send(info) }
+    return info
+}
+
+export func install_source_ui(string want, any ch): Array[string] {
+    Array[string] info = install_source_version(want)
+    if ch is Channel => cc { cc.send(info) }
+    return info
+}
+
 // 启动时自动更新到最新版（主程序在未固定版本时后台调用）：
 //   本地已是最新 ⇒ ["up-to-date", 版本]；下载并安装 ⇒ ["updated", 版本]；失败 ⇒ ["error", 原因]
 export func check_sources_update(): Array[string] {

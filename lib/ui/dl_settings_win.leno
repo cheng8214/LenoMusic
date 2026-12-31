@@ -277,7 +277,7 @@ func build_source_page(int dw, float wrapW, Window parent, Label note): VBox {
         gSrcReq = ""
         string pref = cfg.load().sourceVersion
         gSrcCh = threads.channel(4)
-        threads.start(plug.check_sources_and_update, pref == "", gSrcCh)
+        threads.start(plug.check_sources_ui, pref == "", gSrcCh)
         srcNote.set_text("正在检查音源版本…")
         note.set_text("正在检查音源版本…")
         start_src_poll()
@@ -302,7 +302,7 @@ func build_source_page(int dw, float wrapW, Window parent, Label note): VBox {
         gSrcBusy = true
         gSrcReq = want
         gSrcCh = threads.channel(4)
-        threads.start(plug.install_source_version, want, gSrcCh)
+        threads.start(plug.install_source_ui, want, gSrcCh)
         srcNote.set_text("正在下载音源 " + (if want != "" then "v" + want else "最新版") + "…")
         note.set_text("正在下载音源模块包…")
         start_src_poll()
