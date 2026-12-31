@@ -244,7 +244,15 @@ export struct SearchPage {
     }
     // ⚠ 下面三个是"套初值"（在 make_* 之前调 ✓）—— 与"改现成控件"不是一回事，顺序反了等于白设 ✗
     func set_limit(int v) { wantLimit = v }
-    func set_fmt_pref(string v) { wantFmt = v }
+    func set_fmt_pref(string v) {
+        // ★ 2026-12-31：格式偏好改成音质档位（"" 自动优先 FLAC / "flac" 仅 FLAC / "mp3hi" MP3 高频）
+        //   兼容旧设置里的扩展名（"flac" 保留、"mp3" 映射成 mp3hi、其它一律回自动 ✓）
+        string l = strings.to_lower(v.trim())
+        wantFmt = ""
+        if l == "flac" { wantFmt = "flac" }
+        eif l == "mp3" or l == "mp3hi" or l == "mp3hq" or l == "mp3_high" { wantFmt = "mp3hi" }
+        fmtPref = wantFmt
+    }
     func set_sources(Array[string] picked, bool saved) { wantSources = picked; wantSourcesSet = saved }
     // 打字即搜开关（设置保存后立刻生效；关时清掉待搜词，避免关掉后还补搜一次 ✗）
     func set_instant_search(bool v) {
@@ -465,23 +473,48 @@ export struct SearchPage {
     //   ⚠ 只**读** `fmtBox`（用户选的 ✓）；tick 里绝不 set_*（`set_selected` 会触发 on_change ✗
     //      —— 与音量滑块同一条纪律 ✓）
 
-    // 当前"只要什么"："" = 全部 ✓；否则是**小写**扩展名（"mp3" ✓）
-    func fmt_want(): string {
-        // ⚠ 别写 `if fmtBox == null` ✗：struct 是**值类型**、默认立即分配（编译器会警告"与 null 比较无意义"✓）
-        //   没搜过时 `get_selected()` 也不是有效项 ⇒ 下面 `<= 0` 一并兜住 ✓（返回 "" = 全部 ✓）
-        if fmtBox.get_selected() <= 0 { return "" }        // 第 0 项 = 全部格式 ✓（-1 也当全部 ✓）
-        return strings.to_lower(fmtBox.get_selected_text())
+    // ★ 2026-12-31：音质档位（下拉三项固定；默认「自动（优先 FLAC）」= 音源优先取 FLAC、没有自动降级到低码率）
+    func fmt_labels(): Array[string] {
+        return ["自动（优先无损）", "仅 FLAC 无损", "MP3 高频"]
+    }
+    func fmt_pref_of_idx(int idx): string {
+        if idx == 1 { return "flac" }
+        eif idx == 2 { return "mp3hi" }
+        return ""
+    }
+    func fmt_idx_of_pref(string p): int {
+        if p == "flac" { return 1 }
+        eif p == "mp3hi" { return 2 }
+        return 0
+    }
+    func fmt_pref_label(string p): string {
+        if p == "flac" { return "仅 FLAC 无损" }
+        eif p == "mp3hi" { return "MP3 高频（≥256K）" }
+        return "自动（优先无损）"
     }
 
-    // 这一行符合当前过滤吗 ✓（没给扩展名的行算"未知" ⇒ 只有"全部"才放行 ✓）
+    // 当前音质档位："" = 自动（优先无损，没有自动降级）；"flac" 仅无损；"mp3hi" 仅 MP3 ≥256K
+    func fmt_want(): string {
+        if fmtBox.get_selected() <= 0 { return "" }
+        return fmt_pref_of_idx(fmtBox.get_selected())
+    }
+
+    // 这一行符合当前音质档位吗 ✓
     func fmt_ok(Array[string] row): bool {
         string want = fmt_want()
         if want == "" { return true }
-        string e = "未知"
-        // ★ 2026-11-10：走只读存取函数（越界给 ""，自带长度防御 ⇒ 不用再写 `len() > F_EXT`）
-        string ex = srow.rowext(row)
-        if ex != "" { e = strings.to_lower(ex) }
-        return e == want
+        string ex = strings.to_lower(srow.rowext(row))
+        while ex.starts_with(".") { ex = ex.slice(1, ex.len() - 1) }
+        if want == "flac" { return ex == "flac" }
+        if want == "mp3hi" {
+            if ex != "mp3" { return false }
+            int dur = _int_or(srow.rowduration(row), 0)
+            int sz = srow.rowbytes(row)
+            if dur <= 0 or sz <= 0 { return false }       // 无法判断码率 ⇒ 不放进高频档（宁缺勿降级）
+            int kbps = sz * 8 / dur / 1000
+            return kbps >= 256
+        }
+        return true
     }
 
     // ★ 2026-12-29（二创反馈）：搜索框文字变化的统一处理（Edit 的 on_change 与程序化填词都走它 ✓）
@@ -494,13 +527,7 @@ export struct SearchPage {
             if kw0 != "" {
                 if fmtBox.items.len() <= 1 { set_fmt_items_standard() }
             } else {
-                fmtProg = true
-                fmtBox.set_items(["全部格式"])
-                fmtBox.set_selected(0)
-                fmtBox.set_enabled(true)
-                on_fmt_changed()
-                fmtProg = false
-                SDL3.markFrameRedraw()
+                set_fmt_items_standard()
             }
         }
         if not instantEnabled { return }
@@ -509,74 +536,25 @@ export struct SearchPage {
         else { instantKw = kw; instantAt = _int(times.ms()) }
     }
 
-    // ★ 2026-12-29（二创反馈）：搜索框输入完（还没搜）就给格式下拉"预选项"并启用 ——
-    //   用户可以先选好格式再点搜索（选中项进 fmtPref，结果出来自动按它过滤 ✓）。
-    //   只在**还没有任何结果**时这样干；搜过之后下拉显示的是真实搜到的格式，别覆盖 ✓
+    // ★ 2026-12-31：音质档位下拉固定三项（自动优先 FLAC / 仅 FLAC / MP3 高频），不再随搜到的扩展名变
     func set_fmt_items_standard() {
-        Array[string] its = ["全部格式", "aac", "ape", "flac", "m4a", "mp3", "wav"]
+        Array[string] its = fmt_labels()
         fmtProg = true
         fmtBox.set_items(its)
-        int want = 0
-        int i = 0
-        while i < its.len() {                  // 上次选过的格式自动带回 ✓
-            if fmtPref != "" and its[i] == fmtPref { want = i }
-            i = i + 1
-        }
-        fmtBox.set_selected(want)
+        fmtBox.set_selected(fmt_idx_of_pref(fmtPref))
         fmtBox.set_enabled(true)
         on_fmt_changed()
         fmtProg = false
         SDL3.markFrameRedraw()
     }
 
-    // 下拉框选项 = 「全部格式」+ **搜到的**那些扩展名（去重 + 插入排序 ✓，几条而已）
-    //   ⚠ `set_selected` **会触发 on_change**（sdl_combobox:177 ✓）⇒ 处理函数必须是幂等的 ✓
+    // 搜索过程中/结束后只保证下拉仍是三档、选中项不被冲掉，并刷新过滤结果
     func refresh_fmt_items() {
-        Array[string] exts = []
-        // ★ 选项要来自**全部候选**（base_rows），不是当前已过滤的 songs ——
-        //   否则选了 mp3 之后下拉里就只剩 mp3，想换 flac 都换不回去 ✗
-        Array[Array[string]] cand = base_rows()
-        // ★ 2026-12-29（二创反馈）：**搜索中也刷新**（阶段 A 行一上屏就给选项）——
-        //   原来只在 finish_search 刷一次，而阶段 B（逐首取直链）动辄十几秒：
-        //   用户看到结果就想选格式，下拉却还是灰的、点了没反应 ⇒ "格式选择不起作用" ✗
-        if searching and searchRowsA.len() > 0 { cand = searchRowsA }
-        for cand to s {
-            string e = "未知"
-            string ex = srow.rowext(s)              // ★ 2026-11-10：同上，走存取函数
-            if ex != "" { e = strings.to_lower(ex) }
-            bool has = false
-            for exts to x { if x == e { has = true } }
-            if not has { exts.add(e) }
-        }
-        // ★ 2026-11-09：改用 `sort()`（内置字典序升序）—— 原来是手写插入排序（5 行）。
-        //   结果相同（升序），而且不用再维护 `at` 游标。
-        Array[string] sorted = exts.copy()
-        sorted.sort()
-        // 重搜后格式集合会变 ⇒ 尽量保住用户原来选的那项 ✓
-        string keep = ""
-        if fmtBox.get_selected() > 0 { keep = fmtBox.get_selected_text() }
-        Array[string] its = []
-        its.add("全部格式")
-        for sorted to e3 { its.add(e3) }
-        fmtBox.set_items(its)                  // 会把越界的 sel 复位成 -1 ✓（那也当"全部" ✓）
-        // ⚠ 下面到 `on_fmt_changed()` 为止全是**程序化**设置（不是用户选的）⇒ 用 fmtProg 标上 ✓
+        string keep = fmt_pref_of_idx(fmtBox.get_selected())
+        if fmtBox.get_selected() < 0 or fmtBox.items.len() != fmt_labels().len() { keep = fmtPref }
         fmtProg = true
-        int want = 0
-        int i = 0
-        while i < its.len() {
-            if keep != "" and its[i] == keep { want = i }
-            i = i + 1
-        }
-        // ★ 2026-10-11：没保住（**刚启动**的第一次搜索 / 上次选的那项这次没搜到）⇒
-        //   用**记住的那个格式**（`fmtPref`；"" = 全部格式 ✓）⇒ "上次只下 flac"就不用每次重选 ✓
-        if want == 0 and fmtPref != "" {
-            i = 0
-            while i < its.len() {
-                if strings.to_lower(its[i]) == fmtPref { want = i }
-                i = i + 1
-            }
-        }
-        fmtBox.set_selected(want)
+        fmtBox.set_items(fmt_labels())
+        fmtBox.set_selected(fmt_idx_of_pref(keep))
         fmtBox.set_enabled(true)
         on_fmt_changed()
         fmtProg = false
@@ -605,18 +583,19 @@ export struct SearchPage {
             SDL3.markFrameRedraw()
         }
         if want == "" {
-            // ★ 2026-12-29：搜索中**别抢状态栏**（那里在报"已搜到 N 首/正在取直链" ✓）——
-            //   反馈走 countLbl 那行的"只要 flac：符合 X 首"（update_count ✓）与按钮 tip ✓
-            if not searching { stateLbl.set_text("格式：全部 —— 勾选的都会下") }
+            // 自动档（优先 FLAC、没有自动降级）
+            if not searching { stateLbl.set_text("音质：自动（优先 FLAC，没有自动降级）—— 勾选的都会下") }
         } else {
             int n = 0
             Array[Array[string]] all0 = base_rows()
             for all0 to s { if fmt_ok(s) { n = n + 1 } }
-            if not searching { stateLbl.set_text("格式：只要 " + want + " —— 搜到的 " + _str(all0.len()) + " 首里有 " + _str(n) + " 首") }
+            if not searching {
+                stateLbl.set_text("音质：" + fmt_pref_label(want) + " —— 搜到的 " + _str(all0.len()) + " 首里有 " + _str(n) + " 首")
+            }
         }
         // 批量按钮的提示也跟着走（用户不用去猜过滤还在不在 ✓）
-        string what = if want == "" then "全部格式" else want
-        dlCheckedBtn.set_tip("下载勾选的行（当前格式过滤：" + what + "）")
+        string what = fmt_pref_label(want)
+        dlCheckedBtn.set_tip("下载勾选的行（当前音质档位：" + what + "）")
         update_count()
         SDL3.markFrameRedraw()
     }
@@ -1077,7 +1056,7 @@ export struct SearchPage {
         }
         string extra = ""
         string want = fmt_want()
-        if want != "" { extra = "｜只要 " + want + "：符合 " + _str(match) + " 首" }
+        if want != "" { extra = "｜" + fmt_pref_label(want) + "：符合 " + _str(match) + " 首" }
         string fnote = if filter_want() != "" then "（已筛选，原 " + _str(songs.len()) + " 首）" else ""
         countLbl.set_text("已选 " + _str(checked.len()) + " / " + _str(table.row_count()) + " 首" + fnote + " · 合计约 " + strings.fmt_size(totalbytes) + extra)
         // ★ 2026-10-10 改（用户口径）：**不再按"勾了几首"灰着** —— 没勾 / 全被格式滤掉也让它可点，
@@ -1112,7 +1091,12 @@ export struct SearchPage {
             })
             fmtBox = need_combo(f, "comboSearchFmt")
             fmtBox.on_change(func(int idx) { on_fmt_changed() })
-            fmtBox.set_enabled(true)      // ★ 始终可点（搜完只是选项变多 ✓）
+            fmtBox.set_enabled(true)      // ★ 始终可点
+            // ★ 2026-12-31：固定三档音质；选中项按记住的 fmtPref 预选（不触发 on_fmt_changed，此时表还没建 ✓）
+            fmtProg = true
+            fmtBox.set_items(fmt_labels())
+            fmtBox.set_selected(fmt_idx_of_pref(fmtPref))
+            fmtProg = false
             showHiddenBox = need_check(f, "ckShowHidden")
             showHiddenBox.on_change(func(bool v) { on_show_hidden(v) })
             retryHiddenBtn = need_button(f, "btnRetryHidden")
