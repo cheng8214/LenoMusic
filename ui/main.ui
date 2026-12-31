@@ -49,6 +49,7 @@
               "basis": 188,
               "grow": 0,
               "shrink": 0,
+              "align": 3,
               "pad_x": 10,
               "pad_y": 16,
               "spacing": 8,
