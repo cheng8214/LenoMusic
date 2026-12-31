@@ -9,7 +9,8 @@ main() {
     Array[string] headers = sp.search_headers()
 
     assert_eq(keys.len(), headers.len(), "keys 与 headers 等长");
-    assert_eq(keys.len(), 8, "8 列（勾选 + 6 个数据列 + 来源）");
+    // ★ 2026-12-31：PR #59 新增第 9 列「下载」（行尾静默下载按钮列）⇒ 8 → 9 列 ✓
+    assert_eq(keys.len(), 9, "9 列（勾选 + 7 个数据列 + 来源 + 下载）");
 
     assert_eq(keys[0], "pad", "第 0 列 = 勾选框");
     assert_eq(headers[0], "", "第 0 列标题为空");
@@ -27,6 +28,8 @@ main() {
     assert_eq(headers[6], "大小", "第 6 列标题");
     assert_eq(keys[7], "src", "第 7 列 = 来源");
     assert_eq(headers[7], "来源", "第 7 列标题");
+    assert_eq(keys[8], "dl", "第 8 列 = 下载");
+    assert_eq(headers[8], "下载", "第 8 列标题");
 
-    print("test_search_keys passed（8 列表头 ↔ 字段名逐位对应）")
+    print("test_search_keys passed（9 列表头 ↔ 字段名逐位对应）")
 }
