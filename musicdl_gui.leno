@@ -760,7 +760,7 @@ struct MusicDlApp {
         Array[int] checked = t.get_checked_rows()
         if row >= 0 {
             t.addContextItem({label: "播放（边下边播）", id: "playrow", image: micon("audition.png")})
-            t.addContextItem({label: "下载这一首", id: "dlrow", image: micon("download_song.png")})
+            t.addContextItem({label: "静默下载这一首", id: "dlrow", image: micon("download_song.png")})
             t.addContextItem({label: "只下这一首的歌词", id: "lyricrow", image: micon("download_lyric.png")})
             t.addContextItem({label: "复制「歌名 - 歌手」", id: "copy", image: micon("copyname.png")})
             // ★ 2026-12-18：「搜索这首歌（跳到搜索页）」随榜单页退役去掉 ——
@@ -802,7 +802,7 @@ struct MusicDlApp {
             if hasRow {
                 // ⚠ 必须 `to_jobs(...)`：ctx_row 是**字符串行**，而 start_download 收 Array[SongRow]
                 //   ⇒ 少了这层转换就在 dl_window.build 的 `j.bytes` 处运行时崩（2.6 用户实测 ✓）
-                if flow is DlFlow => f { f.start_download(to_jobs([ctx_row(row)])) }
+                if flow is DlFlow => f { f.start_silent(to_jobs([ctx_row(row)])) }
             }
             return
         }
@@ -1191,6 +1191,7 @@ struct MusicDlApp {
             spg0.set_library_handler(func() { openLibraryWindow() })
             spg0.set_on_dbl_play(func(int row) { playFrom(row) })
             spg0.set_on_ctx_menu(func(int row) { buildMenu(row) })
+            spg0.set_on_dl_row(func(int row) { if flow is DlFlow => f { f.start_silent(to_jobs([ctx_row(row)])) } })
             spg0.set_on_ctx_select(func(int row, string id) { onMenu(row, id) })
             spg0.set_on_search_done(func(int hits, int hidden, int ms) {
                 // ★ 搜索自检收尾（`DSEARCH=<词>`）：打印结果后走正常退出路径（见 gAutoSearch 的注释 ✓）

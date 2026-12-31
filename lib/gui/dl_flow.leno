@@ -30,6 +30,8 @@ import "SDL3" as SDL3
 import dirs
 import files
 import threads
+import strings
+import times
 import "../core/dl_engine.leno" as eng
 import "../core/songrow.leno" as srow     // ★ 2026-11-09 P1：下载任务用 srow.SongRow
 import "./dl_window.leno" as dlw
@@ -73,6 +75,10 @@ export struct DlFlow {
     //   ⚠ 单任务（`dl_worker_shard(..., 0, 1)`）是**必须的**：多 worker 各写一段会乱序 ⇒
     //     文件前缀不自洽、播放器读到空洞 ✗（见 dl_engine 的 dl_one 分片口径 ✓）
     Channel? streamCh = null
+    Channel? silentCh = null
+    Thread? silentThread = null
+    Array[srow.SongRow] silentQueue = []
+    srow.SongRow? silentJob = null
     Thread? streamThread = null
     Channel? streamCmd = null
     string streamTag = ""
@@ -97,6 +103,7 @@ export struct DlFlow {
 
     // 还有"在下"的任务吗（**含后台下载**：窗口关了、下载仍在继续 ✓ 决定主窗口能不能直接关）
     func is_downloading(): bool {
+        if silentThread != null or silentQueue.len() > 0 { return true }
         if dl is DlWindow => w {
             return w.started and not w.finished
         }
@@ -581,8 +588,53 @@ export struct DlFlow {
         }
     }
 
+    // 静默单首下载：右键/行尾点名一首，不开下载窗口，后台下完提示并记历史。
+    func start_silent(Array[srow.SongRow] jobs) {
+        if jobs.len() == 0 { return }
+        if not ensure_dir() { return }
+        for jobs to j { silentQueue.add(j) }
+        stateLbl.set_text("已加入静默下载：" + jobs[0].name + " - " + jobs[0].artist)
+        SDL3.toast("静默下载中：" + jobs[0].name + " - " + jobs[0].artist)
+        SDL3.markFrameRedraw()
+    }
+    pri func poll_silent() {
+        if silentThread == null and silentQueue.len() > 0 {
+            silentJob = silentQueue[0]
+            silentQueue = silentQueue[1:silentQueue.len()]
+            silentCh = threads.channel(65536)
+            Array[srow.SongRow] one = []
+            if silentJob is srow.SongRow => j { one.add(j) }
+            silentThread = threads.start(dlWorker, one, outdir(), silentCh, threads.channel(64), lyric_flags(), 0, 1)
+        }
+        if silentCh is Channel {
+            var m = silentCh.try_receive()
+            while m != null {
+                if m is Array => mv {
+                    string kind = _str(mv[0])
+                    if (kind == "done" or kind == "fail" or kind == "fatal") and silentJob is srow.SongRow => j {
+                        string path = if kind == "done" then _str(mv[4]) else ""
+                        int nb = if kind == "done" then _int(mv[2]) else -1
+                        string st = if kind == "done" then "完成" else "失败：" + _str(mv[4])
+                        int mt = 0
+                        try { if path != "" and files.exists(path) { var stat = dirs.stat(path); if stat.exists { mt = stat.mtime } } } catch e { mt = 0 }
+                        hist.append([hist.mkrow(j.name + " - " + j.artist, j.ext, if nb > 0 then strings.fmt_size(nb) else "-", st, path, times.now(), nb, j.src, j.id, j.album, j.ext, j.playlist, j.name, j.artist, mt)])
+                        string doneMsg = if kind == "done" then "静默下载完成：" + j.name + " - " + j.artist else "静默下载失败：" + j.name + "（" + _str(mv[4]) + "）"
+                        stateLbl.set_text(doneMsg)
+                        SDL3.toast(doneMsg)
+                        SDL3.markFrameRedraw()
+                        silentThread = null
+                        silentJob = null
+                        silentCh = null
+                    }
+                }
+                if silentCh is Channel { m = silentCh.try_receive() } else { m = null }
+            }
+        }
+    }
+
     // ② 下载窗口：起线程（点了"开始"/重试）+ 排空通道刷新窗口（窗口本体在 dl_window.leno ✓）
     func tick_download() {
+        poll_silent()
         dl_start_if_wanted()
         if dl is DlWindow => w {
             w.tick()          // ★ 2026-12-29：窗口关了（后台下载）也要排空通道、回写历史/状态
