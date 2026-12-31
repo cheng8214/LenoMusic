@@ -1,0 +1,14 @@
+{
+  "id": "searchFilterRow",
+  "type": "HBox",
+  "align": 3,
+  "h": 30,
+  "pad_x": 0,
+  "pad_y": 0,
+  "spacing": 8,
+  "children": [
+    {"type": "Label", "text": "筛选", "font_size": 13, "grow": 0, "shrink": 0, "align": 1, "text_align": 0, "h": 20},
+    {"id": "editSearchFilter", "type": "Edit", "grow": 1, "shrink": 1, "align": 3, "h": 28, "font_size": 12, "border": true, "placeholder": "输入歌名 / 歌手 / 专辑…", "tip": "按歌名 / 歌手 / 专辑过滤；空格分隔多个词（都要命中）；可写 歌手:周杰伦、专辑:xxx、歌名:xxx"},
+    {"id": "btnClearFilter", "type": "Button", "text": "清除筛选", "style": "dark", "basis": 72, "grow": 0, "shrink": 0, "align": 3, "h": 28, "font_size": 12}
+  ]
+}

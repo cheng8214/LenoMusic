@@ -1,0 +1,13 @@
+{
+  "id": "searchStatusRow",
+  "type": "HBox",
+  "align": 3,
+  "h": 24,
+  "pad_x": 0,
+  "pad_y": 0,
+  "spacing": 12,
+  "children": [
+    {"id": "lblSearchState", "type": "Label", "text": "就绪", "font_size": 13, "grow": 1, "shrink": 1, "align": 1, "text_align": 0, "h": 18},
+    {"type": "Label", "text": "双击 = 播放（可边下边播）· 右键 = 更多", "font_size": 12, "text_color": "@txt_dim", "grow": 0, "shrink": 0, "align": 2, "text_align": 2, "h": 18}
+  ]
+}

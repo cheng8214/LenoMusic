@@ -43,7 +43,45 @@ import SDL3
 import "../core/dl_engine.leno" as eng
 import "../core/songrow.leno" as srow           // ★ 2026-11-10：行 → SongRow（本页不再直接读 F_*，见 to_row）
 import "../core/dl_settings.leno" as dlset   // ⚠ 只借它的**常量与钳位口径**（LIMIT_MIN/MAX ✓）—— 本页不读盘 ✗
-use SDL3.(Table, Button, CheckBox, ComboBox, Edit, Label, HBox, VBox, ProgressBar, SpinBox)
+use SDL3.(Table, Button, CheckBox, ComboBox, Edit, Label, HBox, VBox, ProgressBar, SpinBox, UiWindow, ImageView)
+
+// 按 id 取控件（.ui 片段缺控件时给占位，调用方不用判空）
+func need_label(UiWindow f, string id): Label {
+    var v = f.label(id)
+    if v != null { return v }
+    print("[musicdl] 搜索页缺少控件：" + id + "\n")
+    return SDL3.createLabel({text: ""})
+}
+func need_button(UiWindow f, string id): Button {
+    var v = f.button(id)
+    if v != null { return v }
+    print("[musicdl] 搜索页缺少控件：" + id + "\n")
+    return SDL3.createButton({text: ""})
+}
+func need_check(UiWindow f, string id): CheckBox {
+    var v = f.checkbox(id)
+    if v != null { return v }
+    print("[musicdl] 搜索页缺少控件：" + id + "\n")
+    return SDL3.createCheckBox({text: ""})
+}
+func need_combo(UiWindow f, string id): ComboBox {
+    var v = f.combo(id)
+    if v != null { return v }
+    print("[musicdl] 搜索页缺少控件：" + id + "\n")
+    return SDL3.createComboBox({items: []})
+}
+func need_edit(UiWindow f, string id): Edit {
+    var v = f.edit(id)
+    if v != null { return v }
+    print("[musicdl] 搜索页缺少控件：" + id + "\n")
+    return SDL3.createEdit({text: ""})
+}
+func need_spin(UiWindow f, string id): SpinBox {
+    var v = f.spinbox(id)
+    if v != null { return v }
+    print("[musicdl] 搜索页缺少控件：" + id + "\n")
+    return SDL3.createSpinBox({min: 0, max: 10, value: 0})
+}
 
 // ==================== 表格行：按**字段名**绑列（2026-11-10，P1）====================
 // 原来行是位置数组 `["", 歌名, 歌手, …]`，列顺序同时出现在 headers / table_row / 各处取值 ⇒
@@ -1046,66 +1084,39 @@ export struct SearchPage {
     // ==================== 页内四行一表（由宿主按原顺序摆进 page0 ✓）====================
     // ---- ① 搜索行：图标 + 关键词 + 搜索按钮 + 格式 + 每源条数 ----
     func make_search_row(): HBox {
-        var row1 = SDL3.createHBox({h: 34, pad_x: 0, pad_y: 0, spacing: 8})
-        // ★ 搜索框左边的小音符（2026-10-08 ✓）：`images\music.png`
-        //   它是**彩色**图（绿色音符 + 透明底 ✓）⇒ 不用 tint ✓；不给 `image_mode` ⇒ 走默认
-        //   `MODE_ASPECT_FIT`（保持比例、完整显示 ✓）—— 给了 1（拉伸）就会被拉变形 ✗
-        var logo = SDL3.createImageView({w: 28, h: 28, image_path: rowIcon})
-        logo.set_tip("音乐下载器：搜歌 -> 勾选 -> 下载（下载目录可在下面改）")
-        row1.add(logo, {grow: 0, shrink: 0, basis: 28, align: 1})
-        keywordEdit = SDL3.createEdit({
-            text: "", w: 380, h: 34, font_size: 15,
-            placeholder: if instantEnabled then "输入歌名 / 歌手，打字即搜（如：周杰伦 晴天）"
-                                          else "输入歌名 / 歌手，按回车或点搜索（如：周杰伦 晴天）"
-        })
-        keywordEdit.on_enter(func() { on_search() })
-        // ★ 打字即搜（★ 2026-12-28 可关，默认关）+ 输入后激活格式下拉（2026-12-29 二创反馈移植 ✓）
-        //   统一走 kw_did_change()（程序化填词 keyword_into/start_search 也走它 ✓）
-        keywordEdit.on_change(func() { kw_did_change() })
-        row1.add(keywordEdit, {grow: 1, shrink: 1, align: 3})
-        btnSearch = SDL3.createButton({w: 90, h: 34, text: "搜索", type: "primary", font_size: 15})
-        btnSearch.set_tip("按勾选的音源搜索；搜索中此处变为「停止」")
-        // ★ 2026-12-29：搜索中同一个按钮切「停止」⇒ 不占额外行宽（780px 最小窗宽下搜索行已排满 ✓）
-        btnSearch.on_click(func() {
-            if searching { stop_search() } else { on_search() }
-        })
-        row1.add(btnSearch, {grow: 0, shrink: 0, basis: 90, align: 3})
-        // ★ 格式下拉框（2026-10-08 ✓）——一次搜回来常混着 flac / mp3 / aac，只想下某种后缀时
-        //   不用一行行取消勾选 ✓
-        //   · 选项**按搜到的内容生成**（`refresh_fmt_items` ✓ 搜完才填 ✓）
-        //   · 只作用于**批量下载**（「下载勾选」「下载选中行」✓）；右键「下载这一首」
-        //     是**显式点名单曲** ⇒ 不拦 ✓（拦了就像"点了没反应" ✗）
-        //   · 双击（= 播放 ✓）不碰下载 ⇒ 与这里无关 ✓
-        row1.add(SDL3.createLabel({text: "格式", font_size: 13}), {grow: 0, shrink: 0, align: 1})
-        fmtBox = SDL3.createComboBox({
-            w: 120, h: 32, font_size: 13, item_h: 26, selected: 0,
-            items: ["全部格式"],
-            tip: "只下这种后缀的（搜索完成后按搜到的格式列出）"
-        })
-        fmtBox.on_change(func(int idx) { on_fmt_changed() })
-        fmtBox.set_enabled(false)      // 还没搜 ⇒ 只有「全部格式」一项 ⇒ 先灰着（搜完由 refresh_fmt_items 打开 ✓）
-        row1.add(fmtBox, {grow: 0, shrink: 0, basis: 120, align: 3})
-        // ★ 2026-10-20（用户要求）：能查看“被隐藏的、没找到直链”的歌 ✓
-        showHiddenBox = SDL3.createCheckBox({
-            text: "显示未找到直链", checked: false, font_size: 12,
-            tip: "勾上后把没拿到完整直链 / 只有试听片段的歌也列出来（下载多半会失败，仅供参考）"
-        })
-        showHiddenBox.on_change(func(bool v) { on_show_hidden(v) })
-        row1.add(showHiddenBox, {grow: 0, shrink: 0, align: 1})
-        // ★ 2026-10-22：被隐藏的歌再探一遍（第三方接口偶发失败时很有用 ✓）
-        retryHiddenBtn = SDL3.createButton({w: 84, h: 26, text: "重试隐藏", type: "dark", font_size: 12})
-        retryHiddenBtn.set_tip("把没直链 / 只有试听片段的歌再取一次直链")
-        retryHiddenBtn.on_click(func() { start_retry_hidden() })
-        retryHiddenBtn.set_enabled(false)
-        row1.add(retryHiddenBtn, {grow: 0, shrink: 0, basis: 84, align: 3})
-        row1.add(SDL3.createLabel({text: "每源条数", font_size: 13}), {grow: 0, shrink: 0, align: 1})
-        // ★ 条数记忆（2026-10-08 ✓）：初值取设置里的（读盘时已钳到 LIMIT_MIN..LIMIT_MAX ✓）；
-        //   范围也直接引 dl_settings 的常量 ⇒ 控件与钳位**只有一处口径**（不会对不上 ✗）
-        limitSpin = SDL3.createSpinBox({w: 86, h: 32, min: dlset.LIMIT_MIN, max: dlset.LIMIT_MAX, step: 5, value: wantLimit, int_mode: true, font_size: 13})
-        limitSpin.set_tip("每个音源最多取多少条（酷我接口的 rn 参数；改了会记住）")
-        limitSpin.on_change(func(float v) { notify_dirty() })     // ★ 改了记下来（攒批落盘 ✓）
-        row1.add(limitSpin, {grow: 0, shrink: 0, basis: 86, align: 3})
-        return row1
+        // ★ 2026-12-31：搜索行布局在 ui/search_row.ui（静态表单）；逻辑仍在本函数接线 ✓
+        UiWindow f = SDL3.load_ui_fragment("ui/search_row.ui")
+        if f.root == null {
+            print("[musicdl] 加载 ui/search_row.ui 失败：" + f.loadError + "\n")
+            return SDL3.createHBox({h: 34})
+        }
+        var rv = f.root
+        if rv is HBox => row1 {
+            var logo = f.image("imgSearchLogo")
+            if logo != null { logo.set_image(rowIcon) }
+            keywordEdit = need_edit(f, "editKeyword")
+            keywordEdit.set_placeholder(if instantEnabled then "输入歌名 / 歌手，打字即搜（如：周杰伦 晴天）"
+                                          else "输入歌名 / 歌手，按回车或点搜索（如：周杰伦 晴天）")
+            keywordEdit.on_enter(func() { on_search() })
+            keywordEdit.on_change(func() { kw_did_change() })
+            btnSearch = need_button(f, "btnSearch")
+            btnSearch.on_click(func() {
+                if searching { stop_search() } else { on_search() }
+            })
+            fmtBox = need_combo(f, "comboSearchFmt")
+            fmtBox.on_change(func(int idx) { on_fmt_changed() })
+            fmtBox.set_enabled(false)
+            showHiddenBox = need_check(f, "ckShowHidden")
+            showHiddenBox.on_change(func(bool v) { on_show_hidden(v) })
+            retryHiddenBtn = need_button(f, "btnRetryHidden")
+            retryHiddenBtn.on_click(func() { start_retry_hidden() })
+            retryHiddenBtn.set_enabled(false)
+            limitSpin = need_spin(f, "spinSearchLimit")
+            limitSpin.set_value(_float(wantLimit))
+            limitSpin.on_change(func(float v) { notify_dirty() })
+            return row1
+        }
+        return SDL3.createHBox({h: 34})
     }
 
     // ---- ② 音源勾选框：**追加到宿主给的那一行**里（那一行还装着宿主的"输出目录 + 选择目录" ✓
@@ -1207,23 +1218,25 @@ export struct SearchPage {
     //   只看**显示**：输入即过滤；空格分隔多词是 AND；支持 `歌手:xxx` / `专辑:xxx` / `歌名:xxx`
     //   ⚠ 改变筛选**保留已勾选**（按 songs 下标记住再勾回去）——否则打一个字勾选就全清，很难用 ✗
     func make_filter_row(): HBox {
-        var row = SDL3.createHBox({h: 30, pad_x: 0, pad_y: 0, spacing: 8})
-        row.add(SDL3.createLabel({text: "筛选", font_size: 13}), {grow: 0, shrink: 0, align: 1})
-        // 颜色不写死：走当前主题的输入框底色/自动边框（黑夜模式随主题切换 ✓ 2026-12-29）
-        filterEdit = SDL3.createEdit({w: 320, h: 28, font_size: 12,
-            placeholder: "输入歌名 / 歌手 / 专辑…",
-            border: true,
-            tip: "按歌名 / 歌手 / 专辑过滤；空格分隔多个词（都要命中）；可写 歌手:周杰伦、专辑:xxx、歌名:xxx"})
-        filterReady = true
-        filterEdit.on_change(func() { refill_keep_checks() })
-        row.add(filterEdit, {grow: 1, shrink: 1, align: 3})
-        Button clr = SDL3.createButton({w: 72, h: 28, text: "清除筛选", type: "dark", font_size: 12})
-        clr.on_click(func() {
-            filterEdit.set_text("")
-            refill_keep_checks()
-        })
-        row.add(clr, {grow: 0, shrink: 0, basis: 72, align: 3})
-        return row
+        // ★ 2026-12-31：筛选行布局在 ui/search_filter_row.ui ✓
+        UiWindow f = SDL3.load_ui_fragment("ui/search_filter_row.ui")
+        if f.root == null {
+            print("[musicdl] 加载 ui/search_filter_row.ui 失败：" + f.loadError + "\n")
+            return SDL3.createHBox({h: 30})
+        }
+        var rv = f.root
+        if rv is HBox => row {
+            filterEdit = need_edit(f, "editSearchFilter")
+            filterReady = true
+            filterEdit.on_change(func() { refill_keep_checks() })
+            var clr = need_button(f, "btnClearFilter")
+            clr.on_click(func() {
+                filterEdit.set_text("")
+                refill_keep_checks()
+            })
+            return row
+        }
+        return SDL3.createHBox({h: 30})
     }
 
     // 筛选变化后重填表，并把原来勾选的歌（按 songs 下标）勾回去
@@ -1300,11 +1313,18 @@ export struct SearchPage {
 
     // ---- ⑤ 状态行（宿主要用它写别的信息 ⇒ 走 status_label() ✓）----
     func make_status_row(): HBox {
-        var statusRow = SDL3.createHBox({h: 24, pad_x: 0, pad_y: 0, spacing: 12})
-        stateLbl = SDL3.createLabel({text: "就绪", font_size: 13})
-        statusRow.add(stateLbl, {grow: 1, shrink: 1, align: 1})
-        statusRow.add(SDL3.createLabel({text: "双击 = 播放（可边下边播）· 右键 = 更多", font_size: 12}), {grow: 0, shrink: 0, align: 2})
-        return statusRow
+        // ★ 2026-12-31：状态行布局在 ui/search_status_row.ui ✓
+        UiWindow f = SDL3.load_ui_fragment("ui/search_status_row.ui")
+        if f.root == null {
+            print("[musicdl] 加载 ui/search_status_row.ui 失败：" + f.loadError + "\n")
+            return SDL3.createHBox({h: 24})
+        }
+        var rv = f.root
+        if rv is HBox => statusRow {
+            stateLbl = need_label(f, "lblSearchState")
+            return statusRow
+        }
+        return SDL3.createHBox({h: 24})
     }
 }
 
