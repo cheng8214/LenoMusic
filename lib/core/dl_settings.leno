@@ -101,6 +101,9 @@ export struct DlSettings {
     int importWorkers = 2      // 同时匹配几行
     // ★ 2026-12-29：黑夜模式（深色界面；issue #33）—— 默认关（老配置缺字段走浅色 ✓）
     bool dark = false
+    // ★ 2026-12-31：音源版本（"" = 跟随最新自动更新；非空 = 固定用该版本，如 "0.3.2"）
+    //   设置页「音源」里选择；固定版本时启动不自动更新，避免把指定版本冲掉 ✓
+    string sourceVersion = ""
 }
 
 // 界面字号钳位（脏值回落 100 ✓）
@@ -302,6 +305,8 @@ export func load(): DlSettings {
         if m.has("importWorkers") { s.importWorkers = clamp_import_workers(jsons.get_int(m, "importWorkers", s.importWorkers)) }
         // ★ 2026-12-29：黑夜模式（缺键 ⇒ 保持默认关 ✓）
         if m.has("dark") { s.dark = jsons.get_bool(m, "dark", s.dark) }
+        // ★ 2026-12-31：音源固定版本（缺键 ⇒ 空 = 跟随最新自动更新 ✓）
+        if m.has("sourceVersion") { s.sourceVersion = jsons.get_str(m, "sourceVersion", "") }
     }
     return s
 }
@@ -342,7 +347,8 @@ export func save(DlSettings s): bool {
                                         importDelay: clamp_import_delay(s.importDelay),
                                         importLimit: clamp_import_limit(s.importLimit),
                                         importWorkers: clamp_import_workers(s.importWorkers),
-                                        dark: s.dark})
+                                        dark: s.dark,
+                                        sourceVersion: s.sourceVersion})
     } catch e {
         return false
     }

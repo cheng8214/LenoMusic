@@ -16,13 +16,15 @@ import "SDL3" as SDL3
 import strings
 import dirs
 import files
+import threads
 import "sdl_filedialog" as fdlg
 import "./dl_window.leno" as dlw
 import "../core/dl_settings.leno" as cfg
 import "../core/dl_history.leno" as hist      // ★ 2026-12-02：批量改名走历史记录（见 rename_files）
 import "../core/dl_engine.leno" as eng       // 文件名顺序 / 历史 label → 基名
 import "../core/name_template.leno" as ntpl
-use SDL3.(Window, OverlayDialog, Label, Button, SpinBox, CheckBox, Edit, HBox, VBox, ComboBox, ScrollView, Theme)
+import "../core/plugin_provider.leno" as plug // ★ 2026-12-31：设置里检查/切换音源版本
+use SDL3.(Window, OverlayDialog, Label, Button, SpinBox, CheckBox, Edit, HBox, VBox, ComboBox, ScrollView, Theme, Timer)
 use cfg.DlSettings
 
 // 缓存目录里**直接**文件的总大小（不递归；试听缓存目前是平铺 ✓）
@@ -65,11 +67,30 @@ func clear_cache(string d): int {
 OverlayDialog? gDlg = null
 bool gOpen = false
 
+// ===== 音源版本管理（设置「音源」页；异步请求用主窗口定时器轮询 channel）=====
+Timer? gSrcTimer = null
+Channel? gSrcCh = null
+bool gSrcBusy = false
+bool gSrcSyncing = false
+Array[string] gSrcVals = [""]
+Array[string] gSrcOpts = ["跟随最新（自动更新）"]
+string gSrcReq = ""
+
+func stop_src_poll() {
+    gSrcBusy = false
+    gSrcCh = null
+    var t = gSrcTimer
+    if t != null {
+        t.stop()
+        gSrcTimer = null
+    }
+}
+
 func ensure_overlay(Window parent): OverlayDialog {
     if gDlg is OverlayDialog => d { return d }
     OverlayDialog d = SDL3.createOverlayDialog({w: 600, h: 470, title: "设置", title_size: 14, scrim: 60})
     // ✕ / ESC / 点遮罩 ⇒ 统一走这里（取消；下次还能再开 ✓）
-    d.on_close(func() { gOpen = false })
+    d.on_close(func() { gOpen = false; stop_src_poll() })
     parent.addOverlayDialog(d)
     gDlg = d
     return d
@@ -78,11 +99,216 @@ func ensure_overlay(Window parent): OverlayDialog {
 // 打开设置浮层。onSaved 在"保存成功且已写盘"后回调（调用方据此重读配置、刷新界面 ✓）
 export func show_settings_overlay(Window parent, string defaultCache, func(DlSettings):void onSaved) {
     if gOpen { return }                    // 连点齿轮不该叠出两个
+    stop_src_poll()
     gOpen = true
     OverlayDialog ov = ensure_overlay(parent)
     ov.set_body(build_body(parent, defaultCache, ov, onSaved))
     ov.show()
     SDL3.markFrameRedraw()
+}
+
+// ★ 2026-12-31：设置「音源」页（单独成函数，避免 build_body 局部量过多）
+func build_source_page(int dw, float wrapW, Window parent, Label note): VBox {
+    // ==================== 页 5：音源（★ 2026-12-31：版本更新 / 选择指定版本）====================
+    var pageSrc = SDL3.createVBox({pad_x: 0, pad_y: 8, spacing: 0})
+    ScrollView svSrc = SDL3.createScrollView({w: dw - 32, h: 292, border: false, bar_w: 8.0,
+                                              fit_w: true, fit_h: true, bg_color: #00000000})
+    var rootSrc = SDL3.createVBox({x: 0, y: 0, w: dw - 52, h: 1, pad_x: 4, pad_y: 0, spacing: 8})
+
+    string curPref = cfg.load().sourceVersion
+    string initLocal = plug.local_version()
+    Array[string] initVals = [""]
+    Array[string] initOpts = ["跟随最新（自动更新）"]
+    if initLocal != "" {
+        initVals.add(initLocal)
+        initOpts.add("v" + initLocal + "（当前）")
+    }
+    if curPref != "" and not initVals.has(curPref) {
+        initVals.add(curPref)
+        initOpts.add("v" + curPref)
+    }
+    gSrcVals = initVals
+    gSrcOpts = initOpts
+    int initSel = 0
+    int initK = 0
+    while initK < initVals.len() {
+        if initVals[initK] == curPref { initSel = initK; break }
+        initK = initK + 1
+    }
+
+    Label srcCur = SDL3.dialogLabel("", 13)
+    rootSrc.add(srcCur, {grow: 0, shrink: 0, align: 0})
+    rootSrc.add(SDL3.createLabel({text: "音源模块包独立于主程序更新：选「跟随最新」时启动会自动检查并下载新版；选固定版本后不再自动更新，可随时在这里切回。切换后的版本在下次启动生效。", font_size: 11, wrap: true, wrap_w: wrapW}),
+                {grow: 0, shrink: 0, align: 0})
+
+    var rowSrc0 = SDL3.createHBox({h: 34, pad_x: 0, pad_y: 0, spacing: 10})
+    rowSrc0.add(SDL3.createLabel({text: "音源版本", font_size: 13}), {grow: 0, shrink: 0, align: 1})
+    ComboBox srcVerBox = SDL3.createComboBox({w: 260, h: 30, font_size: 13, item_h: 26,
+        items: gSrcOpts, selected: initSel,
+        tip: "跟随最新（自动更新）= 启动时自动升级；指定版本 = 固定使用该版本"})
+    rowSrc0.add(srcVerBox, {grow: 0, shrink: 0, basis: 260, align: 3})
+    Button srcApplyBtn = SDL3.createButton({w: 110, h: 30, text: "切换版本", type: "dark", font_size: 12})
+    srcApplyBtn.set_tip("下载并切换到上面选的音源版本（下次启动生效）")
+    rowSrc0.add(srcApplyBtn, {grow: 0, shrink: 0, basis: 110, align: 3})
+    rootSrc.add(rowSrc0, {grow: 0, shrink: 0, align: 3})
+
+    var rowSrc1 = SDL3.createHBox({h: 34, pad_x: 0, pad_y: 0, spacing: 10})
+    Button srcCheckBtn = SDL3.createButton({w: 110, h: 30, text: "检查更新", type: "dark", font_size: 12})
+    srcCheckBtn.set_tip("拉取远程版本列表；当前是「跟随最新」时，发现新版会立即下载")
+    rowSrc1.add(srcCheckBtn, {grow: 0, shrink: 0, basis: 110, align: 3})
+    Label srcNote = SDL3.dialogLabel("可先点「检查更新」获取可用版本列表", 11)
+    rowSrc1.add(srcNote, {grow: 1, shrink: 1, align: 1})
+    rootSrc.add(rowSrc1, {grow: 0, shrink: 0, align: 3})
+    rootSrc.add(SDL3.createLabel({text: "提示：音源更新/切换会下载约 300 KB 模块包到用户数据目录，不修改主程序；如果某个版本音源失效，可切回旧版本或「跟随最新」。", font_size: 11, wrap: true, wrap_w: wrapW}),
+                {grow: 0, shrink: 0, align: 0})
+    svSrc.set_content(rootSrc)
+    pageSrc.add(svSrc, {grow: 1, shrink: 1, align: 3})
+
+    // 当前音源标签 / 版本列表刷新（本页控件在函数内部，回调闭包直接引用 ✓）
+    func refresh_src_label() {
+        string lv0 = plug.local_version()
+        string st0 = plug.plugin_status()
+        string show = if lv0 != "" then "v" + lv0 else "未知"
+        srcCur.set_text("当前音源：" + show + "（" + st0 + "）")
+        SDL3.markFrameRedraw()
+    }
+    refresh_src_label()
+
+    func sel_src_pref(string pref) {
+        int ii = 0
+        int s2 = 0
+        while ii < gSrcVals.len() {
+            if _str(gSrcVals[ii]) == pref { s2 = ii; break }
+            ii = ii + 1
+        }
+        gSrcSyncing = true
+        srcVerBox.set_selected(s2)
+        gSrcSyncing = false
+    }
+
+    func rebuild_src_options(Array[string] arr, string latest, string localNow) {
+        Array[string] vers = []
+        int i3 = 3
+        while i3 < arr.len() {
+            string v0 = _str(arr[i3])
+            if v0 != "" and not vers.has(v0) { vers.add(v0) }
+            i3 = i3 + 1
+        }
+        if localNow != "" and not vers.has(localNow) { vers.add(localNow) }
+        Array[string] vals = [""]
+        Array[string] opts = ["跟随最新（自动更新）"]
+        for vers to v1 {
+            string vv = _str(v1)
+            vals.add(vv)
+            string lab = "v" + vv
+            if vv == latest { lab = lab + "（最新）" }
+            eif vv == localNow { lab = lab + "（当前）" }
+            opts.add(lab)
+        }
+        gSrcVals = vals
+        gSrcOpts = opts
+        string pref = cfg.load().sourceVersion
+        int sel = 0
+        int k = 0
+        while k < vals.len() {
+            if vals[k] == pref { sel = k; break }
+            k = k + 1
+        }
+        gSrcSyncing = true
+        srcVerBox.set_items(opts)
+        srcVerBox.set_selected(sel)
+        gSrcSyncing = false
+    }
+
+    func start_src_poll() {
+        if gSrcTimer != null { return }
+        gSrcTimer = parent.addTimer(120, func() {
+            if not gOpen { stop_src_poll(); return }
+            var ch = gSrcCh
+            if ch == null { return }
+            var mm = ch.try_receive()
+            if mm == null { return }
+            gSrcBusy = false
+            gSrcCh = null
+            var tt = gSrcTimer
+            if tt != null { tt.stop(); gSrcTimer = null }
+            var arr = mm as Array
+            if arr == null or arr.len() == 0 {
+                note.set_text("音源操作返回为空")
+                SDL3.markFrameRedraw()
+                return
+            }
+            string st = _str(arr[0])
+            if st == "updated" and arr.len() == 2 {
+                string nv = _str(arr[1])
+                DlSettings s2 = cfg.load()
+                s2.sourceVersion = gSrcReq
+                cfg.save(s2)
+                refresh_src_label()
+                srcNote.set_text("已下载 v" + nv + "（重启后生效）")
+                note.set_text("音源已切换到 v" + nv + "（下次启动生效）")
+            } eif (st == "ok" or st == "updated") and arr.len() >= 3 {
+                string latest = _str(arr[1])
+                string localNow = _str(arr[2])
+                rebuild_src_options(arr, latest, localNow)
+                refresh_src_label()
+                if st == "updated" {
+                    srcNote.set_text("发现新版本，已下载 v" + localNow + "（重启后生效）")
+                    note.set_text("音源已更新到 v" + localNow + "（下次启动生效）")
+                } else {
+                    srcNote.set_text("已是最新版本 v" + latest + "（当前 v" + localNow + "）")
+                    note.set_text("音源已是最新版本 v" + latest)
+                }
+            } eif st == "error" {
+                string em = if arr.len() > 1 then _str(arr[1]) else "未知错误"
+                srcNote.set_text("音源更新失败：" + em)
+                note.set_text("音源更新失败：" + em)
+                sel_src_pref(cfg.load().sourceVersion)
+            } else {
+                srcNote.set_text("音源操作完成")
+            }
+            SDL3.markFrameRedraw()
+        })
+    }
+
+    srcCheckBtn.on_click(func() {
+        if gSrcBusy { note.set_text("正在处理音源操作，请稍候…"); SDL3.markFrameRedraw(); return }
+        gSrcBusy = true
+        gSrcReq = ""
+        string pref = cfg.load().sourceVersion
+        gSrcCh = threads.channel(4)
+        threads.start(plug.check_sources_and_update, pref == "", gSrcCh)
+        srcNote.set_text("正在检查音源版本…")
+        note.set_text("正在检查音源版本…")
+        start_src_poll()
+        SDL3.markFrameRedraw()
+    })
+
+    srcApplyBtn.on_click(func() {
+        if gSrcBusy { note.set_text("正在处理音源操作，请稍候…"); SDL3.markFrameRedraw(); return }
+        int idx = srcVerBox.get_selected()
+        string want = ""
+        if idx >= 0 and idx < gSrcVals.len() { want = _str(gSrcVals[idx]) }
+        string curV = plug.local_version()
+        if want != "" and want == curV {
+            DlSettings s3 = cfg.load()
+            s3.sourceVersion = want
+            cfg.save(s3)
+            srcNote.set_text("已固定使用 v" + want + "（当前已是该版本）")
+            note.set_text("已固定音源版本：v" + want)
+            SDL3.markFrameRedraw()
+            return
+        }
+        gSrcBusy = true
+        gSrcReq = want
+        gSrcCh = threads.channel(4)
+        threads.start(plug.install_source_version, want, gSrcCh)
+        srcNote.set_text("正在下载音源 " + (if want != "" then "v" + want else "最新版") + "…")
+        note.set_text("正在下载音源模块包…")
+        start_src_poll()
+        SDL3.markFrameRedraw()
+    })
+    return pageSrc
 }
 
 // 画设置内容（每次打开重建 ⇒ 数值永远是最新的 ✓）
@@ -95,6 +321,8 @@ func build_body(Window parent, string defaultCache, OverlayDialog ov, func(DlSet
     var body = SDL3.createVBox({x: 0, y: 0, w: dw - 4, h: dh, pad_x: 16, pad_y: 8, spacing: 8})
     float wrapW = _float(dw - 76)             // 折行宽度（滚动条 + 两侧 pad 扣掉 ✓）
     DlSettings cur = cfg.load()
+    // 提示行（全局可见 —— 保存失败/批量改名结果别藏进某个页里看不到 ✗）
+    Label note = SDL3.dialogLabel("线程数对**下一次**开始下载生效（正在下的那批不动）", 11)
 
     // ==================== 页 0：下载 ====================
     var pageDl = SDL3.createVBox({pad_x: 0, pad_y: 8, spacing: 0})
@@ -354,9 +582,12 @@ func build_body(Window parent, string defaultCache, OverlayDialog ov, func(DlSet
     svImp.set_content(rootImp)
     pageImp.add(svImp, {grow: 1, shrink: 1, align: 3})
 
+    VBox pageSrc = build_source_page(dw, wrapW, parent, note)
+
     // 页签底色跟随当前主题（浅色保留原 #F5F6F8，深色用主题 bg ✓）
     Theme uiTh = SDL3.getTheme()
-    var tabs = SDL3.createTabControl({x: 0, y: 0, w: dw - 32, h: 340, tabs: ["下载", "界面", "缓存", "目录", "导入"], active: 0,
+    var tabs = SDL3.createTabControl({x: 0, y: 0, w: dw - 32, h: 340,
+                                      tabs: ["下载", "界面", "缓存", "目录", "导入", "音源"], active: 0,
                                       show_header: true, border: false,
                                       bg_color: (if uiTh.name == "dark" then uiTh.bg else #F5F6F8FF)})
     tabs.setPageLayout(0, pageDl)
@@ -364,6 +595,7 @@ func build_body(Window parent, string defaultCache, OverlayDialog ov, func(DlSet
     tabs.setPageLayout(2, pageCache)
     tabs.setPageLayout(3, pageDir)
     tabs.setPageLayout(4, pageImp)
+    tabs.setPageLayout(5, pageSrc)
 
     // ---- 目录 / 文件名模板：预设下拉 → 填模板；实时预览 ✓ ----
     func updPreview() {
@@ -391,7 +623,6 @@ func build_body(Window parent, string defaultCache, OverlayDialog ov, func(DlSet
     nameTplEdit.on_change(func() { updPreview() })
 
     // 提示行（全局可见 —— 保存失败/批量改名结果别藏进某个页里看不到 ✗）
-    Label note = SDL3.dialogLabel("线程数对**下一次**开始下载生效（正在下的那批不动）", 11)
     // ---- 按钮行（固定在页签区下方 ✓）----
     Button resetBtn = SDL3.createButton({w: 100, h: 32, text: "恢复默认", type: "dark", font_size: 13})
     Button cancelBtn = SDL3.createButton({w: 90, h: 32, text: "取消", type: "dark", font_size: 13})
@@ -543,6 +774,7 @@ func build_body(Window parent, string defaultCache, OverlayDialog ov, func(DlSet
             eng.set_name_order(s.nameorder)      // 新下载立即按新顺序落盘 ✓
             eng.set_lyric_mode(s.lyricmode)      // 歌词模式同理（下一首生效）✓
             gOpen = false                        // 保存这条路不经过 on_close，防重入标记要手动放行 ✓
+            stop_src_poll()
             onSaved(s)
             ov.hide()
         } else {

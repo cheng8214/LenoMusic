@@ -1,1 +1,1 @@
-{"version":"0.3.2","protocol":"1","minClient":"0.2.15.1","keyVer":1,"file":"sources.bin","sources":["kuwo","netease","kugou","qq","yinyueku"],"note":"音源模块包（.lenm，进程内加载；作用就是可更新音源，不用音源失效就下载整个lenomusic包）"}
+{"version":"0.3.2","protocol":"1","minClient":"0.2.15.1","keyVer":1,"file":"sources.bin","versions":["0.3.2"],"sources":["kuwo","netease","kugou","qq","yinyueku"],"note":"音源模块包（.lenm，进程内加载；作用就是可更新音源，不用音源失效就下载整个lenomusic包）"}

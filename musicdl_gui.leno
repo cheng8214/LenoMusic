@@ -104,6 +104,13 @@ func check_update_worker(any ch): Array[string] {
     return []
 }
 
+// ★ 2026-12-31：背景检查/下载音源模块包，结果交回 UI 线程弹提示 ✓
+func sources_update_worker(any ch): Array[string] {
+    Array[string] info = pluginprov.check_sources_update()
+    if ch is Channel => cc { cc.send(info) }
+    return info
+}
+
 func probe_worker(Array[Array[string]] rows, Atomic cancel): Array[Array[string]] {
     // ★ 2026-10-20：每片 15s 总预算 —— 第三方接口挂起时不能把整轮搜索拖成几十秒 ✗
     //   （没探到的行默认隐藏，但搜索页有「显示未找到直链」可以看全部 ✓）
@@ -211,6 +218,8 @@ struct MusicDlApp {
     Channel? updateCh = null
     string updateVer = ""
     string updateUrl = ""
+    // ★ 2026-12-31：音源模块自动更新结果（后台线程 → channel → onTick 提示）
+    Channel? sourceCh = null
     // ★ 2026-12-29：下载进行中（含后台）⇒ 标题栏下载图标闪烁 + 提示进度
     int dlFlashTick = 0
     bool dlFlashOn = false
@@ -467,6 +476,22 @@ struct MusicDlApp {
                         _str(info[2])
                     ], "前往下载", "稍后", false, func() { Sys.openWith(updateUrl) })
                     SDL3.markFrameRedraw()
+                }
+            }
+        }
+        // ★ 2026-12-31：音源模块自动更新结果（下载了新版 ⇒ 状态栏 + 播放条提示，下次启动生效 ✓）
+        if sourceCh is Channel {
+            var sm = sourceCh.try_receive()
+            if sm is Array => sinfo {
+                if sinfo.len() >= 2 {
+                    string sst = _str(sinfo[0])
+                    string sver = _str(sinfo[1])
+                    if sst == "updated" {
+                        string msg = "音源模块已更新到 v" + sver + "（下次启动生效）"
+                        stateLbl.set_text(msg)
+                        if pbar is PlayerBar => hb { hb.flash_host(msg, 5000) }
+                        SDL3.markFrameRedraw()
+                    }
                 }
             }
         }
@@ -1328,8 +1353,11 @@ struct MusicDlApp {
         // ★ 2026-12-28：后台问服务端版本清单（不阻塞界面；有新版本在 onTick 里提示 ✓）
         updateCh = threads.channel(4)
         threads.start(check_update_worker, updateCh)
-        // ★ 2026-12-29：后台拉音源插件清单（校验 sha256 后落盘，下次启动生效 ✓）
-        threads.start(pluginprov.check_sources_update)
+        // ★ 2026-12-31：未固定音源版本时后台自动更新音源模块包；结果在 onTick 里提示 ✓
+        if cfg.sourceVersion == "" {
+            sourceCh = threads.channel(4)
+            threads.start(sources_update_worker, sourceCh)
+        }
         // ★ 2026-12-18：原 DBANG / DBANGSRC 自检钩子随榜单页退役去掉（没有第二个页可切了 ✓）
         // ⚠ setupUI 之后才能碰控件：状态栏报一下并行度 ✓
         //   （"默认带歌词"已在建那个勾选框时套上 `cfg.lyric` ✓ 见 setupUI 里的 lyricBox ✓ 别在这儿再来一次 ✗）
