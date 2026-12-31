@@ -1201,64 +1201,51 @@ export struct SearchPage {
 
     // ---- ③ 操作行：下载勾选 / 下载选中行 / 歌词开关 / 分组（全选·全不选）/ 已选统计 ----
     func make_action_row(): HBox {
-        var row3 = SDL3.createHBox({h: 32, pad_x: 0, pad_y: 0, spacing: 8})
-        dlCheckedBtn = SDL3.createButton({w: 140, h: 32, text: "下载勾选", type: "success", font_size: 14})
-        dlCheckedBtn.set_tip("下载列表里勾选的歌曲（默认不勾选，挑几首再下）；一首都没勾也能点 —— 会打开（空的）下载窗口，可看「历史」")
-        dlCheckedBtn.on_click(func() { if dlChecked != null { dlChecked() } })
-        // ★ 2026-10-10（用户口径）：开局就**可点**（不必等搜索结果）—— 空任务照样把窗口开出来 ✓
-        dlCheckedBtn.set_enabled(true)
-        row3.add(dlCheckedBtn, {grow: 0, shrink: 0, basis: 140, align: 3})
-        dlSelBtn = SDL3.createButton({w: 120, h: 32, text: "下载选中行", font_size: 14})
-        dlSelBtn.set_tip("下载表格里当前选中的行（Ctrl/Shift 可多选）")
-        dlSelBtn.on_click(func() { if dlSelected != null { dlSelected() } })
-        dlSelBtn.set_enabled(false)
-        row3.add(dlSelBtn, {grow: 0, shrink: 0, basis: 120, align: 3})
-        // ★ 2026-12-29：「导入歌单」按钮（宿主设了钩子才建 ⇒ 不影响原有布局 ✓）
-        if importCb != null {
-            importBtn = SDL3.createButton({w: 110, h: 32, text: "导入歌单", type: "dark", font_size: 14})
-            importBtn.set_tip("从歌单链接或 CSV / M3U / M3U8 / TXT 清单批量搜索、匹配后下载（不需要登录）")
-            importBtn.on_click(func() { if importCb != null { importCb() } })
-            row3.add(importBtn, {grow: 0, shrink: 0, basis: 110, align: 3})
+        // ★ 2026-12-31：操作行布局在 ui/search_action_row.ui；lyricBox 仍由宿主建，
+        //   这里把它塞进片段里的 lyricHost 小容器并重算行宽 ✓
+        UiWindow f = SDL3.load_ui_fragment("ui/search_action_row.ui")
+        if f.root == null {
+            print("[musicdl] 加载 ui/search_action_row.ui 失败：" + f.loadError + "\n")
+            return SDL3.createHBox({h: 32})
         }
-        if libraryCb != null {
-            Button libBtn = SDL3.createButton({w: 90, h: 32, text: "音乐库", type: "dark", font_size: 14})
-            libBtn.set_tip("扫描目录：查重、低音质升级为高音质（只读报告 + 确认后执行）")
-            libBtn.on_click(func() { if libraryCb != null { libraryCb() } })
-            row3.add(libBtn, {grow: 0, shrink: 0, basis: 90, align: 3})
+        var rv = f.root
+        if rv is HBox => row3 {
+            dlCheckedBtn = need_button(f, "btnDlChecked")
+            dlCheckedBtn.on_click(func() { if dlChecked != null { dlChecked() } })
+            dlCheckedBtn.set_enabled(true)
+            dlSelBtn = need_button(f, "btnDlSel")
+            dlSelBtn.on_click(func() { if dlSelected != null { dlSelected() } })
+            dlSelBtn.set_enabled(false)
+            // ★ 2026-12-29：「导入歌单」按钮（宿主设了钩子才建 ⇒ 不影响原有布局 ✓）
+            if importCb != null {
+                importBtn = need_button(f, "btnImport")
+                importBtn.on_click(func() { if importCb != null { importCb() } })
+            }
+            if libraryCb != null {
+                var libBtn = need_button(f, "btnLibrary")
+                libBtn.on_click(func() { if libraryCb != null { libraryCb() } })
+            }
+            // 歌词开关：宿主建（值来自设置 ✓）⇒ 本页只摆 + 接线 ✓
+            lyricBox.set_tip("下载音频时顺带存一份同名 .lrc（酷我官方歌词，含译文行）")
+            lyricBox.on_change(func(bool v) {
+                stateLbl.set_text(if v then "下载时将同时保存 .lrc 歌词（已记住）" else "下载时不再保存歌词（已记住；右键菜单仍可单独下歌词）")
+                notify_dirty()          // ★ 改了就记（攒批落盘 ✓）
+                SDL3.markFrameRedraw()
+            })
+            var lv = f.find("lyricHost")
+            if lv is HBox => lh {
+                lh.add(lyricBox, {grow: 0, shrink: 0, align: 1})
+                lh.set_size(lyricBox.get_w(), 28.0)
+            }
+            selAllBtn = need_button(f, "btnSelAll")
+            selAllBtn.on_click(func() { table.check_all(); update_count(); SDL3.markFrameRedraw() })
+            selNoneBtn = need_button(f, "btnSelNone")
+            selNoneBtn.on_click(func() { table.uncheck_all(); update_count(); SDL3.markFrameRedraw() })
+            countLbl = need_label(f, "lblSearchCount")
+            row3.remeasure()
+            return row3
         }
-        // 歌词开关：紧跟在两个下载按钮后面（它是"下载"的选项，语义上属于下载这一组），
-        // 后面用一条竖线把"下载动作"与"表格选择"分开，避免三类控件挤成一团（2026-10-07 调整 ✓）
-        //   ★ 它由**宿主**建（值来自设置 ✓ 见 run() 里的 lyricBox.set_checked ✓），本页只摆+接线 ✓
-        lyricBox.set_tip("下载音频时顺带存一份同名 .lrc（酷我官方歌词，含译文行）")
-        lyricBox.on_change(func(bool v) {
-            stateLbl.set_text(if v then "下载时将同时保存 .lrc 歌词（已记住）" else "下载时不再保存歌词（已记住；右键菜单仍可单独下歌词）")
-            notify_dirty()          // ★ 改了就记（攒批落盘 ✓ 2026-10-08 修过"改了不存"、2026-10-11 改成攒批）
-            SDL3.markFrameRedraw()
-        })
-        row3.add(lyricBox, {grow: 0, shrink: 0, align: 1})
-        // 分组间隔：本来想用一条竖向 Separator，但**实测 Separator 放进 HBox 里不渲染**
-        //   （thickness/color/alpha/basis/align 各组合都试过，仍不可见 ⇒ 疑似布局没给它非零高度）
-        //   ⇒ 改用"嵌套 HBox + 左内边距"制造视觉间隔，效果等价且可靠 ✓
-        //   ★ **嵌套容器必须显式给 w**（2026-10-09 ✓ 实测踩到）：父容器 `add()` 抓的是子的
-        //     `get_w()`，而 HBox 的 `w` 默认 **300**（不是内容宽 ✗）⇒ 不给就白占 300-176=124px，
-        //     把它后面的「已选 N / M 首」顶到**行中间**（左侧本该 8px，实测 148px ✗）
-        //     （176 = padX14 + 全选70 + spacing8 + 全不选70 + padX14 ✓）
-        var selGroup = SDL3.createHBox({w: 176, h: 32, pad_x: 14, pad_y: 0, spacing: 8})
-        selAllBtn = SDL3.createButton({w: 70, h: 32, text: "全选", font_size: 14})
-        selAllBtn.on_click(func() { table.check_all(); update_count(); SDL3.markFrameRedraw() })
-        selGroup.add(selAllBtn, {grow: 0, shrink: 0, basis: 70, align: 3})
-        selNoneBtn = SDL3.createButton({w: 70, h: 32, text: "全不选", font_size: 14})
-        selNoneBtn.on_click(func() { table.uncheck_all(); update_count(); SDL3.markFrameRedraw() })
-        selGroup.add(selNoneBtn, {grow: 0, shrink: 0, basis: 70, align: 3})
-        row3.add(selGroup, {grow: 0, shrink: 0, align: 3})
-        //   ⚠ 这个统计标签**别给 grow:1**（2026-10-09）：grow:1 让它的盒子吃掉整行剩余宽度，
-        //     而 Label 的 `align` 是**锚点**语义（`drawX = x`，右对齐会画到盒子左边界去 ✗
-        //     见 sdl_label 的"普通绘制"分支）⇒ 盒子一大，文字就**浮在行中间**（实测 x=793，
-        //     行尾白留 180px ✗）。改成紧跟「全不选」当一句**说明**：定长时 75px、变长时往右长
-        //     （右边本来就是空的 ✓）⇒ 既不浮，也绝不会被裁 ✓
-        countLbl = SDL3.createLabel({text: "已选 0 / 0 首", font_size: 13})
-        row3.add(countLbl, {grow: 0, shrink: 1, align: 2})
-        return row3
+        return SDL3.createHBox({h: 32})
     }
 
     // ---- ③.5 筛选行（★ 2026-12-02，用户反馈：按歌手/专辑筛）----
