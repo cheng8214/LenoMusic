@@ -6,6 +6,25 @@
   "spacing": 8,
   "children": [
     {
+      "id": "libTabs",
+      "type": "TabControl",
+      "basis": 0,
+      "grow": 1,
+      "shrink": 1,
+      "align": 3,
+      "tabs": ["音乐库", "体检", "整理 / 迁移"],
+      "active": 0,
+      "show_header": true,
+      "border": false,
+      "bg_color": "@bg",
+      "children": [
+        {
+          "type": "VBox",
+          "pad_x": 0,
+          "pad_y": 8,
+          "spacing": 8,
+          "children": [
+    {
       "type": "HBox",
       "align": 3,
       "h": 34,
@@ -58,6 +77,97 @@
         {"id": "btnLibAll", "type": "Button", "text": "全选", "style": "dark", "basis": 60, "grow": 0, "shrink": 0, "align": 3, "h": 32, "font_size": 12},
         {"id": "btnLibNone", "type": "Button", "text": "全不选", "style": "dark", "basis": 68, "grow": 0, "shrink": 0, "align": 3, "h": 32, "font_size": 12},
         {"id": "btnLibClose", "type": "Button", "text": "关闭", "style": "dark", "basis": 64, "grow": 0, "shrink": 0, "align": 3, "h": 32, "font_size": 12}
+      ]
+    }
+          ]
+        },
+        {
+          "type": "VBox",
+          "pad_x": 0,
+          "pad_y": 8,
+          "spacing": 10,
+          "children": [
+            {"id": "libHealthTableHost", "type": "Panel", "basis": 0, "grow": 1, "shrink": 1, "align": 3, "bg_color": "#00000000", "border": false, "radius": 0, "clip": false},
+            {"id": "lblLibHealthStat", "type": "Label", "text": "", "font_size": 12, "text_color": "@txt_dim", "align": 3, "h": 18},
+            {
+              "type": "HBox",
+              "align": 3,
+              "h": 36,
+              "pad_x": 0,
+              "pad_y": 0,
+              "spacing": 8,
+              "children": [
+                {"type": "Label", "text": "", "grow": 1, "shrink": 1, "h": 10, "w": 10},
+                {"id": "btnLibHealthBack", "type": "Button", "text": "返回曲库", "style": "dark", "basis": 96, "grow": 0, "shrink": 0, "align": 3, "h": 32, "font_size": 12},
+                {"type": "Label", "text": "", "grow": 1, "shrink": 1, "h": 10, "w": 10}
+              ]
+            }
+          ]
+        },
+        {
+          "type": "VBox",
+          "pad_x": 0,
+          "pad_y": 8,
+          "spacing": 8,
+          "children": [
+            {
+              "type": "HBox",
+              "align": 3,
+              "h": 32,
+              "pad_x": 0,
+              "pad_y": 0,
+              "spacing": 8,
+              "children": [
+                {"type": "Label", "text": "目标根目录：", "font_size": 13, "grow": 0, "shrink": 0, "align": 1, "text_align": 0, "h": 22},
+                {"id": "editOrgRoot", "type": "Edit", "grow": 1, "shrink": 1, "align": 3, "h": 28, "font_size": 12, "tip": "按「目标根目录 / 目录模板 / 文件名模板」迁移；留空 = 原地只改名"},
+                {"id": "btnOrgPick", "type": "Button", "text": "选择目录…", "style": "dark", "basis": 92, "grow": 0, "shrink": 0, "align": 3, "h": 28, "font_size": 12}
+              ]
+            },
+            {
+              "type": "HBox",
+              "align": 3,
+              "h": 32,
+              "pad_x": 0,
+              "pad_y": 0,
+              "spacing": 8,
+              "children": [
+                {"type": "Label", "text": "目录模板：", "font_size": 13, "grow": 0, "shrink": 0, "align": 1, "text_align": 0, "h": 22},
+                {"id": "comboOrgPath", "type": "ComboBox", "basis": 190, "grow": 0, "shrink": 0, "align": 3, "h": 30, "font_size": 13, "item_h": 26, "tip": "平铺 = 直接放目标根目录"},
+                {"id": "editOrgPath", "type": "Edit", "grow": 1, "shrink": 1, "align": 3, "h": 28, "font_size": 12, "tip": "可用变量：{artist} {album} {platform} {playlist} {quality}；用 / 分隔，最多 6 级"}
+              ]
+            },
+            {
+              "type": "HBox",
+              "align": 3,
+              "h": 32,
+              "pad_x": 0,
+              "pad_y": 0,
+              "spacing": 8,
+              "children": [
+                {"type": "Label", "text": "文件名模板：", "font_size": 13, "grow": 0, "shrink": 0, "align": 1, "text_align": 0, "h": 22},
+                {"id": "comboOrgName", "type": "ComboBox", "basis": 190, "grow": 0, "shrink": 0, "align": 3, "h": 30, "font_size": 13, "item_h": 26, "tip": "不含扩展名；默认 = 歌名 - 歌手"},
+                {"id": "editOrgName", "type": "Edit", "grow": 1, "shrink": 1, "align": 3, "h": 28, "font_size": 12, "tip": "可用变量：{title} {artist} {artists} {album} {year} {platform} {quality} {playlist} {track:02}"}
+              ]
+            },
+            {"id": "lblOrgPrev", "type": "Label", "text": "", "font_size": 12, "text_color": "@txt_dim", "align": 3, "h": 18},
+            {"type": "Label", "text": "只处理下载历史里能匹配到的文件（按路径，或文件名+精确字节数唯一匹配）；手工拷入、历史里没有的文件不动。目标已存在会跳过；同名 .lrc / .lrcx / .jpg 跟随；完成后自动更新下载记录。", "font_size": 11, "text_color": "@txt_dim", "wrap": true, "wrap_w": 880, "align": 3},
+            {"type": "Label", "text": "", "grow": 1, "shrink": 1, "h": 10, "w": 10},
+            {
+              "type": "HBox",
+              "align": 3,
+              "h": 36,
+              "pad_x": 0,
+              "pad_y": 0,
+              "spacing": 8,
+              "children": [
+                {"type": "Label", "text": "", "grow": 1, "shrink": 1, "h": 10, "w": 10},
+                {"id": "btnOrgRun", "type": "Button", "text": "生成计划并整理", "style": "primary", "basis": 140, "grow": 0, "shrink": 0, "align": 3, "h": 32, "font_size": 13},
+                {"id": "btnOrgBack", "type": "Button", "text": "返回曲库", "style": "dark", "basis": 96, "grow": 0, "shrink": 0, "align": 3, "h": 32, "font_size": 13},
+                {"type": "Label", "text": "", "grow": 1, "shrink": 1, "h": 10, "w": 10}
+              ]
+            }
+          ]
+        }
       ]
     }
   ]

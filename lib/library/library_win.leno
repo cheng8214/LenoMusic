@@ -13,7 +13,7 @@ import "../core/dl_history.leno" as hist
 import "../import/history_organize.leno" as historg
 import "../core/name_template.leno" as ntpl
 
-use SDL3.(Event, Renderer, Window, TitleBar, Label, Button, Table, VBox, HBox, Scancode, Edit, OverlayDialog, ComboBox, Panel, UiWindow)
+use SDL3.(Event, Renderer, Window, TitleBar, Label, Button, Table, VBox, HBox, Scancode, Edit, OverlayDialog, ComboBox, Panel, UiWindow, TabControl)
 
 // ★ 2026-12-31：音乐库从「独立非模态窗口」改成**主窗口内容页**（同 Aria 的单窗口导航）
 Window gHost
@@ -46,6 +46,12 @@ func need_edit(UiWindow f, string id): Edit {
     print("[musicdl] 音乐库页缺少控件：" + id + "\n")
     return SDL3.createEdit({text: ""})
 }
+func need_combo(UiWindow f, string id): ComboBox {
+    var v = f.combo(id)
+    if v != null { return v }
+    print("[musicdl] 音乐库页缺少控件：" + id + "\n")
+    return SDL3.createComboBox({items: []})
+}
 
 export struct LibraryWindow {
     Window dlg
@@ -72,15 +78,26 @@ export struct LibraryWindow {
     string scanDoneMsg = ""
     Array[string] srcs = []
     int limit = 10
-    OverlayDialog? healthOv = null
+    // ★ 2026-12-31：体检 / 整理迁移 从浮层改成库页内的页签（TabControl）✓
+    TabControl? tabs = null
+    UiWindow? uiFrag = null
+    Table healthTable
+    Label healthStat
     Array[Array[string]] healthRows = []
 
     // ★ 2026-12-29：整理 / 迁移所选（目录 + 文件名模板；同步更新下载历史）
-    OverlayDialog? orgOv = null
     bool orgOpen = false
     Edit orgRootEdit
     Edit orgPathEdit
     Edit orgNameEdit
+    ComboBox orgPathBox
+    ComboBox orgNameBox
+    Label orgPrevLbl
+    Array[Array[string]] orgPPres = []
+    Array[Array[string]] orgNPres = []
+    string orgT0 = "晴天"
+    string orgA0 = "周杰伦"
+    string orgAl0 = "叶惠美"
     Array[Array[string]] orgPlan = []
 
     // ★ 2026-12-29：主题切换时刷新窗口控件（独立 Window，不随主窗口 applyThemeAll ✓）
@@ -138,16 +155,8 @@ export struct LibraryWindow {
             var closeBtn = need_button(f, "btnLibClose")
             closeBtn.on_click(func() { close() })
 
-            // 整理 / 迁移浮层（只建一次，每次重建 body ✓）
-            OverlayDialog ov = SDL3.createOverlayDialog({w: 760, h: 470, title: "整理 / 迁移所选", title_size: 14, scrim: 60})
-            ov.on_close(func() { orgOpen = false })
-            dlg.addOverlayDialog(ov)
-            orgOv = ov
-
-            // 体检结果浮层（只建一次 ✓）
-            OverlayDialog hov = SDL3.createOverlayDialog({w: 860, h: 520, title: "音乐库体检", title_size: 14, scrim: 60})
-            dlg.addOverlayDialog(hov)
-            healthOv = hov
+            // ★ 2026-12-31：体检 / 整理迁移 从浮层改成页内页签（见 ui/page_library.ui）✓
+            wire_tabs(f)
 
             // ★ 2026-12-31：挂进主窗口占位 Panel（不建窗口、不挂标题栏、不进 dlg.run）
             if gPanel is Panel => gp { gp.setLayoutPadded(rootBox, 0.0) }
@@ -510,6 +519,81 @@ export struct LibraryWindow {
     }
 
     // ==================== ★ 音乐库体检（2026-12-29）====================
+    func switch_tab(int idx) {
+        var tv = tabs
+        if tv is TabControl => t { t.set_active(idx) }
+    }
+
+    func org_prev() {
+        Dict[string, string] pctx = {"title": orgT0, "artist": orgA0, "artists": orgA0, "album": orgAl0,
+                                     "year": "", "platform": "网易云", "quality": "FLAC",
+                                     "playlist": "我的歌单", "track": "3"}
+        string pt = orgPathEdit.get_text().trim()
+        string nt = orgNameEdit.get_text().trim()
+        string root0 = orgRootEdit.get_text().trim()
+        string sub = ntpl.subdir(pt, pctx)
+        string fn = ntpl.filename(nt, pctx, orgT0 + " - " + orgA0)
+        string r = fn + ".flac"
+        if sub != "" { r = sub + "/" + r }
+        if root0 != "" { r = root0 + "/" + r }
+        orgPrevLbl.set_text("预览：" + r)
+        SDL3.markFrameRedraw()
+    }
+
+    // ★ 2026-12-31：新建两个页签（体检 / 整理迁移）的表格与控件接线
+    func wire_tabs(UiWindow f) {
+        uiFrag = f
+        var tv = f.tab("libTabs")
+        if tv is TabControl => tt { tabs = tt }
+
+        // ---- 页签 1：体检 ----
+        healthTable = SDL3.createTable({
+            headers: ["曲目", "级别", "问题", "说明", "文件"],
+            col_widths: [180.0, 50.0, 120.0, 240.0, 200.0],
+            aligns: [0, 1, 0, 0, 0], header_aligns: [0, 1, 0, 0, 0],
+            zebra: true, item_h: 26, header_h: 28, font_size: 12,
+            sortable: false, col_reorder: false, resizable: false,
+            empty_text: "没有发现问题 —— 音乐库很健康"
+        })
+        var hh = f.find("libHealthTableHost")
+        if hh is Panel => hp { hp.setLayoutPadded(healthTable, 0.0) }
+        healthStat = need_label(f, "lblLibHealthStat")
+        var hbBtn = need_button(f, "btnLibHealthBack")
+        hbBtn.on_click(func() { switch_tab(0) })
+
+        // ---- 页签 2：整理 / 迁移所选 ----
+        orgRootEdit = need_edit(f, "editOrgRoot")
+        orgPathEdit = need_edit(f, "editOrgPath")
+        orgNameEdit = need_edit(f, "editOrgName")
+        orgPathBox = need_combo(f, "comboOrgPath")
+        orgNameBox = need_combo(f, "comboOrgName")
+        orgPrevLbl = need_label(f, "lblOrgPrev")
+        var pickBtn = need_button(f, "btnOrgPick")
+        pickBtn.on_click(func() {
+            fdlg.showOpenFolderDialog(dlg, func(Array[string] paths, int filter) {
+                if paths != null and paths.len() > 0 {
+                    orgRootEdit.set_text(paths[0])
+                    org_prev()
+                }
+            }, {default_location: orgRootEdit.get_text()})
+        })
+        orgPathBox.on_change(func(int idx) {
+            if idx >= 0 and idx < orgPPres.len() { orgPathEdit.set_text(_str(orgPPres[idx][2])) }
+            org_prev()
+        })
+        orgNameBox.on_change(func(int idx) {
+            if idx >= 0 and idx < orgNPres.len() { orgNameEdit.set_text(_str(orgNPres[idx][2])) }
+            org_prev()
+        })
+        orgPathEdit.on_change(func() { org_prev() })
+        orgNameEdit.on_change(func() { org_prev() })
+        orgRootEdit.on_change(func() { org_prev() })
+        var runBtn = need_button(f, "btnOrgRun")
+        runBtn.on_click(func() { run_organize() })
+        var backBtn = need_button(f, "btnOrgBack")
+        backBtn.on_click(func() { orgOpen = false; switch_tab(0) })
+    }
+
     func run_health() {
         if rows.len() == 0 {
             status.set_text("先扫描目录再体检")
@@ -524,16 +608,7 @@ export struct LibraryWindow {
         }
         status.set_text("体检完成：共 " + _str(rows.len()) + " 个文件，发现 " + _str(healthRows.len())
                         + " 条问题（建议处理 " + _str(nSuggest) + " · 提示 " + _str(nInfo) + "）")
-        if not (healthOv is OverlayDialog) { SDL3.markFrameRedraw(); return }
-        var body = SDL3.createVBox({x: 0, y: 0, w: 820, h: 460, pad_x: 14, pad_y: 8, spacing: 8})
-        Table ht = SDL3.createTable({
-            headers: ["曲目", "级别", "问题", "说明", "文件"],
-            col_widths: [180.0, 50.0, 120.0, 240.0, 200.0],
-            aligns: [0, 1, 0, 0, 0], header_aligns: [0, 1, 0, 0, 0],
-            zebra: true, item_h: 26, header_h: 28, font_size: 12,
-            sortable: false, col_reorder: false, resizable: false,
-            empty_text: "没有发现问题 —— 音乐库很健康"
-        })
+        // ★ 2026-12-31：不再弹浮层 ⇒ 填「体检」页签表格并切过去 ✓
         Array[Array[string]] tr = []
         for healthRows to r {
             string p = ""
@@ -548,17 +623,9 @@ export struct LibraryWindow {
             if r.len() > 4 { det = r[4] }
             tr.add([t, lv, issue, det, dirs.basename(p)])
         }
-        ht.set_rows(tr)
-        body.add(ht, {grow: 1, shrink: 1, align: 3})
-        body.add(SDL3.dialogLabel("建议处理 " + _str(nSuggest) + " 条 · 提示 " + _str(nInfo) + " 条（只读检查，不会改动文件）", 12),
-                 {grow: 0, shrink: 0, align: 0})
-        Button closeHBtn = SDL3.createButton({w: 80, h: 32, text: "关闭", type: "dark", font_size: 13})
-        closeHBtn.on_click(func() { if healthOv is OverlayDialog => hov2 { hov2.close() } })
-        body.add(SDL3.dialogButtonRow([closeHBtn], 10), {grow: 0, shrink: 0, align: 3})
-        if healthOv is OverlayDialog => ov {
-            ov.set_body(body)
-            ov.show()
-        }
+        healthTable.set_rows(tr)
+        healthStat.set_text("建议处理 " + _str(nSuggest) + " 条 · 提示 " + _str(nInfo) + " 条（只读检查，不会改动文件）")
+        switch_tab(1)
         SDL3.markFrameRedraw()
     }
 
@@ -573,130 +640,55 @@ export struct LibraryWindow {
             SDL3.markFrameRedraw()
             return
         }
-        if not (orgOv is OverlayDialog) { return }
         var s = cfg.load()
         string baseRoot = root
         if baseRoot == "" { baseRoot = dirEdit.get_text().trim() }
         orgOpen = true
 
-        var body = SDL3.createVBox({x: 0, y: 0, w: 720, h: 420, pad_x: 14, pad_y: 8, spacing: 8})
+        // ★ 2026-12-31：不再弹浮层 ⇒ 套初值后切到「整理 / 迁移」页签 ✓
+        orgRootEdit.set_text(baseRoot)
+        orgPathEdit.set_text(s.pathTpl)
+        orgNameEdit.set_text(s.nameTpl)
 
-        // ---- 目标根目录 ----
-        var r1 = SDL3.createHBox({h: 32, pad_x: 0, pad_y: 0, spacing: 8})
-        r1.add(SDL3.createLabel({text: "目标根目录：", font_size: 13}), {grow: 0, shrink: 0, align: 1})
-        orgRootEdit = SDL3.createEdit({text: baseRoot, w: 470, h: 28, font_size: 12,
-            tip: "按「目标根目录 / 目录模板 / 文件名模板」迁移；留空 = 原地只改名"})
-        r1.add(orgRootEdit, {grow: 1, shrink: 1, align: 3})
-        Button pickBtn = SDL3.createButton({w: 84, h: 28, text: "选择目录…", type: "dark", font_size: 12})
-        pickBtn.on_click(func() {
-            fdlg.showOpenFolderDialog(dlg, func(Array[string] paths, int filter) {
-                if paths != null and paths.len() > 0 {
-                    orgRootEdit.set_text(paths[0])
-                    updPrev()
-                }
-            }, {default_location: orgRootEdit.get_text()})
-        })
-        r1.add(pickBtn, {grow: 0, shrink: 0, basis: 84, align: 3})
-        body.add(r1, {grow: 0, shrink: 0, align: 3})
-
-        // ---- 目录模板 ----
-        Array[Array[string]] ppres = ntpl.path_presets()
+        orgPPres = ntpl.path_presets()
         Array[string] pitems = []
-        for ppres to p0 { pitems.add(_str(p0[1])) }
+        for orgPPres to p0 { pitems.add(_str(p0[1])) }
         pitems.add("自定义")
         int psel = pitems.len() - 1
         int pi = 0
-        while pi < ppres.len() {
-            if s.pathTpl == _str(ppres[pi][2]) { psel = pi }
+        while pi < orgPPres.len() {
+            if s.pathTpl == _str(orgPPres[pi][2]) { psel = pi }
             pi = pi + 1
         }
-        var r2 = SDL3.createHBox({h: 32, pad_x: 0, pad_y: 0, spacing: 8})
-        r2.add(SDL3.createLabel({text: "目录模板：", font_size: 13}), {grow: 0, shrink: 0, align: 1})
-        ComboBox pathBox = SDL3.createComboBox({w: 190, h: 30, font_size: 13, item_h: 26,
-            selected: psel, items: pitems, tip: "平铺 = 直接放目标根目录"})
-        r2.add(pathBox, {grow: 0, shrink: 0, basis: 190, align: 3})
-        orgPathEdit = SDL3.createEdit({text: s.pathTpl, w: 360, h: 28, font_size: 12,
-            tip: "可用变量：{artist} {album} {platform} {playlist} {quality}；用 / 分隔，最多 6 级"})
-        r2.add(orgPathEdit, {grow: 1, shrink: 1, align: 3})
-        body.add(r2, {grow: 0, shrink: 0, align: 3})
+        orgPathBox.set_items(pitems)
+        orgPathBox.set_selected(psel)
 
-        // ---- 文件名模板 ----
-        Array[Array[string]] npres = ntpl.name_presets()
+        orgNPres = ntpl.name_presets()
         Array[string] nitems = []
-        for npres to n0 { nitems.add(_str(n0[1])) }
+        for orgNPres to n0 { nitems.add(_str(n0[1])) }
         nitems.add("自定义")
         int nsel = nitems.len() - 1
         int ni = 0
-        while ni < npres.len() {
-            if s.nameTpl == _str(npres[ni][2]) { nsel = ni }
+        while ni < orgNPres.len() {
+            if s.nameTpl == _str(orgNPres[ni][2]) { nsel = ni }
             ni = ni + 1
         }
-        var r3 = SDL3.createHBox({h: 32, pad_x: 0, pad_y: 0, spacing: 8})
-        r3.add(SDL3.createLabel({text: "文件名模板：", font_size: 13}), {grow: 0, shrink: 0, align: 1})
-        ComboBox nameBox = SDL3.createComboBox({w: 190, h: 30, font_size: 13, item_h: 26,
-            selected: nsel, items: nitems, tip: "不含扩展名；默认 = 歌名 - 歌手"})
-        r3.add(nameBox, {grow: 0, shrink: 0, basis: 190, align: 3})
-        orgNameEdit = SDL3.createEdit({text: s.nameTpl, w: 360, h: 28, font_size: 12,
-            tip: "可用变量：{title} {artist} {artists} {album} {year} {platform} {quality} {playlist} {track:02}"})
-        r3.add(orgNameEdit, {grow: 1, shrink: 1, align: 3})
-        body.add(r3, {grow: 0, shrink: 0, align: 3})
+        orgNameBox.set_items(nitems)
+        orgNameBox.set_selected(nsel)
 
-        // ---- 预览（用选中第一首的真实信息 ✓）----
-        string t0 = ""
-        string a0 = ""
-        string al0 = ""
+        orgT0 = ""
+        orgA0 = ""
+        orgAl0 = ""
         if sel[0] >= 0 and sel[0] < rows.len() {
-            t0 = lib.lib_title(rows[sel[0]])
-            a0 = lib.lib_artist(rows[sel[0]])
-            al0 = rows[sel[0]][3]
+            orgT0 = lib.lib_title(rows[sel[0]])
+            orgA0 = lib.lib_artist(rows[sel[0]])
+            orgAl0 = rows[sel[0]][3]
         }
-        if t0 == "" { t0 = "晴天" }
-        if a0 == "" { a0 = "周杰伦" }
-        if al0 == "" { al0 = "叶惠美" }
-        Label prev = SDL3.dialogLabel("", 12)
-        func updPrev() {
-            Dict[string, string] pctx = {"title": t0, "artist": a0, "artists": a0, "album": al0,
-                                         "year": "", "platform": "网易云", "quality": "FLAC",
-                                         "playlist": "我的歌单", "track": "3"}
-            string pt = orgPathEdit.get_text().trim()
-            string nt = orgNameEdit.get_text().trim()
-            string root0 = orgRootEdit.get_text().trim()
-            string sub = ntpl.subdir(pt, pctx)
-            string fn = ntpl.filename(nt, pctx, t0 + " - " + a0)
-            string r = fn + ".flac"
-            if sub != "" { r = sub + "/" + r }
-            if root0 != "" { r = root0 + "/" + r }
-            prev.set_text("预览：" + r)
-            SDL3.markFrameRedraw()
-        }
-        pathBox.on_change(func(int idx) {
-            if idx >= 0 and idx < ppres.len() { orgPathEdit.set_text(_str(ppres[idx][2])) }
-            updPrev()
-        })
-        nameBox.on_change(func(int idx) {
-            if idx >= 0 and idx < npres.len() { orgNameEdit.set_text(_str(npres[idx][2])) }
-            updPrev()
-        })
-        orgPathEdit.on_change(func() { updPrev() })
-        orgNameEdit.on_change(func() { updPrev() })
-        orgRootEdit.on_change(func() { updPrev() })
-        body.add(prev, {grow: 0, shrink: 0, align: 0})
-        updPrev()
-
-        body.add(SDL3.createLabel({text: "只处理下载历史里能匹配到的文件（按路径，或文件名+精确字节数唯一匹配）；手工拷入、历史里没有的文件不动。目标已存在会跳过；同名 .lrc / .lrcx / .jpg 跟随；完成后自动更新下载记录。",
-                                   font_size: 11, wrap: true, wrap_w: 680.0}), {grow: 0, shrink: 0, align: 0})
-        body.add(SDL3.dialogSpacer(), {grow: 1, shrink: 1, align: 0})
-
-        Button runBtn = SDL3.createButton({w: 140, h: 32, text: "生成计划并整理", type: "primary", font_size: 13})
-        runBtn.on_click(func() { run_organize() })
-        Button cancelBtn = SDL3.createButton({w: 80, h: 32, text: "取消", type: "dark", font_size: 13})
-        cancelBtn.on_click(func() { if orgOv is OverlayDialog => ov0 { ov0.close() }; orgOpen = false })
-        body.add(SDL3.dialogButtonRow([runBtn, cancelBtn], 10), {grow: 0, shrink: 0, align: 3})
-
-        if orgOv is OverlayDialog => ov {
-            ov.set_body(body)
-            ov.show()
-        }
+        if orgT0 == "" { orgT0 = "晴天" }
+        if orgA0 == "" { orgA0 = "周杰伦" }
+        if orgAl0 == "" { orgAl0 = "叶惠美" }
+        org_prev()
+        switch_tab(2)
         SDL3.markFrameRedraw()
     }
 
@@ -745,8 +737,8 @@ export struct LibraryWindow {
         }
         SDL3.msgBoxIn(dlg, "整理 / 迁移所选", lines, "开始整理", "取消", false, func() {
             Array[int] res = historg.apply(orgPlan)
-            if orgOv is OverlayDialog => ov1 { ov1.close() }
             orgOpen = false
+            switch_tab(0)
             start_scan()
             status.set_text("整理完成：成功 " + _str(res[0]) + " 个，跳过 " + _str(res[1]) + " 个，失败 " + _str(res[2]) + " 个（下载记录已同步）")
             SDL3.markFrameRedraw()
