@@ -73,6 +73,31 @@ export func qname_of(int rank): string {
     return "未知"
 }
 
+// â 2026-12-31：更具体的音质名称。无损显示格式（FLAC/APE/WAV/ALAC，高采样率带 Hi-Res），
+//   有损按 文件大小/时长 算出实际平均码率（如 MP3 320K / MP3 122K），不再笼统写「低码率」。
+//   无损格式本身已能说明问题，不用靠码率猜（Hi-Res 仍以采样率为准；上游筛查 rank 也会把它归到 5 档）。
+export func qname_ex(string ext, int size, int dur, int sr, int rank): string {
+    string e = ext.to_lower()
+    while e.starts_with(".") { e = e.slice(1, e.len() - 1) }
+    if e == "flac" or e == "ape" or e == "wav" or e == "alac" or e == "aiff" or e == "aif" or e == "dsf" or e == "dff" {
+        string c = e.to_upper()
+        if rank >= 5 or sr >= 88200 { return c + " Hi-Res" }
+        return c
+    }
+    if e == "mp3" or e == "m4a" or e == "aac" or e == "ogg" or e == "opus" or e == "wma" {
+        if size > 0 and dur > 0 {
+            int kbps = size * 8 / dur / 1000
+            if kbps > 0 {
+                string c2 = e.to_upper()
+                if e == "m4a" { c2 = "AAC" }
+                return c2 + " " + _str(kbps) + "K"
+            }
+        }
+        return qname_of(rank)
+    }
+    return qname_of(rank)
+}
+
 func is_audio_ext(string name): bool {
     string low = name.to_lower()
     Array[string] exts = [".mp3", ".flac", ".wav", ".m4a", ".ape", ".ogg", ".aac", ".opus", ".wma"]
@@ -147,7 +172,7 @@ func read_one(string p): Array[string] {
     Array[string] vtags = ms.version_tags(title)
     string vk = strings.join(vtags, "+")
     string key = ms.norm(title) + "|" + ms.norm(artist) + "|" + vk
-    return [p, title, artist, album, ext, _str(sz), _str(dur), _str(sr), _str(rank), qname_of(rank), key, "0"]
+    return [p, title, artist, album, ext, _str(sz), _str(dur), _str(sr), _str(rank), qname_ex(ext, sz, dur, sr, rank), key, "0"]
 }
 
 // 收集目录下所有音频文件（界面分批扫描用 ✓）
@@ -472,9 +497,11 @@ export func health(Array[Array[string]] rows, Array[Array[string]] recs): Array[
         string title = lib_title(r)
         string artist = lib_artist(r)
         string album = lib_album(r)
+        string ext = lib_ext(r)
         int rank = lib_rank(r)
         int sz = lib_size(r)
         int dur = lib_dur(r)
+        int sr = _int_or(lat(r, LIB_SR), 0)
         string key = lib_key(r)
         int cnt = 1
         if cnts.has(key) { cnt = cnts[key] }
@@ -504,7 +531,7 @@ export func health(Array[Array[string]] rows, Array[Array[string]] recs): Array[
         if rank == 0 {
             out.add([p, title + " - " + artist, "提示", "音质未知", "无法判断码率"])
         } eif rank <= 2 {
-            out.add([p, title + " - " + artist, "建议", "音质偏低", qname_of(rank) + "，可尝试升级"])
+            out.add([p, title + " - " + artist, "建议", "音质偏低", qname_ex(ext, sz, dur, sr, rank) + "，可尝试升级"])
         }
         if cnt > 1 {
             if lib_keep(r) {

@@ -101,6 +101,15 @@ main() {
     chk(lib.rank_of(".mp3", 9000000, 240, 44100) == 3, "mp3 320K")
     chk(lib.rank_of(".mp3", 3000000, 240, 44100) == 1, "mp3 低码率")
 
+    // ---- 音质名称细化（qname_ex：无损显示格式/采样率，有损显示估算码率）----
+    chk(lib.qname_ex(".flac", 30000000, 240, 44100, 4) == "FLAC", "flac 无损显示格式")
+    chk(lib.qname_ex(".flac", 30000000, 240, 96000, 5) == "FLAC Hi-Res", "flac Hi-Res 显示")
+    chk(lib.qname_ex(".ape", 30000000, 240, 44100, 4) == "APE", "ape 显示 APE")
+    chk(lib.qname_ex(".mp3", 9000000, 240, 44100, 3) == "MP3 300K", "mp3 码率按大小除时长估算")
+    chk(lib.qname_ex(".mp3", 3000000, 240, 44100, 1) == "MP3 100K", "mp3 低码率显示具体码率")
+    chk(lib.qname_ex(".m4a", 6000000, 240, 44100, 2) == "AAC 200K", "m4a 显示 AAC 码率")
+    chk(lib.qname_ex(".mp3", 0, 0, 0, 1) == "低码率", "大小/时长缺失时回落档位名")
+
     // ---- 模板生成（导入窗口「下载模板…」）----
     chk(il.parse_csv(il.template_csv()).len() == 3, "CSV 模板 3 行")
     chk(il.parse_m3u(il.template_m3u8()).len() == 3, "M3U8 模板 3 首")
