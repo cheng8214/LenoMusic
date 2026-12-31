@@ -224,6 +224,11 @@ export func store_path(): string {
     return dirs.join(app_dir(), "settings.json")
 }
 
+// ★ 2026-12-31：音乐库扫描缓存文件（目录 + 文件数量/最新 mtime 签名匹配才复用 ✓）
+export func cache_path(): string {
+    return dirs.join(app_dir(), "library_cache.json")
+}
+
 // 读配置：文件不存在 / 坏了 / 字段超范围 ⇒ **一律回落默认**（配置坏了不该让应用起不来 ✓）
 export func load(): DlSettings {
     DlSettings s = new DlSettings()

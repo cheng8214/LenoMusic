@@ -3,6 +3,7 @@ import "SDL3" as SDL3
 import dirs
 import files
 import strings
+import jsons
 import threads
 import "sdl_filedialog" as fdlg
 import "../core/dl_settings.leno" as cfg
@@ -76,6 +77,7 @@ export struct LibraryWindow {
     Button recycleBtn
     Button healthBtn
     string scanDoneMsg = ""
+    string cacheSig = ""
     Array[string] srcs = []
     int limit = 10
     // ★ 2026-12-31：体检 / 整理迁移 从浮层改成库页内的页签（TabControl）✓
@@ -207,12 +209,75 @@ export struct LibraryWindow {
         root = d
         // 主线程分批扫描（Music 解码器非线程安全）；每帧读几个文件，界面不卡 ✓
         scanPaths = lib.collect_audio(d)
+        cacheSig = scan_cache_sig(scanPaths)
+        // ★ 2026-12-31：目录/文件没变 ⇒ 直接用上次扫描缓存（秒开，不重新解码全部音频）
+        if load_scan_cache(d, cacheSig) {
+            scanning = false
+            rebuild()
+            status.set_text("已从扫描缓存加载：共 " + _str(rows.len()) + " 个音频文件（目录未变化，秒开）")
+            SDL3.markFrameRedraw()
+            return
+        }
         scanPos = 0
         rows = []
         upCands = []
         scanning = true
         status.set_text("正在扫描 " + d + "（0/" + _str(scanPaths.len()) + "）…")
         SDL3.markFrameRedraw()
+    }
+
+    // ★ 2026-12-31：扫描缓存（文件数 + 最新 mtime 签名；不变则复用上次扫描结果）
+    func scan_cache_sig(Array[string] paths): string {
+        int newest = 0
+        for paths to p {
+            try {
+                var st = dirs.stat(_str(p))
+                if st.mtime > newest { newest = st.mtime }
+            } catch e {
+                newest = newest + 0
+            }
+        }
+        return _str(paths.len()) + ":" + _str(newest)
+    }
+
+    func load_scan_cache(string d, string sig): bool {
+        string cp = cfg.cache_path()
+        if not files.exists(cp) { return false }
+        try {
+            var doc = jsons.decode(files.read(cp)) as Dict[string, any]
+            if doc == null { return false }
+            if jsons.get_str(doc, "root", "") != d { return false }
+            if jsons.get_str(doc, "sig", "") != sig { return false }
+            var rawRows = doc["rows"]
+            if not (rawRows is Array) { return false }
+            Array[Array[string]] rr = []
+            for rawRows as Array to it {
+                if it is Array => arr {
+                    Array[string] row = []
+                    for arr to x { row.add(_str(x)) }
+                    rr.add(row)
+                }
+            }
+            if rr.len() == 0 { return false }
+            rows = rr
+            upCands = []
+            int i = 0
+            while i < rows.len() { Array[string] e = []; upCands.add(e); i = i + 1 }
+            lib.mark_keeps(rows)
+            return true
+        } catch e {
+            return false
+        }
+    }
+
+    func save_scan_cache(string d, string sig) {
+        try {
+            Dict[string, any] doc = {"root": d, "sig": sig, "rows": rows}
+            files.write(cfg.cache_path(), jsons.encode(doc))
+        } catch e {
+            // 缓存写失败不影响扫描结果 ✓
+            return
+        }
     }
 
     func finish_scan() {
@@ -222,6 +287,8 @@ export struct LibraryWindow {
         int i = 0
         while i < rows.len() { Array[string] e = []; upCands.add(e); i = i + 1 }
         rebuild()
+        // ★ 2026-12-31：扫完写缓存（下次目录没变就秒开 ✓）
+        if root != "" { save_scan_cache(root, cacheSig) }
         if scanDoneMsg != "" {
             status.set_text(scanDoneMsg)
             scanDoneMsg = ""
