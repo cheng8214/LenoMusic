@@ -378,7 +378,10 @@ export struct SearchPage {
         instantKw = ""          // 别在停完又被打字即搜拉起同一轮 ✗
         if n > 0 {
             allRows = partial
-            keptRows = partial
+            // ★ 2026-12-31 修（用户要求）：手动停止后，没拿到直链/试听片段的行**也要先过滤掉** ——
+            //   只有勾了「显示未找到直链」才展示（原来 keptRows=partial 把无直链表行也留在表里 ✗）
+            keptRows = eng.keep_downloadable(partial)
+            recount_hidden()
             apply_visibility()
             refresh_fmt_items()
         }
@@ -387,7 +390,11 @@ export struct SearchPage {
         apply_search_btn(false)
         busyBar.set_value(100.0)
         refresh_retry_btn()
-        stateLbl.set_text("已停止搜索（保留已搜到的 " + _str(n) + " 首）")
+        string hidNote = ""
+        if searchHidden > 0 {
+            hidNote = "；另 " + _str(searchHidden) + " 首无直链/试听已隐藏（勾「显示未找到直链」可见）"
+        }
+        stateLbl.set_text("已停止搜索（保留已搜到的 " + _str(n) + " 首" + hidNote + "）")
         SDL3.markFrameRedraw()
     }
 
