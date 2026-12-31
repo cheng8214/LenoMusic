@@ -173,6 +173,9 @@ export struct SearchPage {
     //   "flac" 只要这次没搜到 flac 就会掉回「全部格式」⇒ 直接存 `fmt_want()` 会**把偏好抹掉** ✗✗
     //   ⇒ 偏好只在**用户真动了下拉**时更新（`fmtProg` 区分程序化 vs 用户 ✓）
     string fmtPref = ""
+    // ★ 2026-12-31：按歌曲聚合视图（同歌多平台合并一行；来源列列出平台、格式列显示最好音质 ✓）
+    bool aggMode = false
+    Button btnAgg
     bool fmtProg = false              // 正在程序化设 fmtBox（这段时间的 on_change 不算用户动作 ✓）
 
     // ★ 2026-12-02：**筛选**（用户反馈：按歌手/专辑等筛）
@@ -443,16 +446,55 @@ export struct SearchPage {
         return r
     }
 
+    // 音质打分（聚合时同歌多条候选取最好的一条 ✓）
+    func row_score(Array[string] row): int {
+        string ex = strings.to_lower(srow.rowext(row))
+        int dur = _int_or(srow.rowduration(row), 0)
+        int sz = srow.rowbytes(row)
+        if ex == "flac" { return 100000 + sz / 1000 }
+        if ex == "ape" or ex == "wav" { return 90000 + sz / 1000 }
+        if dur > 0 and sz > 0 { return sz * 8 / dur / 1000 }
+        return 1
+    }
+
     func fill_table() {
         // ★ 列顺序只在 `search_keys()` 里（与 `search_headers()` 同序 ✓）
         table.set_struct_keys(search_keys())
         Array[Array[string]] rows = []
         viewIdx = []
         string q = filter_want()
-        for songs.len() to k {
-            if not srow.match_filter(songs[k], q) { continue }
-            viewIdx.add(k)
-            rows.add(table.struct_row(to_row(srow.from_row(songs[k]))))
+        if aggMode {
+            Array[string] orderKeys = []
+            Dict[string, int] keyRep = {}
+            Dict[string, string] keySrcs = {}
+            for songs.len() to k {
+                if not srow.match_filter(songs[k], q) { continue }
+                string key = strings.to_lower(srow.rowname(songs[k]).trim()) + "|" + strings.to_lower(srow.rowartist(songs[k]).trim())
+                string sn = src_name(if srow.rowsrc(songs[k]) == "" then "kuwo" else srow.rowsrc(songs[k]))
+                if not keyRep.has(key) {
+                    orderKeys.add(key)
+                    keyRep.set(key, k)
+                    keySrcs.set(key, sn)
+                } else {
+                    int rk = keyRep[key]
+                    if row_score(songs[k]) > row_score(songs[rk]) { keyRep.set(key, k) }
+                    string old = keySrcs.get(key, "")
+                    if not strings.has(old, sn) { keySrcs.set(key, old + "/" + sn) }
+                }
+            }
+            for orderKeys to key {
+                int k = keyRep[key]
+                viewIdx.add(k)
+                SearchRow r = to_row(srow.from_row(songs[k]))
+                r.src = keySrcs.get(key, r.src)
+                rows.add(table.struct_row(r))
+            }
+        } else {
+            for songs.len() to k {
+                if not srow.match_filter(songs[k], q) { continue }
+                viewIdx.add(k)
+                rows.add(table.struct_row(to_row(srow.from_row(songs[k]))))
+            }
         }
         table.set_rows(rows)
         // ★ 2026-10-22（群友建议）：**默认不勾选** —— 多数人只挑两三首下，
@@ -1256,6 +1298,12 @@ export struct SearchPage {
                 filterEdit.set_text("")
                 refill_keep_checks()
             })
+            btnAgg = need_button(f, "btnAgg")
+            btnAgg.on_click(func() {
+                aggMode = not aggMode
+                btnAgg.set_text(if aggMode then "逐条显示" else "按歌曲聚合")
+                refill_keep_checks()
+            })
             return row
         }
         return SDL3.createHBox({h: 30})
@@ -1294,7 +1342,7 @@ export struct SearchPage {
             //     的（侧栏 80 那会儿也超 30）⇒ 表现是**最右边「来源」被裁掉半截** ✗（加宽侧栏后更明显）
             //     现在合计 **928 ≤ 931** ⇒ 8 列全可见 ✓（改列宽时请照这个预算来 ✓）
             headers: search_headers(),      // 与 search_keys() 同序（见那两个函数的注释）
-            col_widths: [40.0, 276.0, 136.0, 136.0, 64.0, 94.0, 92.0, 90.0],
+            col_widths: [40.0, 240.0, 120.0, 120.0, 60.0, 94.0, 92.0, 160.0],
             aligns: [1, 0, 0, 0, 1, 1, 2, 1],
             header_aligns: [1, 0, 0, 0, 1, 1, 2, 1],
             check_col: 0,
