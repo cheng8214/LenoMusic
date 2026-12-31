@@ -105,8 +105,7 @@ export func ensure_about_page(Panel panel, float wrapW, func():void onClose): bo
         "on_link_site": func() { Sys.openWith(LANG_URL_SITE) },
         "on_link_zip": func() { Sys.openWith(LANG_URL_ZIP) },
         "on_link_gitee": func() { Sys.openWith(LANG_URL_GITEE) },
-        "on_link_github": func() { Sys.openWith(LANG_URL_GITHUB) },
-        "on_about_close": func() { if gOnClose != null { gOnClose() } }
+        "on_link_github": func() { Sys.openWith(LANG_URL_GITHUB) }
     })
     gFrag = f
     gMounted = true

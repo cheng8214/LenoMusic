@@ -174,39 +174,6 @@
           ]
         }
       ]
-    },
-    {
-      "id": "aboutBtnRow",
-      "type": "HBox",
-      "h": 36,
-      "pad_x": 0,
-      "pad_y": 0,
-      "spacing": 8,
-      "align": 3,
-      "children": [
-        {
-          "id": "aboutSpacer",
-          "type": "Label",
-          "text": "",
-          "grow": 1,
-          "shrink": 1,
-          "h": 10,
-          "w": 10
-        },
-        {
-          "id": "btnAboutClose",
-          "type": "Button",
-          "text": "关闭",
-          "style": "primary",
-          "basis": 100,
-          "grow": 0,
-          "shrink": 0,
-          "h": 32,
-          "radius": 8,
-          "font_size": 13,
-          "on": {"click": "on_about_close"}
-        }
-      ]
     }
   ]
 }
