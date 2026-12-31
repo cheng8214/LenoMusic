@@ -126,7 +126,7 @@ export struct SearchPage {
     CheckBox lyricBox                // 「同时下载歌词」：本页把它摆进操作行 + 读写它 ✓
     ProgressBar busyBar              // 忙指示：本页写它的值，**摆放由宿主做**（下载进度也用它 ✓）
 
-    // ★ 2026-12-31：音源行迁到 ui/search_sources_row.ui —— 输出目录标签/按钮由本页持有，
+    // ★ 2026-12-31：音源行迁到 lib/ui/search_sources_row.ui —— 输出目录标签/按钮由本页持有，
     //   宿主经 dir_label() / set_pick_dir_handler() 读写（不再自己在宿主里拼这一行 ✓）
     Label dirLbl
     Button dirBtn
@@ -1124,10 +1124,10 @@ export struct SearchPage {
     // ==================== 页内四行一表（由宿主按原顺序摆进 page0 ✓）====================
     // ---- ① 搜索行：图标 + 关键词 + 搜索按钮 + 格式 + 每源条数 ----
     func make_search_row(): HBox {
-        // ★ 2026-12-31：搜索行布局在 ui/search_row.ui（静态表单）；逻辑仍在本函数接线 ✓
-        UiWindow f = SDL3.load_ui_fragment("ui/search_row.ui")
+        // ★ 2026-12-31：搜索行布局在 lib/ui/search_row.ui（静态表单）；逻辑仍在本函数接线 ✓
+        UiWindow f = SDL3.load_ui_fragment("lib/ui/search_row.ui")
         if f.root == null {
-            print("[musicdl] 加载 ui/search_row.ui 失败：" + f.loadError + "\n")
+            print("[musicdl] 加载 lib/ui/search_row.ui 失败：" + f.loadError + "\n")
             return SDL3.createHBox({h: 34})
         }
         var rv = f.root
@@ -1164,7 +1164,7 @@ export struct SearchPage {
         return SDL3.createHBox({h: 34})
     }
 
-    // ---- ② 音源行（★ 2026-12-31：整行布局迁到 ui/search_sources_row.ui；动态复选框填进 srcCkHost）----
+    // ---- ② 音源行（★ 2026-12-31：整行布局迁到 lib/ui/search_sources_row.ui；动态复选框填进 srcCkHost）----
     func set_pick_dir_handler(func():void cb) { pickDirCb = cb }
     // ★ 2026-12-31：目录文字变了要**重算行固有宽**（片段建时文字为空，_natW 缓存据旧文本 ⇒
     //   只 set_text 不改 _natW 会被压成几个像素宽、文字溢出 ✗）—— 用框架 remeasure() ✓
@@ -1175,9 +1175,9 @@ export struct SearchPage {
     }
     func dir_label(): Label { return dirLbl }
     func make_sources_row(): HBox {
-        UiWindow f = SDL3.load_ui_fragment("ui/search_sources_row.ui")
+        UiWindow f = SDL3.load_ui_fragment("lib/ui/search_sources_row.ui")
         if f.root == null {
-            print("[musicdl] 加载 ui/search_sources_row.ui 失败：" + f.loadError + "\n")
+            print("[musicdl] 加载 lib/ui/search_sources_row.ui 失败：" + f.loadError + "\n")
             return SDL3.createHBox({h: 30})
         }
         var rv = f.root
@@ -1239,11 +1239,11 @@ export struct SearchPage {
 
     // ---- ③ 操作行：下载勾选 / 下载选中行 / 歌词开关 / 分组（全选·全不选）/ 已选统计 ----
     func make_action_row(): HBox {
-        // ★ 2026-12-31：操作行布局在 ui/search_action_row.ui；lyricBox 仍由宿主建，
+        // ★ 2026-12-31：操作行布局在 lib/ui/search_action_row.ui；lyricBox 仍由宿主建，
         //   这里把它塞进片段里的 lyricHost 小容器并重算行宽 ✓
-        UiWindow f = SDL3.load_ui_fragment("ui/search_action_row.ui")
+        UiWindow f = SDL3.load_ui_fragment("lib/ui/search_action_row.ui")
         if f.root == null {
-            print("[musicdl] 加载 ui/search_action_row.ui 失败：" + f.loadError + "\n")
+            print("[musicdl] 加载 lib/ui/search_action_row.ui 失败：" + f.loadError + "\n")
             return SDL3.createHBox({h: 32})
         }
         var rv = f.root
@@ -1282,10 +1282,10 @@ export struct SearchPage {
     //   只看**显示**：输入即过滤；空格分隔多词是 AND；支持 `歌手:xxx` / `专辑:xxx` / `歌名:xxx`
     //   ⚠ 改变筛选**保留已勾选**（按 songs 下标记住再勾回去）——否则打一个字勾选就全清，很难用 ✗
     func make_filter_row(): HBox {
-        // ★ 2026-12-31：筛选行布局在 ui/search_filter_row.ui ✓
-        UiWindow f = SDL3.load_ui_fragment("ui/search_filter_row.ui")
+        // ★ 2026-12-31：筛选行布局在 lib/ui/search_filter_row.ui ✓
+        UiWindow f = SDL3.load_ui_fragment("lib/ui/search_filter_row.ui")
         if f.root == null {
-            print("[musicdl] 加载 ui/search_filter_row.ui 失败：" + f.loadError + "\n")
+            print("[musicdl] 加载 lib/ui/search_filter_row.ui 失败：" + f.loadError + "\n")
             return SDL3.createHBox({h: 30})
         }
         var rv = f.root
@@ -1383,10 +1383,10 @@ export struct SearchPage {
 
     // ---- ⑤ 状态行（宿主要用它写别的信息 ⇒ 走 status_label() ✓）----
     func make_status_row(): HBox {
-        // ★ 2026-12-31：状态行布局在 ui/search_status_row.ui ✓
-        UiWindow f = SDL3.load_ui_fragment("ui/search_status_row.ui")
+        // ★ 2026-12-31：状态行布局在 lib/ui/search_status_row.ui ✓
+        UiWindow f = SDL3.load_ui_fragment("lib/ui/search_status_row.ui")
         if f.root == null {
-            print("[musicdl] 加载 ui/search_status_row.ui 失败：" + f.loadError + "\n")
+            print("[musicdl] 加载 lib/ui/search_status_row.ui 失败：" + f.loadError + "\n")
             return SDL3.createHBox({h: 24})
         }
         var rv = f.root

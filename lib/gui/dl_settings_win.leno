@@ -3,7 +3,7 @@
 // 分层照 电脑清理大师：`cleaner_whitelist.leno`（纯逻辑，能被 test/ 直接单测）/ `cleaner_detail.leno`（SDL3 弹窗）
 //   ⇒ 本文件只负责"画出来 + 把结果存下去"，存哪儿、怎么钳位一律问 dl_settings ✓
 //
-// ★ 2026-12-31：设置从「窗口内浮层」→「主窗口内容页」（pageSettings）→ 布局迁到 `ui/page_settings.ui`：
+// ★ 2026-12-31：设置从「窗口内浮层」→「主窗口内容页」（pageSettings）→ 布局迁到 `lib/ui/page_settings.ui`：
 //   · 页签「下载 / 界面 / 缓存 / 目录 / 导入」全部在 .ui（TabControl children = 每页 VBox）；
 //   · 「音源」页有动态版本列表 / 异步检查 / 定时器轮询，仍由 build_source_page 代码建后挂到页签 5 ✓
 //   · 本文件按 id 取回控件、套当前配置、绑事件、保存落盘；每次打开重新载入片段 ✓
@@ -59,7 +59,7 @@ func clear_cache(string d): int {
 }
 
 // ★ 2026-12-31：设置从「窗口内浮层」改成**主窗口内容页**（pageSettings）——
-//   每次打开重新载入 ui/page_settings.ui（控件挂在主窗口树里 ⇒ 换肤由主窗口统一重刷 ✓）
+//   每次打开重新载入 lib/ui/page_settings.ui（控件挂在主窗口树里 ⇒ 换肤由主窗口统一重刷 ✓）
 Window gHost
 Panel? gPanel = null
 string gDefaultCache = ""
@@ -96,13 +96,13 @@ export func set_settings_page_host(Window host, Panel panel, string defaultCache
     gOnClose = onClose
 }
 
-// 显示设置页（每次调用按当前配置重新载入 ui/page_settings.ui）
+// 显示设置页（每次调用按当前配置重新载入 lib/ui/page_settings.ui）
 export func show_settings_page() {
     stop_src_poll()
     if gPanel is Panel => p {
-        UiWindow f = SDL3.load_ui_fragment("ui/page_settings.ui")
+        UiWindow f = SDL3.load_ui_fragment("lib/ui/page_settings.ui")
         if f.root == null {
-            print("[musicdl] 加载 ui/page_settings.ui 失败：" + f.loadError + "\n")
+            print("[musicdl] 加载 lib/ui/page_settings.ui 失败：" + f.loadError + "\n")
             return
         }
         var rv = f.root
@@ -161,7 +161,7 @@ func need_spin(UiWindow f, string id): SpinBox {
     return SDL3.createSpinBox({min: 0, max: 10, value: 0})
 }
 
-// ★ 2026-12-31：设置「音源」页（动态版本列表 + 异步检查；其余五个页签都在 ui/page_settings.ui）
+// ★ 2026-12-31：设置「音源」页（动态版本列表 + 异步检查；其余五个页签都在 lib/ui/page_settings.ui）
 func build_source_page(int dw, float wrapW, Window parent, Label note): VBox {
     var pageSrc = SDL3.createVBox({pad_x: 0, pad_y: 8, spacing: 0})
     ScrollView svSrc = SDL3.createScrollView({w: dw - 32, h: 292, border: false, bar_w: 8.0,
@@ -364,7 +364,7 @@ func build_source_page(int dw, float wrapW, Window parent, Label note): VBox {
     return pageSrc
 }
 
-// ==================== 设置页接线（控件在 ui/page_settings.ui，按 id 取回 + 套值 + 绑事件） ====================
+// ==================== 设置页接线（控件在 lib/ui/page_settings.ui，按 id 取回 + 套值 + 绑事件） ====================
 func build_body(UiWindow f, VBox body, Window parent, string defaultCache,
                 func():void onClose, func(DlSettings):void onSaved): VBox {
     float wrapW = 840.0
@@ -521,7 +521,7 @@ func build_body(UiWindow f, VBox body, Window parent, string defaultCache,
     nameTplEdit.on_change(func() { updPreview() })
     updPreview()
 
-    // ---- 底部按钮行（在 ui/page_settings.ui）----
+    // ---- 底部按钮行（在 lib/ui/page_settings.ui）----
     Button resetBtn = need_button(f, "btnSetReset")
     Button cancelBtn = need_button(f, "btnSetCancel")
     Button okBtn = need_button(f, "btnSetSave")

@@ -416,11 +416,11 @@ export struct DlWindow {
     //   收尾动作必须写在按钮/事件回调里（cleaner_master 踩过："点确认什么也不发生" ✗）
     // ⚠ 非模态 ⇒ 别再用 `runModal`：它是 `pushModal + run`，而模态会让主窗口**收不到任何事件** ✗
     func build() {
-        // ★ 2026-12-31：下载页布局迁到 ui/page_download.ui（三个页签静态表单）；三张表仍代码建后挂占位 Panel ✓
+        // ★ 2026-12-31：下载页布局迁到 lib/ui/page_download.ui（三个页签静态表单）；三张表仍代码建后挂占位 Panel ✓
         dlg = gHost
-        UiWindow f = SDL3.load_ui_fragment("ui/page_download.ui")
+        UiWindow f = SDL3.load_ui_fragment("lib/ui/page_download.ui")
         if f.root == null {
-            print("[musicdl] 加载 ui/page_download.ui 失败：" + f.loadError + "\n")
+            print("[musicdl] 加载 lib/ui/page_download.ui 失败：" + f.loadError + "\n")
             return
         }
         var rv = f.root
@@ -802,7 +802,7 @@ export struct DlWindow {
     //   · 本页就三件事：表格 + 右键（复制 / 定位 / 删这一条）+ 工具行（刷新 / 清空 / 打开目录）
     //   · 表格行与 `histItems` **一一对应**（右键按行号取记录 ✓；过滤/排序一律不开 ✗ 免得错位）
 
-    // ★ 2026-12-31：历史页接线（布局在 ui/page_download.ui 的页签 1；表格仍代码建后挂 histTableHost ✓）
+    // ★ 2026-12-31：历史页接线（布局在 lib/ui/page_download.ui 的页签 1；表格仍代码建后挂 histTableHost ✓）
     func wireHistoryPage(UiWindow f) {
         var refreshBtn = need_button(f, "btnHistRefresh")
         refreshBtn.on_click(func() { reloadHistory(); SDL3.markFrameRedraw() })
@@ -877,7 +877,7 @@ export struct DlWindow {
     //   最小可用：扫输出目录里的成品音频（跳过 `@` 半截文件），右键复制 / 定位 / 删除。
     //   ⚠ 不做"重命名"：单文件拆 " - " 不可靠（歌名里可能带 -）—— 批量改名走历史（见设置页 ✓）
 
-    // ★ 2026-12-31：已下载页接线（布局在 ui/page_download.ui 的页签 2；表格代码建后挂 filesTableHost ✓）
+    // ★ 2026-12-31：已下载页接线（布局在 lib/ui/page_download.ui 的页签 2；表格代码建后挂 filesTableHost ✓）
     func wireFilesPage(UiWindow f) {
         var refreshBtn = need_button(f, "btnFilesRefresh")
         refreshBtn.on_click(func() { reloadFiles(); SDL3.markFrameRedraw() })

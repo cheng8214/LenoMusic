@@ -8,7 +8,7 @@
 // ★ 不需要窗口/字体：只 `new` 一个**空** DlWindow 玩它的状态机 ✓
 //   （`bringToFront` 只在 `dlg.ok` 时才动 SDL ⇒ 没建过窗口也不会崩 ✓）
 // 跑：<发行包>\leno.exe test\test_dl_window_open.leno（Linux/macOS：<发行包>/leno test/test_dl_window_open.leno）
-import "../lib/ui/dl_window.leno" as dlw
+import "../lib/gui/dl_window.leno" as dlw
 import "../lib/core/songrow.leno" as srow       // ★ 2026-11-09 P1：DlWindow.jobs 现在是 Array[srow.SongRow]
 use dlw.DlWindow
 

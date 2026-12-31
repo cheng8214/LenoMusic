@@ -129,11 +129,11 @@ export struct ImportWindow {
     func refresh_theme() { }   // ★ 2026-12-31：控件挂在主窗口内容页 ⇒ 由主窗口 ui.applyTheme 统一重刷
 
     func build() {
-        // ★ 2026-12-31：导入页布局迁到 ui/page_import.ui（静态表单）；表格仍代码建后挂进 impTableHost ✓
+        // ★ 2026-12-31：导入页布局迁到 lib/ui/page_import.ui（静态表单）；表格仍代码建后挂进 impTableHost ✓
         dlg = gHost
-        UiWindow f = SDL3.load_ui_fragment("ui/page_import.ui")
+        UiWindow f = SDL3.load_ui_fragment("lib/ui/page_import.ui")
         if f.root == null {
-            print("[musicdl] 加载 ui/page_import.ui 失败：" + f.loadError + "\n")
+            print("[musicdl] 加载 lib/ui/page_import.ui 失败：" + f.loadError + "\n")
             return
         }
         var rv = f.root
@@ -226,7 +226,7 @@ export struct ImportWindow {
             var stopBtn = need_button(f, "btnImpStop")
             stopBtn.on_click(func() { stop_matching() })
 
-            // ★ 2026-12-31：导入记录 / 手动匹配 从浮层改成导入页的两个页签（见 ui/page_import.ui）✓
+            // ★ 2026-12-31：导入记录 / 手动匹配 从浮层改成导入页的两个页签（见 lib/ui/page_import.ui）✓
             wire_tabs(f)
 
             // ★ 2026-12-31：挂进主窗口占位 Panel（不建窗口、不挂标题栏、不进 dlg.run）

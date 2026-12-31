@@ -9,7 +9,7 @@ import SDL3
 import threads
 import times
 import dirs
-import "../lib/ui/search_page.leno" as spg
+import "../lib/gui/search_page.leno" as spg
 import "../lib/core/songrow.leno" as srow
 import "../lib/core/dl_engine.leno" as eng
 import "../lib/core/plugin_provider.leno" as pp

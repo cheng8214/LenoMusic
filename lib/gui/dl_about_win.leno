@@ -1,7 +1,7 @@
 // dl_about_win.leno — 「关于」页（SDL3 · ★ 2026-12-31 起改为**内容页 + 独立 .ui 片段**）
 //
 // 为什么改：用户要求设置/关于不要再弹浮层，且页面内部布局走 `.ui`（参考 Aria 的单窗口页面）。
-//   · 布局在 `ui/page_about.ui`（一份 .ui：标题 / 版本 / 致谢 / 免责声明 / LenoLang 发行信息 / 关闭）
+//   · 布局在 `lib/ui/page_about.ui`（一份 .ui：标题 / 版本 / 致谢 / 免责声明 / LenoLang 发行信息 / 关闭）
 //   · 本文件只管**动态文案**（版本号、致谢列表等常量）+ 链接点击 → 系统浏览器 + 关闭回调
 //   · 片段靠框架 `SDL3.load_ui_fragment` 载入，`UiWindow.mount(panel)` 挂进 pageAbout 占位 Panel ✓
 // 内容三块：这是什么 / 致谢 / 免责声明 —— 后两块的口径与 README 第八、九节**同一套**（改一处看另一处 ✓）
@@ -68,7 +68,7 @@ func joinlines(Array[string] ls): string {
     return s
 }
 
-// ==================== 页面单例（布局在 ui/page_about.ui；只挂一次）====================
+// ==================== 页面单例（布局在 lib/ui/page_about.ui；只挂一次）====================
 UiWindow? gFrag = null
 func():void gOnClose = null
 bool gMounted = false
@@ -81,9 +81,9 @@ export func ensure_about_page(Panel panel, float wrapW, func():void onClose): bo
         set_about_width(wrapW)
         return true
     }
-    UiWindow f = SDL3.load_ui_fragment("ui/page_about.ui")
+    UiWindow f = SDL3.load_ui_fragment("lib/ui/page_about.ui")
     if f.root == null {
-        print("[musicdl] 加载 ui/page_about.ui 失败：" + f.loadError + "\n")
+        print("[musicdl] 加载 lib/ui/page_about.ui 失败：" + f.loadError + "\n")
         return false
     }
     // 动态文案（常量在文件顶部，改字不用动 .ui ✓）

@@ -110,11 +110,11 @@ export struct LibraryWindow {
     func refresh_theme() { }   // ★ 2026-12-31：控件挂在主窗口内容页 ⇒ 由主窗口 ui.applyTheme 统一重刷
 
     func build() {
-        // ★ 2026-12-31：库页布局迁到 ui/page_library.ui（静态表单）；表格仍代码建后挂进 libTableHost ✓
+        // ★ 2026-12-31：库页布局迁到 lib/ui/page_library.ui（静态表单）；表格仍代码建后挂进 libTableHost ✓
         dlg = gHost
-        UiWindow f = SDL3.load_ui_fragment("ui/page_library.ui")
+        UiWindow f = SDL3.load_ui_fragment("lib/ui/page_library.ui")
         if f.root == null {
-            print("[musicdl] 加载 ui/page_library.ui 失败：" + f.loadError + "\n")
+            print("[musicdl] 加载 lib/ui/page_library.ui 失败：" + f.loadError + "\n")
             return
         }
         var rv = f.root
@@ -168,7 +168,7 @@ export struct LibraryWindow {
             var closeBtn = need_button(f, "btnLibClose")
             closeBtn.on_click(func() { close() })
 
-            // ★ 2026-12-31：体检 / 整理迁移 从浮层改成页内页签（见 ui/page_library.ui）✓
+            // ★ 2026-12-31：体检 / 整理迁移 从浮层改成页内页签（见 lib/ui/page_library.ui）✓
             wire_tabs(f)
 
             // ★ 2026-12-31：挂进主窗口占位 Panel（不建窗口、不挂标题栏、不进 dlg.run）
