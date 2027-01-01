@@ -1,5 +1,7 @@
 # LenoMusic — 音乐下载器
 
+[Français](README.fr.md)
+
 多音源的音乐搜索、**边下边播**与下载工具。Windows / Linux 都是**单文件**，双击即用，不需要安装运行时。
 
 ![LenoMusic 截图](docs/screenshot.png)
