@@ -245,10 +245,15 @@ struct MusicDlApp {
         // ---- ★ 搜索页那三项（条数 / 音源勾选 / 格式偏好）都问它要 ✓ 别直摸它的控件 ✗ ----
         if page is SearchPage => sp {
             s.limit = sp.limit()
-            s.sources = sp.picked_sources()   // 直接存数组：全不勾就是空数组 ✓（"存过没"另用 sourcesSet 标 ✓）
+            // ★ 2027-01-01：音源插件加载失败时勾选框一个都没建（srcBoxes 为空）⇒ 别把
+            //   "空勾选"当成用户选了「全不勾」落盘 ✗：否则修好插件后开机仍全不勾、搜不了歌
+            //   （本次 .lenm v3 ABI 事故实测踩到，settings.json 被写成 sources=[] ✓）
+            if sp.has_source_boxes() {
+                s.sources = sp.picked_sources()   // 直接存数组：全不勾就是空数组 ✓（"存过没"另用 sourcesSet 标 ✓）
+                s.sourcesSet = true
+            }
             s.fmt = sp.fmt_pref()             // ⚠ 存的是**用户偏好**，不是下拉现值 ✗（见该字段的注释 ✓）
         }
-        s.sourcesSet = true
         // ---- ★ 播放条：音量 / 循环档（走 PlayerBar 的口子 ⇒ 不直接摸 Player/控件 ✓）----
         if pbar is PlayerBar => b {
             s.volume = b.volume_pct()

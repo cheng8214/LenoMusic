@@ -338,6 +338,9 @@ export struct SearchPage {
     }
     func selected_count(): int { return table.get_selected_rows().len() }
 
+    // 音源勾选框是否已建成（音源插件加载失败时为空 ⇒ 宿主不该把"空勾选"落盘 ✓）
+    func has_source_boxes(): bool { return srcBoxes.len() > 0 }
+
     // 勾选的音源 id（跳过不可用/未勾选）
     func picked_sources(): Array[string] {
         Array[string] out = []
