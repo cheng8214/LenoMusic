@@ -1,0 +1,71 @@
+// test_cover_art.leno — 封面：链接换档 / 键 / 候选排序 / AI 请求与响应（纯逻辑，不联网）
+import "../lib/core/cover_art.leno" as ca
+import "../lib/core/songrow.leno" as srow
+import files
+import strings
+use ca.AiConfig
+
+func row(string name, string artist, string album, string cover, string src): Array[string] {
+    return ["1", name, artist, album, "269", "flac", "", "0", src, "", cover]
+}
+
+main() {
+    print("=== 封面 ===")
+    // 换档：四家各自的写法；不认识的原样返回
+    assert_eq(ca.thumb_url("https://img2.kuwo.cn/star/albumcover/500/s3s94/93/2.jpg"), "https://img2.kuwo.cn/star/albumcover/300/s3s94/93/2.jpg")
+    assert_eq(ca.thumb_url("https://p1.music.126.net/a==/1.jpg?param=500y500"), "https://p1.music.126.net/a==/1.jpg?param=300y300")
+    assert_eq(ca.thumb_url("https://p1.music.126.net/a==/1.jpg"), "https://p1.music.126.net/a==/1.jpg?param=300y300")
+    assert_eq(ca.thumb_url("http://imge.kugou.com/stdmusic/480/2023/1.jpg"), "http://imge.kugou.com/stdmusic/300/2023/1.jpg")
+    assert_eq(ca.thumb_url("https://y.gtimg.cn/music/photo_new/T002R500x500M0001.jpg"), "https://y.gtimg.cn/music/photo_new/T002R300x300M0001.jpg")
+    assert_eq(ca.thumb_url("https://example.com/a.png"), "https://example.com/a.png")
+    assert_eq(ca.thumb_url(""), "")
+
+    // 同一首歌同键，不同歌不同键
+    assert_eq(ca.song_key("Hello World", "Adele") == ca.song_key("hello  world", "ADELE"), true)
+    assert_eq(ca.song_key("晴天", "周杰伦") == ca.song_key("晴天", "刘瑞琦"), false)
+
+    // 候选：没链接的不要、同图去重、最像的在前
+    Array[Array[string]] rs = [
+        row("晴天 (Live)", "别人", "现场", "https://a/2.jpg", "qq"),
+        row("晴天", "周杰伦", "叶惠美", "https://a/1.jpg", "netease"),
+        row("晴天", "周杰伦", "叶惠美", "https://a/1.jpg", "kuwo"),
+        row("晴天", "周杰伦", "叶惠美", "", "kugou")]
+    Array[Array[string]] c = ca.rank_candidates(rs, "晴天", "周杰伦", "叶惠美", "269")
+    assert_eq(c.len(), 2)
+    assert_eq(c[0][ca.CAND_URL], "https://a/1.jpg")
+    assert_eq(_int(c[0][ca.CAND_SCORE]) >= ca.SCRAPE_MIN, true)
+    assert_eq(_int(c[1][ca.CAND_SCORE]) < ca.SCRAPE_MIN, true)
+    // 各平台链接不同、专辑相同 ⇒ 同一张图，只留一张；没写专辑的不合并
+    rs.add(row("晴天", "周杰伦", "叶惠美", "https://b/9.jpg", "qq"))
+    rs.add(row("晴天", "周杰伦", "", "https://b/10.jpg", "qq"))
+    assert_eq(ca.rank_candidates(rs, "晴天", "周杰伦", "叶惠美", "269").len(), 3)
+
+    // AI 配置：缺什么说什么；明文 http 只放行本机
+    AiConfig a = new AiConfig()
+    assert_eq(ca.ai_problem(a) != "", true)
+    a.endpoint = "http://example.com/v1"; a.model = "m"; a.key = "k"
+    assert_eq(ca.ai_problem(a) != "", true)
+    a.endpoint = "http://127.0.0.1:8188/v1"; a.key = ""
+    string okUrl = a.endpoint
+    for ["http://localhost.example.com/v1", "http://127.0.0.1.example.com/v1", "http://example.com/v1"] to u { a.endpoint = u; assert_eq(ca.ai_problem(a) != "", true) }
+    a.endpoint = okUrl
+    assert_eq(ca.ai_problem(a), "")
+    a.endpoint = "https://api.example.com/v1/"
+    assert_eq(ca.ai_problem(a) != "", true)
+    a.key = "k"
+    assert_eq(ca.ai_problem(a), "")
+    assert_eq(ca.ai_url(a), "https://api.example.com/v1/images/generations")
+    string p = ca.ai_prompt("晴天", "周杰伦", "", "")
+    assert_eq(p.has("《晴天》"), true)
+    assert_eq(p.has("周杰伦"), false)          // 提示词不带歌手名（避免画出真人）
+    assert_eq(ca.ai_parse("{\"data\":[{\"b64_json\":\"aGk=\"}]}")[0], "b64")
+    assert_eq(ca.ai_parse("{\"data\":[{\"url\":\"https://a/1.png\"}]}")[1], "https://a/1.png")
+    assert_eq(ca.ai_parse("not json")[0], "")
+    assert_eq(ca.ai_error(401, "").has("密钥"), true)
+
+    // 坏数据不落盘
+    string dst = ca.user_path("__test__", "__test__")
+    assert_eq(ca.write_image(dst, "<html>404</html>"), false)
+    assert_eq(files.exists(dst), false)
+    print("通过")
+}

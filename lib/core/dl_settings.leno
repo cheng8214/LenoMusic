@@ -111,6 +111,10 @@ export struct DlSettings {
     // ★ 2027-01-01：TLS 证书验证（issue #62）—— 默认关，老行为不变（opt-in）
     //   开 ⇒ 所有 HTTP 客户端 setSSLVerify(true, true)；关 ⇒ 老口径 (false, false)
     bool verifyTls = false
+    // ★ 2027-01-02：界面主题（见 gui/skin.leno；认不出的值由那边回落默认 ✓）、搜索结果看法、封面刮削开关
+    string theme = ""          // "" = 没选过 ⇒ 默认主题
+    string view = "cover"      // cover = 封面墙 / list = 表格
+    bool scrape = true         // 平台没给封面时，到其它音源按歌名歌手找（够像才用）
 }
 
 // 界面字号钳位（脏值回落 100 ✓）
@@ -118,6 +122,12 @@ export func clamp_fontscale(int n): int {
     if n < FONT_MIN { return FONT_MIN }
     if n > FONT_MAX { return FONT_MAX }
     return n
+}
+
+// 搜索结果看法只认两个值（脏值回落封面墙 ✓）
+export func clamp_view(string v): string {
+    if v == "list" { return "list" }
+    return "cover"
 }
 
 // 歌词模式只认三个值（脏值回落 both ✓）
@@ -318,6 +328,9 @@ export func load(): DlSettings {
         if m.has("importWorkers") { s.importWorkers = clamp_import_workers(jsons.get_int(m, "importWorkers", s.importWorkers)) }
         // ★ 2026-12-29：黑夜模式（缺键 ⇒ 保持默认关 ✓）
         if m.has("dark") { s.dark = jsons.get_bool(m, "dark", s.dark) }
+        if m.has("theme") { s.theme = jsons.get_str(m, "theme", "") }
+        if m.has("view") { s.view = clamp_view(jsons.get_str(m, "view", s.view)) }
+        if m.has("scrape") { s.scrape = jsons.get_bool(m, "scrape", s.scrape) }
         // ★ 2026-12-31：音源固定版本（缺键 ⇒ 空 = 跟随最新自动更新 ✓）
         if m.has("sourceVersion") { s.sourceVersion = jsons.get_str(m, "sourceVersion", "") }
         // ★ 2027-01-01：TLS 验证 opt-in（缺键 ⇒ 默认关，老配置照常能读 ✓）
@@ -364,6 +377,7 @@ export func save(DlSettings s): bool {
                                         importLimit: clamp_import_limit(s.importLimit),
                                         importWorkers: clamp_import_workers(s.importWorkers),
                                         dark: s.dark,
+                                        theme: s.theme, view: clamp_view(s.view), scrape: s.scrape,
                                         sourceVersion: s.sourceVersion,
                                         verifyTls: s.verifyTls})
     } catch e {

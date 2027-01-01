@@ -1,0 +1,391 @@
+// cover_art.leno — 封面：取图 / 刮削 / 用户自选 / AI 生成（不 import SDL3 ⇒ 可离线单测 ✓）
+//
+// 取图顺序（前一级有就不往后走）：
+//   ① 用户自选（本地图片 / 刮削结果里挑的 / AI 生成）—— 按「歌名 + 歌手」记，换平台、下载后都认 ✓
+//   ② 平台封面 —— 搜索行自带的 `cover`；没带时问 Provider 的 coverUrl
+//   ③ 刮削 —— 用「歌名 歌手」到各音源搜，按 match_score 打分，够像才用（宁缺勿错）
+//   都没有 ⇒ 返回空串，界面画一张纯色底 + 首字的占位，**不拿别的歌的图顶替** ✓
+//
+// AI 生成**只在用户点了才调用**（要花用户自己的钱 / 额度），走 OpenAI 兼容的 images/generations 接口。
+import strings
+import files
+import dirs
+import jsons
+import "WebNet" as net
+import "./songrow.leno" as srow
+import "./dl_engine.leno" as eng
+import "./source_provider.leno" as sprov
+import "./match_score.leno" as ms
+import "./dl_history.leno" as hist
+import "./dl_settings.leno" as dlset
+use net.(HttpClient, Response)
+
+export const int THUMB_PX = 300             // 界面用图边长：四家 CDN 都有这一档（实测），约为 500 档体积的 1/3
+export const int SCRAPE_MIN = 80            // 自动采用的最低分；低于它只进「换封面」候选，不自动用
+const int MAX_IMAGE_BYTES = 12000000        // 单张上限（防止误选 / 接口异常写爆磁盘）
+const int FETCH_TIMEOUT_MS = 12000
+const int AI_TIMEOUT_MS = 180000            // 生图普遍要几十秒
+
+// ==================== 键与路径 ====================
+// 32 位 FNV-1a：只做文件名用，不需要密码学强度
+export func fnv(string s): string {
+    int h = 2166136261
+    for strings.to_codepoints(s) to c { h = ((h ^ c) * 16777619) & 0xFFFFFFFF }
+    return _str(h)
+}
+
+// 同一首歌的键：歌名 + 歌手归一化后取哈希（大小写 / 空格 / 连字符差异不影响）
+export func song_key(string title, string artist): string {
+    string t = ms.norm(title)
+    string a = ms.norm(artist)
+    return fnv(t + "|" + a) + "_" + _str(strings.to_codepoints(t + a).len())
+}
+
+export func cover_dir(): string { return dirs.join(hist.data_dir(), "covers") }
+export func user_path(string title, string artist): string {
+    return dirs.join(cover_dir(), "user_" + song_key(title, artist) + ".img")
+}
+export func auto_path(string title, string artist): string {
+    return dirs.join(cover_dir(), "auto_" + song_key(title, artist) + ".img")
+}
+// 平台封面按链接存：同专辑多首共用一张，不重复下载
+export func url_path(string url): string {
+    return dirs.join(cover_dir(), "url_" + fnv(url) + "_" + _str(url.len()) + ".img")
+}
+
+// ==================== 链接 ====================
+// 换成小尺寸档（不认识的域名原样返回）
+export func thumb_url(string url): string {
+    string u = url.trim()
+    if u == "" { return "" }
+    if u.has("kuwo.cn/star/albumcover/500/") { return u.replace("/albumcover/500/", "/albumcover/300/") }
+    if u.has("music.126.net") {
+        int q = u.find("?")
+        string base = if q >= 0 then u.slice(0, q - 1) else u
+        return base + "?param=300y300"
+    }
+    if u.has("kugou.com/stdmusic/480/") { return u.replace("/stdmusic/480/", "/stdmusic/300/") }
+    if u.has("y.gtimg.cn") { return u.replace("R500x500", "R300x300") }
+    return u
+}
+
+func is_http(string u): bool { return u.starts_with("http://") or u.starts_with("https://") }
+
+// ==================== 落盘 ====================
+func is_image(string raw): bool {
+    if raw.byte_len() < 400 or raw.byte_len() > MAX_IMAGE_BYTES { return false }
+    return raw.byte_slice(0, 2) == strings.from_bytes([0xFF, 0xD8, 0xFF])
+        or raw.byte_slice(0, 3) == strings.from_bytes([0x89, 0x50, 0x4E, 0x47])
+}
+
+// 只写 JPEG / PNG；坏数据一律拒收（返回 false，不留半截文件）
+export func write_image(string dest, string raw): bool {
+    if not is_image(raw) { return false }
+    try {
+        dirs.mkdir_p(cover_dir())
+        files.write(dest, raw)
+    } catch e { return false }
+    return eng.cover_ok(dest)
+}
+
+// strict = 一律校验证书：带着用户密钥的请求不跟随「TLS 校验」开关 ✓
+func new_client(int timeoutMs, bool strict): HttpClient {
+    HttpClient c = net.createClient()
+    Array[bool] pair = dlset.ssl_verify_pair(strict or dlset.load().verifyTls)
+    c.setSSLVerify(pair[0], pair[1])
+    c.setTimeout(timeoutMs)
+    c.setFollowRedirect(true)
+    return c
+}
+
+// macOS：网络库的原生收包函数要先在主线程加载好，否则后台线程拿到的正文全是空的
+// （正文会被直接打到标准输出）。连一次本机空端口即可，立刻被拒、不出网 ✓
+export func warm_net() {
+    if _os() != "macos" { return }
+    HttpClient c = net.createClient()
+    defer c.close()
+    c.setTimeout(300)
+    try { c.get("http://127.0.0.1:1/") } catch e { return }
+}
+
+export func usable(string p): bool { return eng.cover_ok(p) }
+
+// 下载一张图到 dest（已有可用图直接复用）
+export func download(string url, string dest): bool {
+    if eng.cover_ok(dest) { return true }
+    if not is_http(url) { return false }
+    HttpClient c = new_client(FETCH_TIMEOUT_MS, false)
+    defer c.close()
+    try {
+        Response r = c.get(url)
+        if not r.ok() { return false }
+        return write_image(dest, r.rawBody())
+    } catch e { return false }
+}
+
+// ==================== 本地已有的封面（不联网 ⇒ 界面线程可以直接问）====================
+export func local_cover(string title, string artist, string url): string {
+    string u = user_path(title, artist)
+    if files.exists(u) { return u }
+    if url != "" {
+        string p = url_path(thumb_url(url))
+        if files.exists(p) { return p }
+    }
+    string a = auto_path(title, artist)
+    if files.exists(a) { return a }
+    return ""
+}
+
+// 下载时存在音频旁边的同名 .jpg（「同时下载封面」的产物）
+export func sidecar(string audioPath): string {
+    int dot = audioPath.rfind(".")
+    if dot <= 0 { return "" }
+    string p = audioPath.slice(0, dot - 1) + ".jpg"
+    if eng.cover_ok(p) { return p }
+    return ""
+}
+
+// ==================== 取图（联网，放后台线程）====================
+export func fetch_row(Array[string] row, bool allowScrape): string {
+    string title = srow.rowname(row)
+    string artist = srow.rowartist(row)
+    string url = srow.rowcover(row)
+    string hit = local_cover(title, artist, url)
+    if hit != "" { return hit }
+    if url == "" and srow.rowid(row) != "" {
+        try { url = eng.cover_url_of(eng.srcid(row), srow.rowid(row)) } catch e { url = "" }
+    }
+    if url != "" {
+        string small = thumb_url(url)
+        string dest = url_path(small)
+        if download(small, dest) { return dest }
+        if small != url and download(url, dest) { return dest }   // 小图档不存在 ⇒ 退回原图
+    }
+    if not allowScrape or title == "" { return "" }
+    Array[Array[string]] cands = scrape(title, artist, srow.rowalbum(row), srow.rowduration(row), 3)
+    if cands.len() == 0 or _int(cands[0][CAND_SCORE]) < SCRAPE_MIN { return "" }
+    string dest2 = auto_path(title, artist)
+    if download(thumb_url(cands[0][CAND_URL]), dest2) { return dest2 }
+    return ""
+}
+
+// ==================== 刮削 ====================
+export const int CAND_URL = 0
+export const int CAND_TITLE = 1
+export const int CAND_ARTIST = 2
+export const int CAND_ALBUM = 3
+export const int CAND_SRC = 4
+export const int CAND_SCORE = 5
+
+// 把各源的行整理成候选：带封面链接的才要，同一张图只留一次，按分数降序（纯逻辑 ⇒ 可单测 ✓）
+export func rank_candidates(Array[Array[string]] rows, string title, string artist, string album, string dur): Array[Array[string]] {
+    Array[Array[string]] out = []
+    for rows to r {
+        string url = srow.rowcover(r)
+        if not is_http(url) { continue }
+        int pct = ms.score(title, artist, album, dur, srow.rowname(r), srow.rowartist(r), srow.rowalbum(r), srow.rowduration(r))
+        Array[string] one = [url, srow.rowname(r), srow.rowartist(r), srow.rowalbum(r), srow.rowsrc(r), _str(pct)]
+        int pos = out.len()
+        for out.len() to i {
+            if pct > _int(out[i][CAND_SCORE]) { pos = i; break }
+        }
+        out.insert(pos, one)
+    }
+    // 同一张专辑各平台的图是一样的，只留分最高的一张；没写专辑的按链接去重
+    Array[Array[string]] uniq = []
+    Dict[string, bool] seen = {}
+    for out to o {
+        string k = if o[CAND_ALBUM] == "" then o[CAND_URL] else ms.norm(o[CAND_ALBUM]) + "|" + ms.norm(o[CAND_ARTIST])
+        if seen.has(k) or seen.has(o[CAND_URL]) { continue }
+        seen[k] = true
+        seen[o[CAND_URL]] = true
+        uniq.add(o)
+    }
+    return uniq
+}
+
+// 音乐库站点很慢且行里没有封面链接 ⇒ 不参与刮削
+export func scrape(string title, string artist, string album, string dur, int limit): Array[Array[string]] {
+    string kw = title
+    if artist != "" { kw = title + " " + artist }
+    Array[Array[string]] rows = []
+    for ["netease", "qq", "kugou", "kuwo"] to id {
+        try {
+            for eng.search_source(id, kw, limit, null) to r { rows.add(r) }
+        } catch e { continue }
+    }
+    return rank_candidates(rows, title, artist, album, dur)
+}
+
+// ==================== 用户自选 ====================
+export func set_user_file(string title, string artist, string path): bool {
+    try { return write_image(user_path(title, artist), files.read(path)) } catch e { return false }
+}
+export func set_user_url(string title, string artist, string url): bool {
+    clear_user(title, artist)
+    return download(url, user_path(title, artist))
+}
+export func clear_user(string title, string artist) {
+    string p = user_path(title, artist)
+    if files.exists(p) { try { files.delete(p) } catch e { return } }
+}
+export func has_user(string title, string artist): bool { return files.exists(user_path(title, artist)) }
+
+// ==================== AI 生成 ====================
+export struct AiConfig {
+    string endpoint = ""       // 形如 https://api.openai.com/v1（不含 /images/generations）
+    string model = ""
+    string key = ""
+    string style = ""          // 用户自己的风格描述（空 = 默认）
+}
+
+// 单独一个文件：密钥不混进 settings.json（用户常把那份设置发出来求助）
+export func ai_path(): string { return dirs.join(hist.data_dir(), "ai_cover.json") }
+
+// 环境变量里的密钥优先于文件，且不会被写回文件
+export func env_key(): string { return _env_or("LENOMUSIC_AI_KEY", "") }
+export func load_ai(): AiConfig {
+    AiConfig c = load_ai_file()
+    if env_key() != "" { c.key = env_key() }
+    return c
+}
+export func load_ai_file(): AiConfig {
+    AiConfig c = new AiConfig()
+    try {
+        if files.exists(ai_path()) {
+            var d = jsons.read_file(ai_path())
+            if d is Dict[string, any] => m {
+                c.endpoint = jsons.get_str(m, "endpoint", "")
+                c.model = jsons.get_str(m, "model", "")
+                c.key = jsons.get_str(m, "key", "")
+                c.style = jsons.get_str(m, "style", "")
+            }
+        }
+    } catch e { c = new AiConfig() }
+    return c
+}
+
+export func save_ai(AiConfig c): bool {
+    try {
+        dirs.mkdir_p(hist.data_dir())
+        jsons.write_file(ai_path(), {endpoint: c.endpoint.trim(), model: c.model.trim(), key: c.key.trim(), style: c.style.trim()})
+    } catch e { return false }
+    return true
+}
+
+// 明文 http 会把密钥暴露在网络上 ⇒ 只放行本机（自建 / 本地模型）
+// 明文 http 只放行本机：必须是完整主机名（http://localhost.别的域名 不算）
+func is_local(string u): bool {
+    for ["http://127.0.0.1", "http://localhost"] to h {
+        if u == h or u.starts_with(h + ":") or u.starts_with(h + "/") { return true }
+    }
+    return false
+}
+export func ai_problem(AiConfig c): string {
+    string u = c.endpoint.trim()
+    if u == "" { return "还没填接口地址（设置 → 封面）" }
+    bool local = is_local(u)
+    if not u.starts_with("https://") and not local { return "接口地址要用 https:// 开头（本机 localhost 除外）" }
+    if c.model.trim() == "" { return "还没填模型名（设置 → 封面）" }
+    if c.key.trim() == "" and not local { return "还没填密钥（设置 → 封面）" }
+    return ""
+}
+
+export func ai_url(AiConfig c): string {
+    string u = c.endpoint.trim()
+    while u.ends_with("/") { u = u.slice(0, u.len() - 2) }
+    if u.ends_with("/images/generations") { return u }
+    return u + "/images/generations"
+}
+
+// 提示词：给意境不给人 —— 不画歌手肖像、不出现文字（生图模型写字常是错的）
+export func ai_prompt(string title, string artist, string album, string style): string {
+    string s = style.trim()
+    if s == "" { s = "现代、克制、有质感的唱片封面插画，两到三种主色，大面积留白，轻微颗粒" }
+    string p = "为一首歌设计方形唱片封面。歌名《" + title + "》"
+    if album != "" { p = p + "，收录于《" + album + "》" }
+    p = p + "。请根据歌名的意境构思画面。风格：" + s + "。"
+    return p + "画面里不要出现任何文字、水印、标志，也不要画真实人物或歌手的肖像。"
+}
+
+// 返回 [true/false 文本, 路径或原因]；响应支持 b64_json 与 url 两种形式
+export func ai_generate(AiConfig c, string title, string artist, string album): Array[string] {
+    string bad = ai_problem(c)
+    if bad != "" { return ["0", bad] }
+    HttpClient cl = new_client(AI_TIMEOUT_MS, true)
+    defer cl.close()
+    Array[string] hs = ["Content-Type: application/json"]
+    if c.key.trim() != "" { hs.add("Authorization: Bearer " + c.key.trim()) }
+    try {
+        cl.addHeaders(hs)
+        string body = jsons.encode({model: c.model.trim(), prompt: ai_prompt(title, artist, album, c.style), n: 1, size: "1024x1024"})
+        Response r = cl.post(ai_url(c), body)
+        if not r.ok() { return ["0", ai_error(r.statusCode, r.body)] }
+        Array[string] got = ai_parse(r.body)
+        string dest = user_path(title, artist)
+        if got[0] == "b64" {
+            if write_image(dest, strings.from_base64(got[1])) { return ["1", dest] }
+        } else if got[0] == "url" {
+            string tmp = url_path(got[1])          // 先落到缓存再换上：没取下来时旧封面不动 ✓
+            if download(got[1], tmp) and set_user_file(title, artist, tmp) { return ["1", dest] }
+        }
+        return ["0", "接口返回了内容，但不是可用的 JPG / PNG 图片"]
+    } catch e { return ["0", "请求失败：" + sprov.err_text(e)] }
+}
+
+export func ai_parse(string body): Array[string] {
+    try {
+        var d = jsons.decode(body)
+        if d is Dict[string, any] => m {
+            var arr = jsons.get_obj(m, "data")
+            if arr is Array => xs {
+                if xs.len() > 0 {
+                    var first = xs[0]
+                    if first is Dict[string, any] => one {
+                        string b = jsons.get_str(one, "b64_json", "")
+                        if b != "" { return ["b64", b] }
+                        string u = jsons.get_str(one, "url", "")
+                        if is_http(u) { return ["url", u] }
+                    }
+                }
+            }
+        }
+    } catch e { return ["", ""] }
+    return ["", ""]
+}
+
+export func ai_error(int code, string body): string {
+    if code == 401 or code == 403 { return "密钥无效或没有权限（" + _str(code) + "）" }
+    if code == 404 { return "接口地址或模型名不对（404）" }
+    if code == 429 { return "请求太频繁或额度用完了（429）" }
+    string why = ""
+    try {
+        var d = jsons.decode(body)
+        if d is Dict[string, any] => m {
+            var er = jsons.get_obj(m, "error")
+            if er is Dict[string, any] => em { why = jsons.get_str(em, "message", "") }
+        }
+    } catch e { why = "" }
+    if why.len() > 80 { why = why.slice(0, 79) + "…" }
+    return "生成失败（" + _str(code) + "）" + why
+}
+
+// ==================== 清理 ====================
+// 自动缓存占用与清空（用户自选的 user_* 不动）
+export func cache_files(): Array[string] {
+    Array[string] out = []
+    string d = cover_dir()
+    if not dirs.exists(d) { return out }
+    for dirs.listdir(d) to f {
+        string n = dirs.basename(_str(f))
+        if n.starts_with("url_") or n.starts_with("auto_") { out.add(dirs.join(d, n)) }
+    }
+    return out
+}
+export func clear_cache(): int {
+    int n = 0
+    for cache_files() to p {
+        try { files.delete(p); n = n + 1 } catch e { continue }
+    }
+    return n
+}

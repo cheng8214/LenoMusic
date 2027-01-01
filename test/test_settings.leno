@@ -50,6 +50,18 @@ main() {
     cfg.save(ll)
     assert_eq(cfg.load().limit, cfg.LIMIT_MIN)
 
+    // ---- 主题 / 看法 / 刮削开关（2027-01-02 ✓）----
+    DlSettings sk = new DlSettings()
+    assert_eq(sk.view, "cover")
+    sk.theme = "pine"
+    sk.view = "list"
+    sk.scrape = false
+    assert_eq(cfg.save(sk), true)
+    assert_eq(cfg.load().theme, "pine")
+    assert_eq(cfg.load().view, "list")
+    assert_eq(cfg.load().scrape, false)
+    assert_eq(cfg.clamp_view("乱写"), "cover")
+
     // ---- 音源勾选记忆（2026-10-08 ✓）----
     //   重点是**真数组**过一遍文件（写 JSON 数组 + 读回按仓库范式逐元素取 ✓）
     //   ⚠ `sources` 与 `sourcesSet` 要一起给（应用侧 persist_settings 就是一起给的 ✓）

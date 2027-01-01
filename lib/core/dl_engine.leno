@@ -700,6 +700,12 @@ func cover_link(HttpClient client, srow.SongRow job, string src): string {
     return p.coverUrl(src, job.id)
 }
 
+// 只问 Provider 要封面 URL（界面取图用；搜索行自带链接时调用方不会走到这里 ✓）
+export func cover_url_of(string src, string songid): string {
+    SourceProvider p = active_provider()
+    return p.coverUrl(src, songid)
+}
+
 // 静默删文件（临时封面等；失败不抛、不影响下载结果 ✓）
 func rmquiet(string p) {
     if p == "" { return }

@@ -31,6 +31,7 @@ import times
 import "WebNet" as net
 import "../lib/core/dl_engine.leno" as eng
 import "../lib/core/dl_settings.leno" as cfg
+import "../lib/core/cover_art.leno" as coverart
 
 // ==================== 断言（与 LenoWeb 的 _testkit 同形：够用就好 ✓）====================
 int PASSED = 0
@@ -258,6 +259,7 @@ func start_workers(int n, int njobs, int baseport, string outdir, Channel prog, 
 }
 
 main() {
+    coverart.warm_net()          // 与主程序启动时一致：macOS 后台线程联网的前置条件
     print("=== 多首歌并行下载（无 GUI · 离线本机服务端）===")
 
     // ---------- ① 并行度口径 ----------
