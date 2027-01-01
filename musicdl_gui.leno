@@ -100,7 +100,7 @@ func search_src_worker(string src, string keyword, int limit, any ch, Atomic can
 
 // ★ 2026-12-28：后台问服务端版本清单，结果经 channel 交还 UI 线程（不跨堆摸控件 ✓）
 func check_update_worker(any ch): Array[string] {
-    Array[string] info = ver.checkupdate()
+    Array[string] info = ver.checkupdate(dlset.load().verifyTls)
     if info.len() == 3 and ch is Channel => cc { cc.send(info) }
     return []
 }
