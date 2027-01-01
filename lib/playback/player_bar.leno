@@ -527,7 +527,7 @@ export struct PlayerBar {
             btnNext.set_image(icon_path("next"))
             btnList.set_image(icon_path("list"))
             btnLrc.set_image(icon_path("lrc"))
-            btnLoop.set_image(icon_path(if q.loopMode == pl.LOOP_ONE then "loop_one" else "loop_all"))
+            btnLoop.set_image(icon_path(loop_icon_name(q.loopMode)))
             btnPlay.set_image(icon_path(if q.playing then "pause" else "play"))
         }
         // 音量滑块（框架 Slider 原先没有颜色 setter；2026-12-29 已补 ✓）
@@ -580,6 +580,15 @@ export struct PlayerBar {
             if files.exists(dp) { return dp }
         }
         return base
+    }
+
+    // 循环档 → 图标名（**单一出处**：构建期初始图 / applyTheme / sync_icons 都走它 ✓）
+    //   ★ 2027-01-01 修：随机档原先复用 loop_all ⇒ 与列表循环图标一模一样、切了看不出来 ✗
+    //     ⇒ 新增 loop_shuffle 图标（images/，亮/暗两版 ✓）；关/列表仍共用 loop_all（底色区分 ✓ 见 sync_icons）
+    func loop_icon_name(int mode): string {
+        if mode == pl.LOOP_ONE { return "loop_one" }
+        if mode == pl.LOOP_SHUFFLE { return "loop_shuffle" }
+        return "loop_all"
     }
 
     // 歌单要显示的曲目名（与 `Player.list` **同序** ⇒ 下标一一对应 ✓）
@@ -1230,7 +1239,7 @@ export struct PlayerBar {
         //   · 循环**开**（列表/单曲）当时也写 `#F0F0F5` ⇒ 开着跟没开一样、毫无痕迹 ✗
         //   · 循环**关** 反给 `#E4E6EA`（比页面深一档）⇒ 明明没开，看着却"像被选中" ✗✗
         //   ⇒ 现在换回来：**关 = 页面同款底色**（普通按钮 ✓）、**开 = 深一档**（一眼看出开着 ✓）
-        //   ⚠ 两个"开"的图标本就不同（loop_one / loop_all ✓），而"关"复用 loop_all ⇒
+        //   ⚠ 图标：单曲 = loop_one、随机 = loop_shuffle（2027-01-01 新增 ✓）、关/列表共用 loop_all ⇒
         //     若不给激活态底色，ALL 与 OFF 会长得完全一样、分不出循环状态 ✗（所以这个底色不能省 ✓）
         // ★ 2026-10-11 修（用户实测："播放时**时不时卡顿一下**"✗）：这段原先**每 120ms 都跑一遍** ✗
         //   —— 而 `Button.set_image()` 是"**把旧纹理丢掉、路径记下来**，下一帧渲染时**重新从磁盘加载**
@@ -1238,16 +1247,13 @@ export struct PlayerBar {
         //   在弱机上就是可感的卡顿 ⇒ 现在**只在循环档真的变了**才碰它（与上面播放/暂停图标同一口径 ✓）
         if q.loopMode != lastLoopMode {
             lastLoopMode = q.loopMode
-            if q.loopMode == pl.LOOP_ONE {
-                btnLoop.set_image(icon_path("loop_one"))
-                btnLoop.set_bg_color(if is_dark() then SDL3.brighten(SDL3.getTheme().bg, 20) else #E4E6EAFF)  // 激活态 ✓
-            } eif q.loopMode == pl.LOOP_ALL or q.loopMode == pl.LOOP_SHUFFLE {
-                btnLoop.set_image(icon_path("loop_all"))
-                btnLoop.set_bg_color(if is_dark() then SDL3.brighten(SDL3.getTheme().bg, 20) else #E4E6EAFF)  // 同上 ✓
-            } else {
+            btnLoop.set_image(icon_path(loop_icon_name(q.loopMode)))
+            if q.loopMode == pl.LOOP_OFF {
                 // "循环：关" = 跟其它图标按钮/页面**同款背景色** ⇒ 看着就是"普通按钮、没开循环" ✓
-                btnLoop.set_image(icon_path("loop_all"))
                 btnLoop.set_bg_color(if is_dark() then SDL3.getTheme().bg else #F0F0F5FF)
+            } else {
+                // 开（列表/单曲/随机）= 深一档底色 = 激活态 ✓
+                btnLoop.set_bg_color(if is_dark() then SDL3.brighten(SDL3.getTheme().bg, 20) else #E4E6EAFF)
             }
         }
     }
@@ -1375,7 +1381,7 @@ export struct PlayerBar {
         volLbl.set_text(_str(v) + "%")
     }
 
-    // 循环档（0=关 / 1=列表 / 2=单曲 —— 与 player.leno 的 LOOP_* 同一套数 ✓）
+    // 循环档（0=关 / 1=列表 / 2=单曲 / 3=随机 —— 与 player.leno 的 LOOP_* 同一套数 ✓）
     func loop_mode(): int {
         if p is Player => q { return q.loopMode }
         return 1
