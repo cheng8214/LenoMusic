@@ -4,6 +4,8 @@
 
 Outil multi-sources de recherche musicale, d'**écoute pendant le téléchargement** et de téléchargement. Windows et Linux sont en **fichier unique** : double-clic et ça marche, aucun runtime à installer.
 
+> ✨ **Une nouvelle version est en préparation, très bientôt disponible — restez à l'écoute !** Mises à jour automatiques des sources, vérification TLS optionnelle et nombreux ajustements d'interface et de sécurité. La capture ci-dessous montre déjà la nouvelle interface ; la version publiée reste actuellement la v0.2.15.1.
+
 ![Capture LenoMusic](docs/screenshot.png)
 
 ## Fonctionnalités
@@ -17,7 +19,9 @@ Outil multi-sources de recherche musicale, d'**écoute pendant le téléchargeme
 - **Import de playlists** : coller un lien de playlist publique NetEase / QQ Music / Kugou, ou importer une liste CSV / M3U / M3U8 / TXT ; recherche en lot, notation par paliers, confirmation manuelle, file de téléchargement
 - **Bibliothèque musicale** : analyse de dossier, dédoublonnage (déplacement vers `.recycle`), amélioration de qualité, rangement par modèles de dossiers et de noms
 - **Modèles de dossiers et de noms** : plat / par artiste / par artiste+album / par plateforme / par playlist, aperçu en temps réel
-- **Interface** : trois tailles de police ; réglages, à-propos et confirmations en fenêtres intégrées
+- **Interface** : trois tailles de police, thèmes clair et sombre ; réglages, à-propos et confirmations en fenêtres intégrées ; recherche à la saisie (600 ms) et téléchargement discret d'un titre depuis les résultats
+- **Sources mises à jour indépendamment** : les sources sont livrées dans un module chiffré (`.lenm`) intégré et auto-misable à jour ; les réglages permettent de « suivre la dernière version » ou d'en épingler une, sans réinstaller l'application entière
+- **Sécurité** : vérification des certificats TLS activable sur demande (comportement actuel conservé par défaut) ; chemins contenant des guillemets ou des retours à la ligne refusés pour « afficher dans l'explorateur »
 
 ## Téléchargement
 
