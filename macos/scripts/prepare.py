@@ -68,6 +68,47 @@ for start, end in [
     ),
 ]:
     change(font, section(font_ref, start, end), section(font_current, start, end))
+# 苹方所在的资产目录名随系统版本变（…_Font7、…_Font8）。写死一个会在新系统上退回到更细的冬青黑体。
+change(
+    font,
+    """    string base = "/System/Library/AssetsV2/com_apple_MobileAsset_Font7"
+    if files.exists(base) {
+        try {
+            Array[string] ls = dirs.listdir(base)
+            for ls to name {
+                string p = dirs.join(dirs.join(base, name), "AssetData/PingFang.ttc")
+                if files.exists(p) { _macPFCache = p; return p }
+            }
+        } catch e {
+            // 资产目录不可读 ⇒ 当没有（清空缓存走回退链）
+            _macPFCache = ""
+            return ""
+        }
+    }
+""",
+    """    string root = "/System/Library/AssetsV2"
+    try {
+        for dirs.listdir(root) to kind {
+            if not _str(kind).starts_with("com_apple_MobileAsset_Font") { continue }
+            string base = dirs.join(root, _str(kind))
+            for dirs.listdir(base) to name {
+                string p = dirs.join(dirs.join(base, _str(name)), "AssetData/PingFang.ttc")
+                if files.exists(p) { _macPFCache = p; return p }
+            }
+        }
+    } catch e {
+        // 资产目录不可读 ⇒ 当没有（清空缓存走回退链）
+        _macPFCache = ""
+        return ""
+    }
+""",
+)
+# 标题文字原来整体上移 6，配 32 高的标题栏会比系统的红黄绿按钮高一截。
+change(
+    m / "LenoSDL3/lib/sdl_titlebar.leno",
+    '(h - _float(_font.height)) * 0.5 - (if _os() == "macos" then 6.0 else 0.0)',
+    "(h - _float(_font.height)) * 0.5",
+)
 # 清理直链探测留下的 Range 头；保留新版下载超时和变参 FFI 修复。
 net = m / "LenoWeb/lib/web_net.leno"
 change(
