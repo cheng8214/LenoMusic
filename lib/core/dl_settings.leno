@@ -104,7 +104,7 @@ export struct DlSettings {
     bool dark = false
     // ★ 2026-12-31：音源版本（"" = 跟随最新自动更新；非空 = 固定用该版本，如 "0.3.2"）
     //   设置页「音源」里选择；固定版本时启动不自动更新，避免把指定版本冲掉 ✓
-string sourceVersion = ""
+    string sourceVersion = ""
     // ★ 2027-01-01：TLS 证书验证（issue #62）—— 默认关，老行为不变（opt-in）
     //   开 ⇒ 所有 HTTP 客户端 setSSLVerify(true, true)；关 ⇒ 老口径 (false, false)
     bool verifyTls = false
@@ -378,7 +378,7 @@ export func ssl_verify_pair(bool verifyTls): Array[bool] {
 // shell 命令路径安全（issue #62）：含双引号 / 换行的路径一律拒绝
 //   Windows 文件名本就不能含双引号 ⇒ 不误伤合法路径；空格与重音照常放行 ✓
 export func path_safe_for_shell(string path): bool {
-    if path.has("\\"") { return false }
+    if path.has("\"") { return false }
     if path.has("\n") { return false }
     if path.has("\r") { return false }
     return true
