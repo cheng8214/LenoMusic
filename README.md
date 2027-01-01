@@ -73,6 +73,20 @@ update-desktop-database ~/.local/share/applications/ 2>/dev/null || true
 
 > 注：`[pack] app_id` 与 `setAppId()` 两处必须写同一个值（打包器看不到应用代码，一致性由开发者保证）。
 
+## 致谢
+
+LenoMusic 的成长离不开社区贡献者（不分先后，按 GitHub PR 编号）：
+
+- [@zimocode](https://github.com/zimocode) — PR #21 / #27 / #61：系统托盘（关闭到托盘与托盘菜单）、Linux 任务栏图标根治、随机循环专属播放图标
+- [@yxp1257](https://github.com/yxp1257) — PR #26：搜索框打字即搜（600ms 防抖）与首页字号/图标放大一档
+- [@tinystorm](https://github.com/tinystorm) — PR #31：Intel Mac 原生构建与应用打包
+- [@nodis](https://github.com/nodis) — PR #41 / #55：批量导入歌单与音乐库（查重 / 音质升级 / 整理迁移）+ 下载去重、音质名称更具体（无损显示格式 / Hi-Res，有损显示估算码率）
+- [@wangjingjing-QV](https://github.com/wangjingjing-QV) — PR #42：修复双击同名歌曲时仍播放上一版本
+- [@gengjunfang](https://github.com/gengjunfang) — PR #52：Apple Silicon 原生构建
+- [@skywong-55](https://github.com/skywong-55) — PR #58 / #59：macOS 原生托盘队列、IME 输入法组合文本、全屏与首窗尺寸；搜索结果静默单曲下载
+- [@Juste012](https://github.com/Juste012) — PR #63 / #65：法语 README（`README.fr.md`）、TLS 证书验证 opt-in 与 shell 路径安全加固
+- 以及所有提交 issue、参与讨论与测试的社区朋友；macOS 原生源码致谢另见 [macOS 构建说明](macos/README.md)
+
 ## 支持作者
 
 如果 LenoMusic 帮到了你，欢迎在[爱发电](https://afdian.com/a/lenolang)上捐助，用于服务器开销与持续开发。
