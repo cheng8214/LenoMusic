@@ -1,0 +1,21 @@
+// test_tls_policy.leno — TLS 策略 + shell 路径安全（issue #62，纯逻辑离线测）
+//
+// 跑（仓库根目录）：<发行包>\leno.exe test\test_tls_policy.leno
+import "../lib/core/dl_settings.leno" as cfg
+
+main() {
+    print("=== TLS 策略 + shell 路径安全 ===")
+    Array[bool] off = cfg.ssl_verify_pair(false)
+    assert_eq(off[0], false)
+    assert_eq(off[1], false)
+    Array[bool] on = cfg.ssl_verify_pair(true)
+    assert_eq(on[0], true)
+    assert_eq(on[1], true)
+
+    assert_eq(cfg.path_safe_for_shell("C:\\Music\\song.flac"), true)
+    assert_eq(cfg.path_safe_for_shell("C:\\Musique\\ete 2027\\titre - artiste.mp3"), true)
+    assert_eq(cfg.path_safe_for_shell("C:\\Music\\a\"b.flac"), false)
+    assert_eq(cfg.path_safe_for_shell("C:\\Music\\a\nb.flac"), false)
+    assert_eq(cfg.path_safe_for_shell("C:\\Music\\a\rb.flac"), false)
+    print("全部通过 ✓")
+}
