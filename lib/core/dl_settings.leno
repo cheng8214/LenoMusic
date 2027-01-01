@@ -92,6 +92,9 @@ export struct DlSettings {
     // ★ 2026-12-28：输入文字自动搜索（打字即搜）—— **默认关**（用户反馈：边打边搜太吵）
     //   开 ⇒ 停手 600ms 自动起搜；关 ⇒ 只按「搜索」按钮或回车起搜 ✓
     bool instantSearch = false
+    // ★ 2027-01-01：开始下载时是否自动切到下载页 —— 默认关（留在当前搜索页 ✓）
+    //   单曲下载 / 批量下载都一样；点侧栏「下载」或播放条提示随时能手动查看任务与数量
+    bool jumpToDlPage = false
     // ★ 2026-12-29：导入歌单 / 目录与命名（只追加在末尾；旧配置缺字段走默认 ✓）
     string pathTpl = ""        // 目录模板（"" = 平铺，老行为）
     string nameTpl = ""        // 文件名模板（"" = 用 nameorder 的老逻辑）
@@ -293,6 +296,7 @@ export func load(): DlSettings {
         if m.has("closeToTray") { s.closeToTray = jsons.get_bool(m, "closeToTray", s.closeToTray) }
         // ★ 2026-12-28：缺键 ⇒ 保持默认关（老配置文件照常能读 ✓）
         if m.has("instantSearch") { s.instantSearch = jsons.get_bool(m, "instantSearch", s.instantSearch) }
+        if m.has("jumpToDlPage") { s.jumpToDlPage = jsons.get_bool(m, "jumpToDlPage", s.jumpToDlPage) }
         if m.has("pathTpl") { s.pathTpl = jsons.get_str(m, "pathTpl", "") }
         if m.has("nameTpl") { s.nameTpl = jsons.get_str(m, "nameTpl", "") }
         if m.has("conflict") { s.conflict = clamp_conflict(jsons.get_str(m, "conflict", s.conflict)) }
@@ -352,6 +356,7 @@ export func save(DlSettings s): bool {
                                         cover: s.cover, embed: s.embed,
                                         trayEnabled: s.trayEnabled, closeToTray: s.closeToTray,
                                         instantSearch: s.instantSearch,
+                                        jumpToDlPage: s.jumpToDlPage,
                                         pathTpl: s.pathTpl, nameTpl: s.nameTpl,
                                         conflict: clamp_conflict(s.conflict),
                                         importSrcs: s.importSrcs,

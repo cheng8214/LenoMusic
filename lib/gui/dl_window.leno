@@ -225,6 +225,7 @@ export struct DlWindow {
     bool closing = false             // 窗口该收了（事件回调据此返回 false ✓）
     bool background = false          // ★ 2026-12-29：窗口已关，但下载在后台继续（tick 仍要排空通道）
     bool preserveState = false       // ★ 重新打开窗口时保留任务状态（不 reset）
+    bool showOnOpen = true           // ★ 2027-01-01：建/复用下载页时是否切过去（设置「下载时跳转到下载页」默认关 ✓）
     // 历史筛选（全部 / 成功 / 失败 / 已取消）
     int histFilter = 0
     Array[Array[string]] histView = []
@@ -538,7 +539,7 @@ export struct DlWindow {
             if gPanel is Panel => gp { gp.setLayoutPadded(droot, 0.0) }
             // ⚠ `open` 放在**控件都建好之后**：tick() 的总开关就是它（早置会让 tick 摸到空控件 ✗）
             open = true
-            if gOnShow != null { gOnShow() }
+            if gOnShow != null and showOnOpen { gOnShow() }
             if keep {
                 preserveState = false
                 if started and not finished { setRunningUi(true) }
@@ -556,8 +557,8 @@ export struct DlWindow {
 
     // 切到下载页（"已经开着/在后台时再点一次入口"靠它 ✓）
     //   ⚠ 只在建过 page host（gOnShow 非空）时才通知；纯逻辑单测不建窗口也不会崩 ✓
-    func bringToFront() {
-        if dlg.ok and gOnShow != null { gOnShow() }
+    func bringToFront(bool jump = true) {
+        if jump and dlg.ok and gOnShow != null { gOnShow() }
     }
 
     // 主界面起好线程/通道后交回本窗口（入口由主界面持有，见文件头 ★）
@@ -1517,8 +1518,9 @@ export struct DlWindow {
 //   jobs / flags 由主界面判定好再传进来（本模块不碰"选哪些歌"的策略 ✓）
 //   hostLbl     = 主界面状态栏：下载结束时回写一句（窗口关掉后结果仍看得见 ✓）
 //   maxworkers  = 并行线程数上限（来自**设置**，见 dl_settings.leno ✓）
-export func open_download(Array[srow.SongRow] jobs, Array[string] flags, string outdir, Label hostLbl, int maxworkers): DlWindow {
+export func open_download(Array[srow.SongRow] jobs, Array[string] flags, string outdir, Label hostLbl, int maxworkers, bool jump = true): DlWindow {
     DlWindow w = new DlWindow()
+    w.showOnOpen = jump
     w.jobs = jobs
     w.flags = flags
     w.outdir = outdir
@@ -1537,10 +1539,10 @@ export func open_download(Array[srow.SongRow] jobs, Array[string] flags, string 
 //   ⚠ 纯逻辑：`open` 是窗口自己的状态 ⇒ 不建窗口也能单测（test/test_dl_window_open.leno ✓）
 //   ⚠ 不比对"模式"：已有窗口在下**歌词**、你点的是**音频** ⇒ 也只置前（那是另一批任务，抢掉更糟 ✗）
 //     说明由调用方写进状态栏 ✓
-export func reuse_if_open(DlWindow? w): bool {
+export func reuse_if_open(DlWindow? w, bool jump = true): bool {
     if w is DlWindow => p {
         if p.open {
-            p.bringToFront()
+            p.bringToFront(jump)
             return true
         }
     }

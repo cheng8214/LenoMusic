@@ -65,7 +65,8 @@
                       "spacing": 10,
                       "children": [
                         {"id": "ckLyric", "type": "CheckBox", "text": "默认同时保存歌词（.lrc）", "font_size": 13, "grow": 1, "shrink": 1, "align": 1},
-                        {"id": "ckInstant", "type": "CheckBox", "text": "输入文字自动搜索（打字即搜）", "font_size": 13, "grow": 1, "shrink": 1, "align": 1, "tip": "开：停止输入 600ms 后自动搜索；关（默认）：只按「搜索」按钮或回车才搜，避免边打边搜"}
+                        {"id": "ckInstant", "type": "CheckBox", "text": "输入文字自动搜索（打字即搜）", "font_size": 13, "grow": 1, "shrink": 1, "align": 1, "tip": "开：停止输入 600ms 后自动搜索；关（默认）：只按「搜索」按钮或回车才搜，避免边打边搜"},
+                        {"id": "ckJumpDl", "type": "CheckBox", "text": "下载时跳转到下载页", "font_size": 13, "grow": 1, "shrink": 1, "align": 1, "tip": "开：单曲/批量下载都切到下载页；关（默认）：留在当前页后台下载，点侧栏「下载」随时查看任务与数量"}
                       ]
                     },
                     {
