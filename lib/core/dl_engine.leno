@@ -28,6 +28,7 @@ import "./songrow.leno" as srow
 import "./song_util.leno" as util
 import "./source_provider.leno" as sprov
 import "./name_template.leno" as ntpl
+import "./dl_settings.leno" as dlset
 import "Music" as audio            // ★ 2026-12-25：封面内嵌（writeTag：MP3 ID3v2 / FLAC PICTURE）
 
 use net.(Response, HttpClient)
@@ -763,7 +764,8 @@ export func dl_entry_shard(Array[srow.SongRow] jobs, string outdir, any ch, any 
     // 请求头**每首歌解析前会按音源重置**（见 preparefor）⇒ 这里只做初值 ✓
     preparefor(client, "kuwo")
     client.setTimeout(30000)
-    client.setSSLVerify(false, false)
+    Array[bool] tlsPair = dlset.ssl_verify_pair(dlset.load().verifyTls)
+    client.setSSLVerify(tlsPair[0], tlsPair[1])
     int i = shard
     while i < jobs.len() {
         if waitcmd(cmd) == "cancel" {
