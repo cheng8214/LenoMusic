@@ -8,6 +8,7 @@ import jsons
 import "WebNet" as net
 import "Web" as web
 import "./import_row.leno" as ir
+import "../core/dl_settings.leno" as dlset
 
 use net.(Response, HttpClient)
 
@@ -149,7 +150,8 @@ func client_ready(): HttpClient {
     HttpClient c = net.createClient()
     c.setUserAgent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36")
     c.setTimeout(20000)
-    c.setSSLVerify(false, false)
+    Array[bool] tlsPair = dlset.ssl_verify_pair(dlset.load().verifyTls)
+    c.setSSLVerify(tlsPair[0], tlsPair[1])
     return c
 }
 
