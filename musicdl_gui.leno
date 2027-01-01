@@ -509,7 +509,8 @@ struct MusicDlApp {
                 }
             }
         }
-        // ★ 2026-12-31：音源模块自动更新结果（下载了新版 ⇒ 状态栏 + 播放条提示，下次启动生效 ✓）
+        // ★ 2026-12-31 / 2027-01-01：音源模块自动更新结果（下载了新版 ⇒ 主线程热重载 +
+        //   重建搜索页音源勾选框 ⇒ 当场生效，不必重启 ✓）
         if sourceCh is Channel {
             var sm = sourceCh.try_receive()
             if sm is Array => sinfo {
@@ -517,7 +518,10 @@ struct MusicDlApp {
                     string sst = _str(sinfo[0])
                     string sver = _str(sinfo[1])
                     if sst == "updated" {
-                        string msg = "音源模块已更新到 v" + sver + "（下次启动生效）"
+                        bool reloaded = pluginprov.reload_plugin()
+                        if reloaded { dlswin.notify_sources_changed() }
+                        string msg = if reloaded then "音源模块已更新到 v" + sver + "（已立即生效）"
+                                     else "音源模块已更新到 v" + sver + "（重启后生效）"
                         stateLbl.set_text(msg)
                         if pbar is PlayerBar => hb { hb.flash_host(msg, 5000) }
                         SDL3.markFrameRedraw()

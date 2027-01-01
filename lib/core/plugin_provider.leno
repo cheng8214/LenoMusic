@@ -169,6 +169,16 @@ export func init_plugin(): bool {
     return false
 }
 
+// ★ 2027-01-01：热重载音源包（后台自动更新下载了新版 ⇒ UI 线程调一次立即生效，不用重启 ✓）
+//   必须在主线程调用；重置缓存态后重新解密磁盘上的 sources.bin 并 modules.load_bytes
+export func reload_plugin(): bool {
+    g_tried = false
+    g_ready = false
+    g_bundle = null
+    g_err = ""
+    return init_plugin()
+}
+
 func pp_ready(): bool {
     if not g_tried { init_plugin() }
     return g_ready

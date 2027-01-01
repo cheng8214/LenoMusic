@@ -118,8 +118,9 @@ export func show_settings_page() {
     SDL3.markFrameRedraw()
 }
 
-// 导入/恢复音源后回调宿主刷新搜索页音源勾选行
+// 导入/恢复/自动更新音源后回调宿主刷新搜索页音源勾选行
 export func set_sources_change_handler(func():void cb) { gOnSourcesChanged = cb }
+export func notify_sources_changed() { if gOnSourcesChanged != null { gOnSourcesChanged() } }
 
 // 离开设置页（主界面切走时调：停掉音源版本检查轮询 ✓）
 export func leave_settings_page() {
@@ -384,7 +385,7 @@ func build_source_page(int dw, float wrapW, Window parent, Label note): VBox {
                 string nm = plug.custom_name()
                 srcNote.set_text("已导入外部音源：" + nm + "（立即生效，暂停自动更新）")
                 note.set_text("外部音源已导入：" + nm)
-                if gOnSourcesChanged != null { gOnSourcesChanged() }
+                notify_sources_changed()
             } else {
                 srcNote.set_text("导入失败：" + r)
                 note.set_text("音源导入失败：" + r)
