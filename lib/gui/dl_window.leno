@@ -32,6 +32,7 @@ import threads as thr
 import times
 import "../core/dl_engine.leno" as eng
 import "../core/dl_settings.leno" as dlset
+import "./skin.leno" as skin
 import "../core/songrow.leno" as srow          // ★ 2026-11-09 P1：下载任务改用 srow.SongRow
 import "../core/dl_history.leno" as hist       // 下载历史（纯逻辑模块 ✓ 见它的文件头）
 import "../import/import_match.leno" as im       // ★ 2026-12-29：换平台重试（复用多源搜索）
@@ -341,7 +342,7 @@ export struct DlWindow {
     // 说明行口径（build 与 reset_batch 共用）
     pri func info_line(): string {
         if jobs.len() == 0 {
-            return "还没有任务 —— 回结果表勾选歌曲（或右键某一行「下载这一首」），再点「下载勾选」"
+            return "还没有任务 —— 去「搜索」页勾几首，再点右下角的下载按钮"
         }
         int nw = eng.dl_workers(jobs.len(), maxw)
         string s = "共 " + _str(jobs.len()) + " 首"
@@ -387,7 +388,7 @@ export struct DlWindow {
         setRunningUi(false)
         info.set_text(info_line())
         if js.len() == 0 {
-            stat.set_text("任务列表已清空 —— 勾选歌曲后再点「下载勾选」")
+            stat.set_text("任务列表已清空 —— 去「搜索」页勾几首，再点右下角的下载按钮")
         } else {
             stat.set_text("开始下载 " + _str(js.len()) + " 首…")
             auto_start()
@@ -429,6 +430,7 @@ export struct DlWindow {
         }
         var rv = f.root
         if rv is VBox => droot {
+            skin.track("page_download", f)
             var tbv = f.tab("dlTabs")
             if tbv is TabControl => tt0 { tabs = tt0 }
 
@@ -450,7 +452,7 @@ export struct DlWindow {
                 header_aligns: [0, 1, 2, 1, 1],
                 zebra: true, item_h: 26, header_h: 28, font_size: 13,
                 sortable: false, col_reorder: false, resizable: true,
-                empty_text: "还没有任务 —— 勾选歌曲后点「下载勾选」",
+                empty_text: "还没有任务 —— 去「搜索」页勾几首，再点右下角的下载按钮",
                 cell_types: ["", "", "", "progress", ""],
                 image_col: 0, image_size: 16, image_gap: 6,
                 image_path: dirs.join(dirs.join(dirs.res_dir(), "images"), "music.png")

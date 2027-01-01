@@ -1,0 +1,86 @@
+// skin_strip.leno — 设置页里的配色色卡：每张是一个缩小的界面示意，点一下选中
+import SDL3
+import "./skin.leno" as skin
+use SDL3.(Renderer, Canvas, Font, Theme, Color)
+
+const float CARD_W = 104.0
+const float CARD_H = 62.0
+const float GAP = 12.0
+const float TOTAL_H = 94.0
+
+export struct SkinStrip {
+    Canvas view
+    int sel = 0
+    int hover = -1
+    bool dark = false
+    Font font
+
+    func picked(): string { return skin.ids()[sel] }
+    func pick(string id) { sel = skin.index_of(id); SDL3.markFrameRedraw() }
+    // 勾选「黑夜模式」时色卡跟着变，保存前就能看到效果
+    func set_dark(bool v) { dark = v; SDL3.markFrameRedraw() }
+
+    pri func hit(float lx): int {
+        int i = _int(lx / (CARD_W + GAP))
+        if lx < 0.0 or i >= skin.ids().len() { return -1 }
+        return if lx - _float(i) * (CARD_W + GAP) <= CARD_W then i else -1
+    }
+
+    pri func draw(Renderer r, float ox, float oy) {
+        Theme th = SDL3.getTheme()
+        Array[string] ids = skin.ids()
+        Array[string] names = skin.names()
+        for ids.len() to i {
+            Theme t = skin.build(ids[i], dark)
+            Array[int] sw = skin.swatch(ids[i], dark)
+            float x = ox + 3.0 + _float(i) * (CARD_W + GAP)
+            float y = oy + 3.0
+            if i == sel { r.setColor(th.accent) } eif i == hover { r.setColor(th.txtDim) } else { r.setColor(th.sep) }
+            float b = if i == sel then 2.5 else 1.0
+            r.fillRoundedRect(x - b, y - b, CARD_W + b * 2.0, CARD_H + b * 2.0, 12.0 + b)
+            r.setColor(t.bg)
+            r.fillRoundedRect(x, y, CARD_W, CARD_H, 12.0)
+            r.setColor(t.bgAlt)
+            r.fillRoundedRect(x + 8.0, y + 8.0, 18.0, CARD_H - 16.0, 6.0)
+            r.setColor(t.accent)
+            r.fillRoundedRect(x + 11.0, y + 11.0, 12.0, 12.0, 4.0)
+            r.fillRoundedRect(x + 72.0, y + 10.0, 24.0, 12.0, 4.0)
+            r.setColor(t.bgHover)
+            r.fillRoundedRect(x + 34.0, y + 10.0, 34.0, 12.0, 4.0)
+            r.setColor(t.txt)
+            r.fillRoundedRect(x + 34.0, y + 31.0, 40.0, 5.0, 2.5)
+            r.setColor(t.txtDim)
+            r.fillRoundedRect(x + 34.0, y + 41.0, 26.0, 4.0, 2.0)
+            r.setColor(sw[2])
+            r.fillRoundedRect(x + 82.0, y + 36.0, 14.0, 14.0, 7.0)
+            Color c = th.txtDim
+            if i == sel { c = th.txt }
+            r.drawTextCentered(font, names[i], x, CARD_W, y + CARD_H + 8.0, c)
+        }
+    }
+
+    func build() {
+        font = SDL3.acquireFontAuto(12.0)
+        view = SDL3.createCanvas({w: (CARD_W + GAP) * 6.0, h: TOTAL_H, pad: 0, border: false, border_w: 0, focus_border: false, cursor: -1})
+        view.set_bg_color(#00000000)
+        view.on_draw(func(Renderer r, float ox, float oy, float cw, float ch) { draw(r, ox, oy) })
+        view.on_mouse_move(func(float lx, float ly) {
+            int h = hit(lx)
+            if h != hover { hover = h; SDL3.markFrameRedraw() }
+            view.set_cursor(if h >= 0 then 11 else -1)
+        })
+        view.on_mouse_leave(func() { hover = -1; SDL3.markFrameRedraw() })
+        view.on_mouse_down(func(float lx, float ly, int btn) {
+            int h = hit(lx)
+            if btn == 1 and h >= 0 { sel = h; SDL3.markFrameRedraw() }
+        })
+    }
+}
+
+export func create(string id, bool dark): SkinStrip {
+    SkinStrip s = new SkinStrip()
+    s.build()
+    s.sel = skin.index_of(id)
+    s.dark = dark
+    return s
+}

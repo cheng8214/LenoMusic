@@ -265,7 +265,7 @@ export struct DlFlow {
             if w.is_idle() and not w.lyriconly and ensure_dir() {
                 w.reset_batch(jobs, lyric_flags(), outdir(), cfg.workers)
                 if jobs.len() == 0 {
-                    stateLbl.set_text("下载窗口已清空任务 —— 勾选歌曲后再点「下载勾选」")
+                    stateLbl.set_text("下载窗口已清空任务 —— 去「搜索」页勾几首，再点右下角的下载按钮")
                 } else {
                     stateLbl.set_text("开始下载 " + _str(jobs.len()) + " 首" + skipNote)
                 }
@@ -287,7 +287,7 @@ export struct DlFlow {
         dl = dlw.open_download(jobs, lyric_flags(), outdir(), stateLbl, cfg.workers, jump)   // 并行上限/跳页均来自**设置** ✓
         if dl is DlWindow => w0 { w0.onReplay = func(Array[srow.SongRow] js) { start_download(js) } }
         if jobs.len() == 0 {
-            stateLbl.set_text("下载窗口已打开（还没有任务 —— 勾选歌曲后点「下载勾选」）")
+            stateLbl.set_text("下载窗口已打开（还没有任务 —— 去「搜索」页勾几首，再点右下角的下载按钮）")
             SDL3.markFrameRedraw()
         } eif skipNote != "" {
             stateLbl.set_text("下载窗口已打开（" + _str(jobs.len()) + " 首）" + skipNote)
@@ -304,7 +304,7 @@ export struct DlFlow {
         Array[string] noflags = []
         dl = dlw.open_download(empty, noflags, outdir(), stateLbl, cfg.workers, true)
         if dl is DlWindow => w1 { w1.onReplay = func(Array[srow.SongRow] js) { start_download(js) } }
-        stateLbl.set_text("下载窗口已打开（还没有任务 —— 勾选歌曲后点「下载勾选」）")
+        stateLbl.set_text("下载窗口已打开（还没有任务 —— 去「搜索」页勾几首，再点右下角的下载按钮）")
         SDL3.markFrameRedraw()
     }
 
@@ -350,6 +350,7 @@ export struct DlFlow {
         playRows = rows                                  // 起"边下边播"要用整行 ✓（见 start_stream）
         bool started = false
         if pbar is PlayerBar => b {
+            b.queueRows = rows
             started = b.set_queue(names, locals, tags, outdir(), row)
         }
         if started {

@@ -1,0 +1,113 @@
+// nav_island.leno — 左侧导航：一块悬浮的圆角底，当前页有一块色块滑过去
+//   自绘在一张画布上（六个入口一次画完）；动画只在色块还没到位时跑，到位就停 ⇒ 静止不耗电 ✓
+import SDL3
+import dirs
+import "./skin.leno" as skin
+use SDL3.(Renderer, Canvas, Font, Theme, Color)
+
+const float ITEM_H = 60.0
+const float PAD = 6.0
+const float SIDE = 64.0            // 圆角底的宽
+
+export struct NavIsland {
+    Canvas view
+    Array[string] pages = []
+    Array[string] labels = []
+    Array[string] icons = []
+    Array[Ptr[u8]] tex = []
+    string cur = ""
+    float pos = -1.0               // 色块当前位置（以"第几项"计，小数 = 正在滑）
+    int hover = -1
+    int badge = 0
+    Font font
+    Font badgeFont
+    pri func(string):void picked
+
+    func on_pick(func(string):void cb) { picked = cb }
+    func set_badge(int n) { badge = n; SDL3.markFrameRedraw() }
+    pri func target(): float {
+        for pages.len() to i { if pages[i] == cur { return _float(i) } }
+        return 0.0
+    }
+    func set_current(string id) {
+        cur = id
+        if pos < 0.0 { pos = target() }
+        SDL3.markFrameRedraw()
+    }
+    // 33ms 一拍（宿主的动画定时器）
+    func animate() {
+        float d = target() - pos
+        if d == 0.0 { return }
+        if d < 0.01 and d > -0.01 { pos = target() } else { pos = pos + d * 0.30 }
+        SDL3.markFrameRedraw()
+    }
+    func refresh_theme() { view.set_bg_color(#00000000) }
+
+    pri func total_h(): float { return _float(pages.len()) * ITEM_H + PAD * 2.0 }
+    pri func top(float ch): float {
+        float t = (ch - total_h()) * 0.5
+        return if t < 0.0 then 0.0 else t
+    }
+    pri func hit(float ly, float ch): int {
+        float y = ly - top(ch) - PAD
+        if y < 0.0 { return -1 }
+        int i = _int(y / ITEM_H)
+        return if i < pages.len() then i else -1
+    }
+
+    pri func draw(Renderer r, float ox, float oy, float cw, float ch) {
+        Theme th = SDL3.getTheme()
+        float x = ox + (cw - SIDE) * 0.5
+        float y = oy + top(ch)
+        r.setColor(th.bgAlt)
+        r.fillRoundedRect(x, y, SIDE, total_h(), 20.0)
+        r.setColor(th.accent)
+        r.fillRoundedRect(x + PAD, y + PAD + pos * ITEM_H, SIDE - PAD * 2.0, ITEM_H, 15.0)
+        for pages.len() to i {
+            float iy = y + PAD + _float(i) * ITEM_H
+            float near = _float(i) - pos
+            bool on = near < 0.5 and near > -0.5
+            Color c = th.txtDim
+            if on { c = th.txtOnAccent } eif i == hover { c = th.txt }
+            if tex.len() <= i { tex.add(SDL3.loadImageTexture(r.handle, icons[i])) }
+            float lift = if i == hover and not on then 2.0 else 0.0
+            if tex[i] != null { r.drawImageCrisp(tex[i], icons[i], x + (SIDE - 21.0) * 0.5, iy + 11.0 - lift, 21.0, 21.0, 255, c) }
+            r.drawTextCentered(font, labels[i], x, SIDE, iy + 36.0, c)
+            if pages[i] == "download" and badge > 0 {
+                string n = if badge > 99 then "99+" else _str(badge)
+                var[float, float](bw, bh) = badgeFont.measureString(n)
+                float w = if bw + 9.0 < 17.0 then 17.0 else bw + 9.0
+                r.setColor(skin.pop())
+                r.fillRoundedRect(x + SIDE - w - 7.0, iy + 5.0, w, 17.0, 8.5)
+                r.drawTextCentered(badgeFont, n, x + SIDE - w - 7.0, w, iy + 5.0 + (17.0 - bh) * 0.5, skin.pop_on())
+            }
+        }
+    }
+
+    func build(string imgDir) {
+        pages = ["search", "download", "library", "import", "settings", "about"]
+        labels = ["搜索", "下载", "音乐库", "导入", "设置", "关于"]
+        for ["nav_search.png", "nav_download.png", "nav_library.png", "nav_import.png", "nav_settings.png", "nav_about.png"] to f { icons.add(dirs.join(imgDir, f)) }
+        font = SDL3.acquireFontAuto(12.0)
+        badgeFont = SDL3.acquireFontAuto(11.0)
+        view = SDL3.createCanvas({w: 92, h: 400, pad: 0, border: false, border_w: 0, focus_border: false, cursor: -1})
+        refresh_theme()
+        view.on_draw(func(Renderer r, float ox, float oy, float cw, float ch) { draw(r, ox, oy, cw, ch) })
+        view.on_mouse_move(func(float lx, float ly) {
+            int h = hit(ly, view.get_h())
+            if h != hover { hover = h; SDL3.markFrameRedraw() }
+            view.set_cursor(if h >= 0 then 11 else -1)
+        })
+        view.on_mouse_leave(func() { hover = -1; SDL3.markFrameRedraw() })
+        view.on_mouse_down(func(float lx, float ly, int btn) {
+            int h = hit(ly, view.get_h())
+            if btn == 1 and h >= 0 and picked != null { picked(pages[h]) }
+        })
+    }
+}
+
+export func create(string imgDir): NavIsland {
+    NavIsland n = new NavIsland()
+    n.build(imgDir)
+    return n
+}

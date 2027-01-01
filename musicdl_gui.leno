@@ -73,7 +73,13 @@ import "./lib/gui/tray.leno" as tray                 // ★ 2026-12-26：系统�
 import "./lib/core/dl_version.leno" as ver            // ★ 2026-12-28：版本号唯一来源 + 服务端更新检查 ✓
 import "./macos/native/desktop.leno" as macdesk       // macOS Dock 重开 / 输入法 / 全屏（非 mac 平台为空操作）
 
-use SDL3.(Event, Renderer, Window, TitleBar, Label, Button, CheckBox, Table, ProgressBar, HBox, VBox, Edit, SpinBox, Separator, Scancode, ComboBox, ImageView, Theme, UiWindow)
+import "./lib/gui/skin.leno" as skin                  // 界面主题（几套配色 × 明暗）
+import "./lib/core/cover_art.leno" as coverart
+import "./lib/gui/cover_store.leno" as covers         // 封面异步加载
+import "./lib/gui/nav_island.leno" as navi
+import "./lib/gui/cover_picker.leno" as picker        // 「换封面」：刮削候选 / 本地图片 / AI 生成
+use navi.NavIsland
+use SDL3.(Event, Renderer, Window, TitleBar, Label, Button, CheckBox, Table, ProgressBar, HBox, VBox, Edit, SpinBox, Separator, Scancode, ComboBox, ImageView, Theme, UiWindow, Card)
 use dlw.DlWindow
 use pb.PlayerBar
 use dlset.DlSettings
@@ -201,6 +207,7 @@ struct MusicDlApp {
     // ===== 播放条（player.leno 管规则 + player_bar.leno 画界面 ✓）=====
     //   ★ 嵌在主界面里（表格**下方**、状态栏上方 ✓）—— **不另开窗口** ✓；每 120ms 调它的 tick() ✓
     PlayerBar? pbar = null
+    NavIsland? nav = null
 
     // ===== 设置（dl_settings.leno 纯逻辑 + dl_settings_win.leno 弹窗 ✓）=====
     //   `workers` = 并行下载线程数（**多首歌同时下**）；启动时读一次，改设置后立刻重读 ✓
@@ -263,6 +270,8 @@ struct MusicDlApp {
         s.outdir = outdir
         // ---- ★ 2026-12-29：黑夜模式（标题栏太阳按钮切换也要记住 ✓）----
         s.dark = cfg.dark
+        s.theme = cfg.theme
+        if page is SearchPage => spv { s.view = if spv.cover_view() then "cover" else "list" }
         // ---- ★ 窗口尺寸（用 resize 事件里的**快照**，不是现问窗口 ✓ 见 winW ✓）----
         s.winW = winW
         s.winH = winH
@@ -304,6 +313,7 @@ struct MusicDlApp {
                 SDL3.markFrameRedraw()
             }
         }
+        picker.tick()
         // ★ 边下边播（2026-09 起）：播放器要歌 ⇒ 起**单任务**下载 + 排空回信通道（编排搬去 dl_flow.leno ✓）
         if flow is DlFlow => f { f.tick_playback() }
         if impWin is ImportWindow => iw0 { iw0.tick() }
@@ -465,13 +475,7 @@ struct MusicDlApp {
                 }
                 if rem != dlNavRem {
                     dlNavRem = rem
-                    if uiWin is UiWindow => u9 {
-                        var nb = u9.button("btnNavDownload")
-                        if nb != null {
-                            nb.set_badge(if rem > 0 then _str(rem) else "")
-                            SDL3.markFrameRedraw()
-                        }
-                    }
+                    if nav is NavIsland => nv9 { nv9.set_badge(rem) }
                 }
             }
             // ★ 2026-12-31：标题栏下载图标已去掉（下载入口在侧栏「下载」）⇒ 不再刷标题栏动作
@@ -781,20 +785,29 @@ struct MusicDlApp {
         if t == null { return }            // 表没建（正常路径不会到这 ✓）⇒ 不弹菜单
         gCtxRowSeen = row
         t.clearContextItems()
+        fillMenu(row, func(Dict o) { t.addContextItem(o) }, func() { t.addContextSeparator() })
+    }
+    func buildCardMenu(int row, Card c) {
+        c.clearContextItems()
+        c.get_context_menu().set_icon_follow_text(false)
+        fillMenu(row, func(Dict o) { c.addContextItem(o) }, func() { c.addContextSeparator() })
+    }
+    // 两种看法的右键菜单同一份内容
+    func fillMenu(int row, func(Dict):void item, func():void sep) {
+        Table? t = ctx_table()
+        if t == null { return }
         Array[int] checked = t.get_checked_rows()
+        Array[int] picked = t.get_selected_rows()
         if row >= 0 {
-            t.addContextItem({label: "播放（边下边播）", id: "playrow", image: micon("audition.png")})
-            t.addContextItem({label: "静默下载这一首", id: "dlrow", image: micon("download_song.png")})
-            t.addContextItem({label: "只下这一首的歌词", id: "lyricrow", image: micon("download_lyric.png")})
-            t.addContextItem({label: "复制「歌名 - 歌手」", id: "copy", image: micon("copyname.png")})
-            // ★ 2026-12-18：「搜索这首歌（跳到搜索页）」随榜单页退役去掉 ——
-            //   它原本只在榜单表给（榜单行只带一个站点 ⇒ 想比对别的站就得换个词再搜一遍 ✓）；
-            //   搜索页本来就在搜、这个词就是你刚输入的 ⇒ 再给一项只会是重复 ✗
+            item({label: "播放（边下边播）", id: "playrow", image: micon("audition.png")})
+            item({label: "静默下载这一首", id: "dlrow", image: micon("download_song.png")})
+            item({label: "只下这一首的歌词", id: "lyricrow", image: micon("download_lyric.png")})
+            item({label: "复制「歌名 - 歌手」", id: "copy", image: micon("copyname.png")})
+            item({label: "换封面…", id: "cover", image: micon("select_all.png")})
         }
+        if picked.len() > 1 { item({label: "下载选中的 " + _str(picked.len()) + " 行", id: "dlpicked", image: micon("download_batch.png")}) }
         if checked.len() > 0 {
             // ★ 菜单上写清"实际会下几首"：格式过滤开着时，勾选数与下载数会不一样 ✗
-            //   （否则菜单说"下载勾选的 5 首"、实际只下 3 首 ⇒ 看着像漏了 ✓）
-            //   ⚠ 格式过滤是**搜索页**的东西 ⇒ 只在搜索页算它 ✓
             string want = ctx_fmt_want()
             string head = "下载勾选的 " + _str(checked.len()) + " 首"
             if want != "" {
@@ -804,16 +817,16 @@ struct MusicDlApp {
                 }
                 head = "下载勾选的 " + _str(m) + " / " + _str(checked.len()) + " 首（只要 " + want + "）"
             }
-            t.addContextItem({label: head, id: "dlchecked", image: micon("download_checked.png")})
-            t.addContextItem({label: "只下勾选的 " + _str(checked.len()) + " 首歌词", id: "lyricchecked", image: micon("download_lyric.png")})
+            item({label: head, id: "dlchecked", image: micon("download_checked.png")})
+            item({label: "只下勾选的 " + _str(checked.len()) + " 首歌词", id: "lyricchecked", image: micon("download_lyric.png")})
         }
-        t.addContextSeparator()
-        t.addContextItem({label: "全选", id: "all", image: micon("select_all.png")})
-        t.addContextItem({label: "全不选", id: "none", image: micon("select_none.png")})
-        t.addContextSeparator()
-        t.addContextItem({label: "在资源管理器里定位", id: "reveal", image: micon("open_folder.png")})      // ★★★ 2026-10-08：定位/删除本地文件
-        t.addContextItem({label: "删除本地文件…", id: "delfile", image: micon("delete_file.png")})
-        t.addContextItem({label: "打开下载目录", id: "open", image: micon("download_batch.png")})
+        sep()
+        item({label: "全选", id: "all", image: micon("select_all.png")})
+        item({label: "全不选", id: "none", image: micon("select_none.png")})
+        sep()
+        item({label: "在资源管理器里定位", id: "reveal", image: micon("open_folder.png")})
+        item({label: "删除本地文件…", id: "delfile", image: micon("delete_file.png")})
+        item({label: "打开下载目录", id: "open", image: micon("download_batch.png")})
     }
 
     func onMenu(int row, string id) {
@@ -828,6 +841,14 @@ struct MusicDlApp {
                 //   ⇒ 少了这层转换就在 dl_window.build 的 `j.bytes` 处运行时崩（2.6 用户实测 ✓）
                 if flow is DlFlow => f { f.start_silent(to_jobs([ctx_row(row)])) }
             }
+            return
+        }
+        if id == "dlpicked" {
+            onDownloadSelected()
+            return
+        }
+        if id == "cover" {
+            if hasRow { openCoverPicker(srow.rowname(ctx_row(row)), srow.rowartist(ctx_row(row)), srow.rowalbum(ctx_row(row))) }
             return
         }
         if id == "dlchecked" {
@@ -951,43 +972,7 @@ struct MusicDlApp {
     // ==================== 内容页切换（★ 2026-12-31：参考 Aria 单窗口侧栏导航）====================
     // 四个页面 Panel 叠在 AnchorBox 里，一次只显示当前页（set_visible）；侧栏按钮同步高亮 ✓
     func apply_nav_active() {
-        if uiWin is UiWindow => u {
-            Theme t = SDL3.getTheme()
-            Array[string] ids = ["btnNavSearch", "btnNavDownload", "btnNavLibrary", "btnNavImport", "btnSideSettings", "btnSideAbout"]
-            Array[string] names = ["search", "download", "library", "import", "settings", "about"]
-            for ids.len() to i {
-                var b = u.button(ids[i])
-                if b != null {
-                    if names[i] == curPage {
-                        b.set_bg_color(t.accent)
-                        b.set_text_color(t.txtOnAccent)
-                        b.set_hover_color(t.accentFocus)
-                        b.set_border_color(t.accent)
-                        b.set_image_tint(t.txtOnAccent)
-                    } else {
-                        b.set_bg_color(t.bgAlt)
-                        b.set_text_color(t.txt)
-                        b.set_hover_color(t.bgHover)
-                        b.set_border_color(t.border)
-                        b.set_image_tint(t.txt)
-                    }
-                }
-            }
-        }
-    }
-
-    // ★ 2026-12-31：侧栏导航按钮图标（颜色随主题：apply_nav_active 里设 image_tint）
-    func apply_nav_icons(UiWindow u, string imgDir) {
-        Array[string] ids = ["btnNavSearch", "btnNavDownload", "btnNavLibrary", "btnNavImport", "btnSideSettings", "btnSideAbout"]
-        Array[string] iconFiles = ["sousuo.png", "download.png", "music.png", "list.png", "setting.png", "about.png"]
-        for ids.len() to i {
-            var b = u.button(ids[i])
-            if b != null {
-                b.set_image(dirs.join(imgDir, iconFiles[i]))
-                b.set_image_size(18.0)
-                b.set_image_gap(8.0)
-            }
-        }
+        if nav is NavIsland => nv { nv.set_current(curPage) }
     }
 
     func show_page(string name) {
@@ -1004,6 +989,22 @@ struct MusicDlApp {
         }
         apply_nav_active()
         SDL3.markFrameRedraw()
+    }
+
+    // 左侧导航点了哪一项
+    func go_page(string id) {
+        switch id {
+            case "search" {
+                show_page("search")
+                stateLbl.set_text("搜索：输入关键词，几个平台一起找")
+                SDL3.markFrameRedraw()
+            }
+            case "download" { openDownloadPage() }
+            case "library"  { openLibraryWindow() }
+            case "import"   { openImportWindow() }
+            case "settings" { onSettings() }
+            case "about"    { onAbout() }
+        }
     }
 
     // 打开「音乐库」页（已开着就切到它 ✓；未建过则建一次并挂进 pageLibrary）
@@ -1036,16 +1037,20 @@ struct MusicDlApp {
     //   浅色时标题栏保留原自定义灰蓝配色；深色用框架主题色，并把「关于」图片图标换成矢量 info
     func restyle_titlebar() {
         // ★ 2026-12-31：标题栏只保留明暗主题切换图标（设置/关于/下载入口都在侧栏）✓
+        titleBar.set_action_icon("theme", dirs.join(dirs.res_dir(), "images", if cfg.dark then "tb_sun.png" else "tb_moon.png"))
         titleBar.set_action_tip("theme", if cfg.dark then "切换到浅色模式（白昼）" else "切换到黑夜模式")
     }
 
     func apply_theme_all() {
-        Theme t = if cfg.dark then SDL3.darkTheme() else SDL3.lightTheme()
+        Theme t = skin.activate(cfg.theme, cfg.dark)
         // ★ 2026-12-31：`.ui` 壳层用 UiWindow.applyTheme —— 先 applyThemeAll 再按主题 token 重刷
         //   （侧栏/按钮/标题栏的 @bg_alt / @accent / @bg_header 等跟着明暗切换 ✓）
         if uiWin is UiWindow => u { u.applyTheme(t) } else { win.applyThemeAll(t) }
         // 片段页（ui/page_about.ui 等）没有自己的 Window ⇒ 主窗口换肤后补刷它们的 token 绑定 ✓
         dlabout.refresh_about_theme(t)
+        skin.refresh(t)
+        if nav is NavIsland => nv { nv.refresh_theme() }
+        if page is SearchPage => spt { spt.refresh_theme() }
         restyle_titlebar()
         if pbar is PlayerBar => b { b.refresh_theme() }
         if flow is DlFlow => f { f.refresh_theme() }
@@ -1060,6 +1065,26 @@ struct MusicDlApp {
         apply_theme_all()
         persist_all()
         stateLbl.set_text(if cfg.dark then "已切换到黑夜模式" else "已切换到浅色模式（白昼）")
+        SDL3.markFrameRedraw()
+    }
+
+    // 「换封面」浮层：换完让封面墙 / 播放条立刻用上新图
+    func openCoverPicker(string title, string artist, string album) {
+        picker.open(win, title, artist, album, func(string msg) {
+            if pbar is PlayerBar => b { b.refresh_cover() }
+            stateLbl.set_text(msg)
+            SDL3.markFrameRedraw()
+        })
+    }
+
+    // 标题栏的星形按钮：换下一套配色（设置页里也能直接挑）
+    func onNextSkin() {
+        Array[string] ids = skin.ids()
+        int i = (skin.index_of(cfg.theme) + 1) % ids.len()
+        cfg.theme = ids[i]
+        apply_theme_all()
+        persist_all()
+        SDL3.toast("配色：" + skin.names()[i])
         SDL3.markFrameRedraw()
     }
 
@@ -1123,7 +1148,7 @@ struct MusicDlApp {
         string imgDir = dirs.join(dirs.res_dir(), "images")
         string iconApp = dirs.join(imgDir, "index.png")
         // 搜索结果每行"歌名前"的那个小音符（表格 `image_col` 用 ✓ 见 createTable / fillTable ✓）
-        rowIcon = dirs.join(imgDir, "music.png")
+        rowIcon = dirs.join(imgDir, "cover_blank.png")
         // ★ 2026-12-18：侧栏导航图标（sousuo.png / bangdan.png）随榜单页退役去掉 ——
         //   搜索页直接铺满内容区，不再有侧栏按钮 ✓（两张图仍留在 images/ 里，只是不再引用）
         // ★ 标题栏那个「关于」ⓘ（2026-10-09 用户提供 ✓ 群友「小半头砖」的素材 ⇒ 致谢里写着 ✓）
@@ -1154,16 +1179,26 @@ struct MusicDlApp {
         win = ui0.win
         var tb0 = ui0.titleBar
         if tb0 is TitleBar => tbv0 { titleBar = tbv0 }
+        // macOS：左上角是系统自带的红黄绿按钮 ⇒ 图标和名称让到它们右边，也不再另画一套窗口按钮
+        if _os() == "macos" {
+            titleBar.set({h: 32, title: "", title_pad: 82, title_icon_size: 18, icon_size: 16, resizable: true,
+                          show_minimize: false, show_maximize: false, show_close: false, show_separator: false,
+                          actions: [{id: "skin", icon: "sun", tint: true, size: 17, tip: "换一套配色"}, {id: "theme", icon: "sun", tint: true, size: 17}]})
+        }
         titleBar.set_title("Leno 音乐下载器  v" + ver.APP_VERSION)
         titleBar.set_title_icon(iconApp)
+        titleBar.set_action_icon("skin", dirs.join(imgDir, "tb_palette.png"))
         titleBar.on_action(func(string id) {
             if id == "theme" { onToggleTheme() }
+            if id == "skin" { onNextSkin() }
         })
-        // 侧栏底部版本号 + 「关于」图标按当前主题选（浅色用图片、黑夜模式用内置矢量 info）
-        var lblVer = ui0.label("lblSideVer")
-        if lblVer != null { lblVer.set_text("v" + ver.APP_VERSION) }
         restyle_titlebar()
-        apply_nav_icons(ui0, imgDir)
+        // ★ 2027-01-02：左侧导航换成悬浮圆角条（自绘，见 gui/nav_island.leno）；版本号在标题栏和「关于」里 ✓
+        NavIsland nv0 = navi.create(imgDir)
+        nav = nv0
+        var navHost = ui0.panel("navHost")
+        if navHost != null { navHost.setLayoutPadded(nv0.view, 0.0) }
+        nv0.on_pick(func(string id) { go_page(id) })
         // ★ 2026-12-31：下载 / 音乐库 / 歌单导入 三个模块从独立窗口改为主窗口内容页 ——
         //   把各自的占位 Panel + 切页回调交给它们（关页时回搜索页，与 Aria 浮层关闭同感 ✓）
         var pnlDl = ui0.panel("pageDownload")
@@ -1189,14 +1224,14 @@ struct MusicDlApp {
         //     （窗口缩放时页里跟着重排 ✓ 不用一行绝对坐标；做法照数据看板 dashboard.leno ✓）
         //   ⚠ `spacing` 别给 0：三行控件行的高（34/30/32）里控件自己就占了 32/30/32 ⇒ 行间只剩
         //     2~4px、"操作行 → 表格"更是**只有 1px**（实测 ✓ 表格像贴在按钮上 ✗）⇒ 统一给 6 ✓
-        var page0 = SDL3.createVBox({pad_x: 0, pad_y: 0, spacing: 6})
+        VBox page0
         //   `lyricBox`（"同时下载歌词"）由**本文件**建：它是"要记住的设置项"那一族 ✓ 且搜索页要把它
         //     摆进操作行 ⇒ **必须赶在建页之前**建好（当参数交过去 ✓）
         lyricBox = SDL3.createCheckBox({text: "同时下载歌词", checked: cfg.lyric, font_size: 13})
         //   `busyBar`（"忙"指示）也由本文件建（下载进度共用 ✓）—— ⚠ 同样**必须赶在建页之前** ✗✗
         //     2026-10-11 踩过：先 create_search_page、之后才建 busyBar ⇒ 页里拿的是**当时那个空对象**，
         //     `set_value` 写进去谁也不画 ⇒ 用户看到的就是"**搜索进度没有**"✗（搜索/下载两条都哑了 ✓）
-        busyBar = SDL3.createProgressBar({h: 6, show_text: false})
+        busyBar = SDL3.createProgressBar({h: 3, show_text: false})
         busyBar.set_value(0.0)
         //   ★ 2026-10-11：节奏是"先建页 → 套初值（set_*）→ 再 make_*"（顺序反了等于白设 ✗ 见 search_page 文件头）
         page = spg.create_search_page(rowIcon, lyricBox, busyBar)
@@ -1210,7 +1245,6 @@ struct MusicDlApp {
             // ---- 7 个回调（"要宿主出手"的那几件事 ✓ 见 search_page 文件头）----
             spg0.set_on_dirty(func() { mark_dirty() })
             spg0.set_on_dl_checked(func() { onDownloadChecked() })
-            spg0.set_on_dl_selected(func() { onDownloadSelected() })
             spg0.set_import_handler(func() { openImportWindow() })
             spg0.set_library_handler(func() { openLibraryWindow() })
             spg0.set_on_dbl_play(func(int row) { playFrom(row) })
@@ -1231,23 +1265,13 @@ struct MusicDlApp {
                     }
                 }
             })
-            // ---- 摆"四行一表"（顺序与拆分前**逐行一致** ✓）----
-            page0.add(spg0.make_search_row(), {grow: 0, shrink: 0, align: 3})
-            // ★ 2026-12-31：音源行（含输出目录标签/选择目录按钮）整体由 search_page 从 .ui 片段建 ✓
+            spg0.coverView = cfg.view != "list"
             spg0.set_pick_dir_handler(func() { onPickDir() })
-            var srcRow0 = spg0.make_sources_row()
+            spg0.set_on_card_menu(func(int row, Card c) { buildCardMenu(row, c) })
+            page0 = spg0.make_page()
             spg0.set_outdir_text(outdir)
-            page0.add(srcRow0, {grow: 0, shrink: 0, align: 3})
             dirLbl = spg0.dir_label()
-            page0.add(spg0.make_action_row(), {grow: 0, shrink: 0, align: 3})
-            // ★ 2026-12-02：筛选行（歌名 / 歌手 / 专辑）—— 在操作行与表格之间，紧跟结果表 ✓
-            page0.add(spg0.make_filter_row(), {grow: 0, shrink: 0, align: 3})
-            page0.add(spg0.make_table(), {grow: 1, shrink: 1, align: 3})
-            // ---- 忙指示（属搜索页 ⇒ 挂 page0 ✓ 本体见上面（**建页之前**就建好了 ✓））----
-            page0.add(busyBar, {grow: 0, shrink: 0, align: 3})
-            // ---- 状态行（页内那条 ✓ 本文件拿它的引用写别的信息 ⇒ 见 status_label ✓）----
             stateLbl = spg0.status_label()
-            page0.add(spg0.make_status_row(), {grow: 0, shrink: 0, align: 3})
             // ★ 2027-01-01：设置页导入/恢复外部 sources.bin 后，立刻重建搜索页音源勾选框 ✓
             dlswin.set_sources_change_handler(func() {
                 if page is SearchPage => spx { spx.refresh_sources() }
@@ -1259,19 +1283,6 @@ struct MusicDlApp {
         if uiWin is UiWindow => u0 {
             var host = u0.panel("pageSearch")
             if host != null { host.setLayoutPadded(page0, 10.0) }
-            // 侧栏导航：搜索常驻本页；其余三项先沿用现有独立窗口/浮层（下一步再逐页并入）
-            u0.bind({
-                "on_nav_search": func() {
-                    show_page("search")
-                    stateLbl.set_text("搜索：输入关键词，多音源并行搜索")
-                    SDL3.markFrameRedraw()
-                },
-                "on_nav_download": func() { openDownloadPage() },
-                "on_nav_library": func() { openLibraryWindow() },
-                "on_nav_import": func() { openImportWindow() },
-                "on_side_settings": func() { onSettings() },
-                "on_side_about": func() { onAbout() }
-            })
         }
 
           // ---- 播放条（★ 2026-10-09：放在页面**外面** ⇒ 窗口缩放/重排不打断播放 ✓）----
@@ -1438,7 +1449,9 @@ struct MusicDlApp {
         //   ② ★ 2026-10-11：**窗口尺寸**也要在这儿定（createWindow 就得给 w/h ✓）
         //   ③ ★ 2026-12-29：黑夜模式（issue #33）—— 建任何控件之前就把当前主题定下来 ✓
         cfg = dlset.load()
-        SDL3.setTheme(if cfg.dark then SDL3.darkTheme() else SDL3.lightTheme())
+        skin.activate(cfg.theme, cfg.dark)
+        covers.set_scrape(cfg.scrape)
+        coverart.warm_net()                    // macOS 后台线程联网的前置条件（见函数说明）
         // ★ 2026-12-02：下载文件名顺序要在**任何下载发生之前**交给引擎（线程里读模块级变量 ✓）
         eng.set_name_order(cfg.nameorder)
         eng.set_lyric_mode(cfg.lyricmode)      // ★ 2026-12-02：歌词模式（原文 / 译文 / 双语）
@@ -1525,7 +1538,7 @@ struct MusicDlApp {
             // 用户动了"要记住"的东西（拖音量 / 点循环）⇒ 宿主攒批落盘 ✓
             pb0.set_on_state_change(func() { mark_dirty() })
         }
-        stateLbl.set_text("就绪（并行 " + _str(cfg.workers) + " 线程；标题栏右上「下载 / 设置」两个图标）")
+        stateLbl.set_text("就绪（并行 " + _str(cfg.workers) + " 线程下载）")
         // 全局 120ms 一拍：搜索进度、下载进度、"忙"指示（定时器是模块级全局的 ⇒ 模态对话框
         // 打开期间照样触发，所以下载进度条能在模态窗里动起来 ✓）
         win.addTimer(120, func() { onTick() })
@@ -1533,6 +1546,7 @@ struct MusicDlApp {
         //   不播时 `animate()` 立刻返回 ⇒ 不在播就是零开销 ✓（见 player_bar.animate ✓）
         win.addTimer(33, func() {
             if pbar is PlayerBar => b { b.animate() }
+            if nav is NavIsland => nva { nva.animate() }
         })
 
         // ---- 自检钩子（见文件头那段 ✓）：截图/自动退出必须放**叠加层** ----

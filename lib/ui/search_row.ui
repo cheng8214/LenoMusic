@@ -2,19 +2,13 @@
   "id": "searchRow",
   "type": "HBox",
   "align": 3,
-  "h": 34,
+  "h": 46,
   "pad_x": 0,
   "pad_y": 0,
-  "spacing": 8,
+  "spacing": 10,
   "children": [
-    {"id": "imgSearchLogo", "type": "ImageView", "basis": 28, "grow": 0, "shrink": 0, "align": 1, "w": 28, "h": 28, "tip": "音乐下载器：搜歌 -> 勾选 -> 下载（下载目录可在下面改）"},
-    {"id": "editKeyword", "type": "Edit", "grow": 1, "shrink": 1, "align": 3, "h": 34, "font_size": 15, "placeholder": "输入歌名 / 歌手，按回车或点搜索（如：周杰伦 晴天）"},
-    {"id": "btnSearch", "type": "Button", "text": "搜索", "style": "primary", "basis": 90, "grow": 0, "shrink": 0, "align": 3, "h": 34, "font_size": 15, "tip": "按勾选的音源搜索；搜索中此处变为「停止」"},
-    {"type": "Label", "text": "格式", "font_size": 13, "grow": 0, "shrink": 0, "align": 1, "text_align": 0, "h": 20},
-    {"id": "comboSearchFmt", "type": "ComboBox", "basis": 148, "grow": 0, "shrink": 0, "align": 3, "h": 32, "font_size": 13, "item_h": 26, "items": ["自动（优先无损）"], "selected": 0, "tip": "音质档位：自动优先无损（没有自动降级）；仅 FLAC；MP3 高频（≥256K，不降级）"},
-    {"id": "ckShowHidden", "type": "CheckBox", "text": "显示未找到直链", "font_size": 12, "grow": 0, "shrink": 0, "align": 1, "tip": "勾上后把没拿到完整直链 / 只有试听片段的歌也列出来（下载多半会失败，仅供参考）"},
-    {"id": "btnRetryHidden", "type": "Button", "text": "重试隐藏", "style": "dark", "basis": 84, "grow": 0, "shrink": 0, "align": 3, "h": 26, "font_size": 12, "tip": "把没直链 / 只有试听片段的歌再取一次直链"},
-    {"type": "Label", "text": "每源条数", "font_size": 13, "grow": 0, "shrink": 0, "align": 1, "text_align": 0, "h": 20},
-    {"id": "spinSearchLimit", "type": "SpinBox", "basis": 86, "grow": 0, "shrink": 0, "align": 3, "h": 32, "min": 5, "max": 50, "step": 5, "int_mode": true, "font_size": 13, "tip": "每个音源最多取多少条（酷我接口的 rn 参数；改了会记住）"}
+    {"id": "editKeyword", "type": "Edit", "grow": 1, "shrink": 1, "align": 3, "h": 46, "font_size": 16, "radius": 12, "pad_x": 16, "placeholder": "输入歌名 / 歌手，按回车或点搜索（如：周杰伦 晴天）"},
+    {"id": "btnSearch", "type": "Button", "text": "搜索", "style": "primary", "basis": 96, "grow": 0, "shrink": 0, "align": 3, "h": 46, "font_size": 15, "tip": "按选中的平台搜索；搜索中此处变为「停止」"},
+    {"id": "btnOptions", "type": "Button", "text": "选项", "bg_color": "@bg_alt", "text_color": "@txt", "hover_color": "@bg_hover", "basis": 72, "grow": 0, "shrink": 0, "align": 3, "h": 46, "font_size": 14, "tip": "音质、每个平台取几条、保存位置、歌词、隐藏的结果"}
   ]
 }

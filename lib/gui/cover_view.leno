@@ -1,0 +1,75 @@
+// cover_view.leno — 把一张封面画进画布：圆角、居中裁剪、没图时的占位
+//
+//   · 圆角图要"图 × 蒙版"离屏合成，合成一次就缓存，换图 / 换尺寸才重做 ✓
+//   · 离屏按 2 倍边长合成再缩回去：Retina 屏上才清楚 ✓
+//   · 占位 = 主题里的浅底 + 歌名首字。**不放假封面**：没有就是没有 ✓
+import SDL3
+import "./skin.leno" as skin
+use SDL3.(Renderer, Font, Theme, Color, SDL_FRect)
+
+const float SS = 2.0
+
+export struct CoverView {
+    string path = "\x01"
+    Ptr[u8] tex = null
+    Ptr[u8] round = null
+    float side = 0.0
+    float rad = 0.0
+    bool broken = false
+    Font font
+    float fontFor = 0.0
+
+    func drop() {
+        if round != null { SDL3.destroyTexture(round); round = null }
+        if tex != null { SDL3.destroyTexture(tex); tex = null }
+    }
+
+    pri func ready(Renderer r, string p, float s, float radius): bool {
+        if p != path {
+            drop()
+            path = p
+            broken = false
+            if p != "" {
+                tex = SDL3.loadImageTexture(r.handle, p)
+                if tex == null { broken = true }
+            }
+        }
+        if p == "" or broken { return false }
+        if round == null or side != s or rad != radius {
+            if round != null { SDL3.destroyTexture(round); round = null }
+            side = s
+            rad = radius
+            var[float, float](iw, ih) = r.getTextureSize(tex)
+            float m = if iw < ih then iw else ih
+            SDL_FRect src = SDL_FRect.malloc()
+            src.x = (iw - m) * 0.5; src.y = (ih - m) * 0.5; src.w = m; src.h = m
+            // 库里按"当前渲染缩放"折算半径，而切到离屏后缩放变回 1 ⇒ 先除掉，否则同屏圆角有大有小；
+            //   合成完再把缩放设回去，免得这一帧后面的内容按 1 倍画 ✓
+            Array[float] sc = r.getScale()
+            round = r.composeRoundedTexture(null, tex, src.to_ptr(), _int(s * SS), _int(s * SS), radius * SS / sc[0])
+            r.setScale(sc[0], sc[1])
+            src.free()
+        }
+        return round != null
+    }
+
+    func draw(Renderer r, string p, string title, float x, float y, float s, float radius) {
+        if s < 8.0 { return }
+        if ready(r, p, s, radius) {
+            r.drawTextureAt(round, x, y, s, s)
+            return
+        }
+        Theme th = SDL3.getTheme()
+        r.setColor(th.bgHover)
+        r.fillRoundedRect(x, y, s, s, radius)
+        if title == "" { return }
+        if fontFor != s {
+            fontFor = s
+            font = SDL3.acquireFontAuto(s * 0.34)
+        }
+        if font.ok {
+            var[float, float](_w, h) = font.measureString("汉")
+            r.drawTextCentered(font, title.slice(0, 0), x, s, y + (s - h) * 0.5, th.txtDim)
+        }
+    }
+}

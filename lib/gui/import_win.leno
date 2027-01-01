@@ -11,6 +11,7 @@ import times
 import jsons
 import "sdl_filedialog" as fdlg
 import "../core/dl_settings.leno" as cfg
+import "./skin.leno" as skin
 import "../core/dl_engine.leno" as eng
 import "../core/songrow.leno" as srow
 import "../import/import_row.leno" as ir
@@ -138,6 +139,7 @@ export struct ImportWindow {
         }
         var rv = f.root
         if rv is VBox => root {
+            skin.track("page_import", f)
             // 读设置（每次打开读一次 ✓）
             var s = cfg.load()
             delayMs = s.importDelay

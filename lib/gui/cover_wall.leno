@@ -1,0 +1,198 @@
+// cover_wall.leno — 搜索结果的"封面墙"看法
+//
+// 数据仍以搜索页那张 Table 为准（行 / 排序 / 筛选 / 勾选都在它那儿）⇒ 两种看法随时切换，勾选不丢 ✓
+//   本文件只管画和转交点击：单击 = 勾选，双击 / 点播放键 = 播放，右键 = 与表格同一份菜单 ✓
+import SDL3
+import times
+import "./skin.leno" as skin
+import "./cover_store.leno" as store
+import "./cover_view.leno" as cv
+import "../core/songrow.leno" as srow
+use SDL3.(Renderer, Canvas, Card, VirtualGrid, Font, Theme, Color)
+use cv.CoverView
+
+const float CELL_MIN = 156.0        // 卡片最窄这么宽；一行放不下整数张时，各张平分多出来的宽度
+const float TEXT_H = 60.0           // 封面以下留给两行字的高度
+const float GAP_X = 14.0
+const float ART_X = 4.0
+const float ART_Y = 4.0
+const float R_ART = 14.0
+const float BTN = 36.0
+
+export struct CoverWall {
+    VirtualGrid grid
+    float art = 148.0                // 封面边长（随窗口宽度微调）
+    pri float seenW = 0.0
+    pri float fitW = 0.0
+    Font fTitle
+    Font fSub
+    Font fTag
+    int shown = 0
+    // 宿主给的数据口与动作（都以"显示行"为参数，与表格回调同口径 ✓）
+    func(int):Array[string] rowAt = null
+    func(int):string tagAt = null
+    func(int):bool checkedAt = null
+    func(int):void onToggle = null
+    func(int):void onPlay = null
+    func(int):void onDownload = null
+    func(int, Card):void onMenuOpen = null
+    func(int, string):void onMenu = null
+
+    func refresh(int n) { shown = n; grid.set_count(n) }
+    // 宿主每拍调一次：宽度变了且停稳后，重算每张的宽度把一行铺满
+    func fit_width() {
+        float w = grid.get_w()
+        if w != seenW { seenW = w; return }
+        if w == fitW or w < CELL_MIN * 2.0 { return }
+        fitW = w
+        float room = w - 8.0 - 12.0
+        int n = _int((room + GAP_X) / (CELL_MIN + GAP_X))
+        float cell = (room - GAP_X * _float(n - 1)) / _float(n)
+        art = cell - 8.0
+        float keep = grid.get_scroll_y()
+        grid.set(grid_opts(grid.get_x(), grid.get_y(), w, grid.get_h(), cell, n))
+        grid.set_scroll_y(keep)
+    }
+    pri func grid_opts(float gx, float gy, float w, float h, float cell, int n): Dict {
+        return {x: gx, y: gy, w: w, h: h, item_w: cell, item_h: cell - 8.0 + TEXT_H, gap_x: GAP_X, gap_y: 12, pad_x: 4, pad_y: 8, count: shown, cols: n, bar_w: 8}
+    }
+    func scroll_top() { grid.set_scroll_y(0.0) }
+
+    // 右下角两颗小按钮的命中：0 = 没点中，1 = 播放，2 = 下载
+    pri func hot(float lx, float ly): int {
+        float y = ART_Y + art - BTN - 8.0
+        if ly < y or ly > y + BTN { return 0 }
+        float x2 = ART_X + art - BTN - 8.0
+        if lx >= x2 and lx <= x2 + BTN { return 1 }
+        if lx >= x2 - BTN - 6.0 and lx <= x2 - 6.0 { return 2 }
+        return 0
+    }
+
+    pri func fit(Font f, string s, float w): string {
+        var[float, float](w0, _h) = f.measureString(s)
+        if w0 <= w { return s }
+        int n = s.len()
+        while n > 1 {
+            n = n - 1
+            string t = s.slice(0, n - 1) + "…"
+            var[float, float](w1, _h1) = f.measureString(t)
+            if w1 <= w { return t }
+        }
+        return s
+    }
+
+    pri func cell(int i): Card {
+        Array[string] row = rowAt(i)
+        CoverView pic = new CoverView()
+        float cellW = art + 8.0
+        float cellH = art + TEXT_H
+        string name = srow.rowname(row)
+        string t1 = ""
+        string t2 = ""
+        string tag = tagAt(i)
+        float ease = 0.0
+        int last = 0
+        Canvas c = SDL3.createCanvas({w: cellW, h: cellH, pad: 0, border: false, border_w: 0, focus_border: false, cursor: 11})
+        c.set_bg_color(#00000000)
+        c.on_draw(func(Renderer r, float ox, float oy, float cw, float ch) {
+            Theme th = SDL3.getTheme()
+            if t1 == "" {
+                t1 = fit(fTitle, name, art)
+                t2 = fit(fSub, srow.rowartist(row), art)
+            }
+            bool hv = c.is_hover()
+            bool on = checkedAt(i)
+            // 悬停缓动：0 → 1 约 150ms；到位后不再要求重画
+            float want = if hv then 1.0 else 0.0
+            if ease != want {
+                int now = _int(times.ms())
+                float step = if last == 0 then 0.12 else _float(now - last) / 150.0
+                if step > 0.35 { step = 0.35 }
+                last = now
+                if ease < want { ease = ease + step; if ease > 1.0 { ease = 1.0 } } else { ease = ease - step; if ease < 0.0 { ease = 0.0 } }
+                SDL3.requestRedraw()
+            } else { last = 0 }
+            float x = ox + ART_X
+            float y = oy + ART_Y - 3.0 * ease
+            if on {
+                r.setColor(th.accent)
+                r.fillRoundedRect(x - 4.0, y - 4.0, art + 8.0, art + 8.0, R_ART + 4.0)
+                r.setColor(th.bg)
+                r.fillRoundedRect(x - 1.5, y - 1.5, art + 3.0, art + 3.0, R_ART + 1.5)
+            }
+            pic.draw(r, store.want(row), name, x, y, art, R_ART)
+            // 勾选标记：选中常亮，悬停时露出空框
+            if on or ease > 0.0 {
+                int al = if on then 255 else _int(235.0 * ease)
+                r.setColor(SDL3.withAlpha(if on then th.accent else th.bg, al))
+                r.fillRoundedRect(x + 8.0, y + 8.0, 22.0, 22.0, 7.0)
+                if on {
+                    r.setColor(th.txtOnAccent)
+                    for [0.0, 0.7, 1.4] to k {
+                        r.drawLine(x + 13.5, y + 18.6 + k, x + 17.2, y + 22.2 + k)
+                        r.drawLine(x + 17.2, y + 22.2 + k, x + 24.6, y + 14.4 + k)
+                    }
+                }
+            }
+            if ease > 0.0 {
+                float by = y + art - BTN - 8.0 + 6.0 * (1.0 - ease)
+                float bx = x + art - BTN - 8.0
+                int al2 = _int(245.0 * ease)
+                r.setColor(SDL3.withAlpha(th.bg, al2))
+                r.fillRoundedRect(bx, by, BTN, BTN, 12.0)
+                r.fillRoundedRect(bx - BTN - 6.0, by, BTN, BTN, 12.0)
+                r.setColor(SDL3.withAlpha(th.txt, al2))
+                for 0 : 12 to k { float dx = _float(k); r.drawLine(bx + 13.0 + dx, by + 11.0 + dx * 0.56, bx + 13.0 + dx, by + 25.0 - dx * 0.56) }
+                float gx = bx - BTN - 6.0 + BTN * 0.5
+                for [-0.6, 0.0, 0.6] to k {
+                    r.drawLine(gx + k, by + 10.0, gx + k, by + 21.0)
+                    r.drawLine(gx - 4.5, by + 16.5 + k, gx, by + 21.0 + k)
+                    r.drawLine(gx + 4.5, by + 16.5 + k, gx, by + 21.0 + k)
+                    r.drawLine(gx - 7.0, by + 25.5 + k, gx + 7.0, by + 25.5 + k)
+                }
+            }
+            float ty = oy + ART_Y + art + 9.0
+            r.drawText(fTitle, t1, x, ty, th.txt)
+            r.drawText(fSub, t2, x, ty + 20.0, th.txtDim)
+            if tag != "" {
+                var[float, float](tw, hh) = fTag.measureString(tag)
+                float px = x + art - tw - 18.0
+                r.setColor(SDL3.withAlpha(th.bg, 232))
+                r.fillRoundedRect(px, y + 8.0, tw + 10.0, 19.0, 6.0)
+                r.drawText(fTag, tag, px + 5.0, y + 8.0 + (19.0 - hh) * 0.5, th.txt)
+            }
+        })
+        c.on_click(func(float lx, float ly, int btn) {
+            if btn != 1 { return }
+            int h = hot(lx, ly)
+            if h == 1 { onPlay(i) } eif h == 2 { onDownload(i) } else { onToggle(i) }
+            SDL3.markFrameRedraw()
+        })
+        c.on_dbl_click(func(float lx, float ly, int btn) {
+            if btn != 1 or hot(lx, ly) != 0 { return }
+            onToggle(i)                    // 双击的第一下已经勾上了 ⇒ 还原，再播放
+            onPlay(i)
+        })
+        c.on_dispose(func() { pic.drop() })
+        Card k = SDL3.createCard({w: cellW, h: cellH, bare: true, bg_color: #00000000, hover_color: #00000000, image_h: 0.01, pad: 0, gap: 0, radius: 0, cursor: -1, content_pad: 0, content_h: cellH})
+        k.set_content(c)
+        k.set_context_menu_enabled(true)
+        k.on_context_will_open(func() { onMenuOpen(i, k) })
+        k.on_context_select(func(string id) { onMenu(i, id) })
+        return k
+    }
+
+    func build() {
+        fTitle = skin.strong_font(13.5)
+        fSub = SDL3.acquireFontAuto(12.0)
+        fTag = SDL3.acquireFontAuto(11.0)
+        grid = SDL3.createVirtualGrid(grid_opts(0.0, 0.0, 600.0, 300.0, CELL_MIN, 0))
+        grid.set_builder(func(int i): any { return cell(i) })
+    }
+}
+
+export func create(): CoverWall {
+    CoverWall w = new CoverWall()
+    w.build()
+    return w
+}

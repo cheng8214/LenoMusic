@@ -14,10 +14,7 @@
 //             `busyBar`（忙指示；本页只写它的值，**摆放由宿主做** ✓ 因为下载进度也用它 ✓））
 //             以及 `set_limit` / `set_fmt_pref` / `set_sources`（⚠ 必须在 `make_*` **之前**调 ✓
 //             —— 它们是"套初值"，不是"改现成控件" ⇒ 顺序反了就等于白设 ✗）
-//   · 本页给：`make_search_row()` / `build_sources_into(row)` / `make_action_row()` /
-//             `make_table()` / `make_status_row()`（**四行一表**由宿主按原顺序摆进 page0 ✓ ——
-//             为什么不整页返回一个 VBox：源行里**混着宿主的输出目录**、操作行下面还有宿主的忙指示
-//             ⇒ 页与宿主的控件是**交叉**的，硬切会把布局顺序弄乱 ✗）
+//   · 本页给：`make_page()`（整页一个 VBox：搜索行 / 选项行 / 平台与看法 / 筛选行 / 结果 / 忙指示 / 状态行 ✓）
 //             以及 `tick()`、`status_label()`、`rows() / row(i) / row_count() / table_ref()`、
 //             `picked() / picked_sources() / keyword() / limit() / fmt_want() / fmt_ok(row)`、
 //             `searching() / start_search(kw) / stop_search() / keyword_into(kw) / check_all() / check_none()`、
@@ -43,7 +40,11 @@ import SDL3
 import "../core/dl_engine.leno" as eng
 import "../core/songrow.leno" as srow           // ★ 2026-11-10：行 → SongRow（本页不再直接读 F_*，见 to_row）
 import "../core/dl_settings.leno" as dlset   // ⚠ 只借它的**常量与钳位口径**（LIMIT_MIN/MAX ✓）—— 本页不读盘 ✗
-use SDL3.(Table, Button, CheckBox, ComboBox, Edit, Label, HBox, VBox, ProgressBar, SpinBox, UiWindow, ImageView)
+import "./skin.leno" as skin
+import "./cover_store.leno" as covers
+import "./cover_wall.leno" as cwall
+use cwall.CoverWall
+use SDL3.(Table, Button, CheckBox, ComboBox, Edit, Label, HBox, VBox, AnchorBox, Canvas, Card, Renderer, Font, Theme, Color, ProgressBar, SpinBox, UiWindow)
 
 // 按 id 取控件（.ui 片段缺控件时给占位，调用方不用判空）
 func need_label(UiWindow f, string id): Label {
@@ -137,11 +138,14 @@ export struct SearchPage {
     // ===== 本页自己的控件（make_* 之后才有值；字段默认值只能是常量 ⇒ 这里不初始化 ✓）=====
     Edit keywordEdit
     Button btnSearch
+    Button btnOptions
     ComboBox fmtBox
     SpinBox limitSpin
     Table table
-    Button dlCheckedBtn
-    Button dlSelBtn
+    Canvas emptyView
+    Font emptyBig
+    Font emptySmall
+    pri func(int, Card):void cardMenu
     Button importBtn
     Button selAllBtn
     Button selNoneBtn
@@ -150,7 +154,8 @@ export struct SearchPage {
 
     // ===== 音源（与 dl_engine.sources() 的行平行）=====
     HBox srcCkHost                    // 音源复选框容器（导入/恢复外部音源后原地重建 ✓）
-    Array[CheckBox] srcBoxes
+    Array[Button] srcBtns             // 平台胶囊：实底 = 参与搜索，浅底 = 不搜
+    Array[bool] srcOn
     Array[string] srcIds
     Array[string] srcNames            // 中文显示名（表格「来源」列用 ✓ 取自 dl_engine.sources()，不硬编码）
     Array[bool] srcAvail
@@ -178,6 +183,21 @@ export struct SearchPage {
     // ★ 2026-12-31：按歌曲聚合视图（同歌多平台合并一行；来源列列出平台、格式列显示最好音质 ✓）
     bool aggMode = false
     Button btnAgg
+
+    // ★ 2027-01-02：两种看法（封面墙 / 表格）叠在同一块区域，数据都以 table 为准 ✓
+    CoverWall wall
+    bool coverView = true
+    AnchorBox resultBox
+    Button btnView
+    Button dlPill                     // 右下角「下载 N 首」：勾了歌才出现
+    VBox pageBox                      // 整页（选项行收起 / 展开时重排）
+    HBox rowSearch
+    HBox rowSources
+    HBox rowOptions
+    HBox rowFilter
+    HBox rowStatus
+    bool optionsOpen = false
+    int coverBeat = 0
     bool fmtProg = false              // 正在程序化设 fmtBox（这段时间的 on_change 不算用户动作 ✓）
 
     // ★ 2026-12-02：**筛选**（用户反馈：按歌手/专辑等筛）
@@ -241,6 +261,7 @@ export struct SearchPage {
     func set_on_dbl_play(func(int):void cb) { dblPlay = cb }
     func set_on_ctx_menu(func(int):void cb) { ctxMenu = cb }
     func set_on_dl_row(func(int):void cb) { dlRow = cb }
+    func set_on_card_menu(func(int, Card):void cb) { cardMenu = cb }
     func set_on_ctx_select(func(int, string):void cb) { ctxSelect = cb }
     func set_on_search_done(func(int, int, int):void cb) { searchDone = cb }
     func set_import_handler(func():void cb) { importCb = cb }
@@ -340,14 +361,14 @@ export struct SearchPage {
     func selected_count(): int { return table.get_selected_rows().len() }
 
     // 音源勾选框是否已建成（音源插件加载失败时为空 ⇒ 宿主不该把"空勾选"落盘 ✓）
-    func has_source_boxes(): bool { return srcBoxes.len() > 0 }
+    func has_source_boxes(): bool { return srcBtns.len() > 0 }
 
     // 勾选的音源 id（跳过不可用/未勾选）
     func picked_sources(): Array[string] {
         Array[string] out = []
         int i = 0
-        while i < srcBoxes.len() {
-            if srcAvail[i] and srcBoxes[i].is_checked() { out.add(srcIds[i]) }
+        while i < srcBtns.len() {
+            if srcAvail[i] and srcOn[i] { out.add(srcIds[i]) }
             i = i + 1
         }
         return out
@@ -395,7 +416,6 @@ export struct SearchPage {
             refresh_fmt_items()
         }
         refresh_count()
-        dlCheckedBtn.set_enabled(true)
         apply_search_btn(false)
         busyBar.set_value(100.0)
         refresh_retry_btn()
@@ -513,6 +533,7 @@ export struct SearchPage {
             }
         }
         table.set_rows(rows)
+        sync_result()
         // ★ 2026-10-22（群友建议）：**默认不勾选** —— 多数人只挑两三首下，
         //   默认全勾容易误下整张表；要全下点「全选」即可 ✓
         table.uncheck_all()
@@ -665,7 +686,7 @@ export struct SearchPage {
         }
         // 批量按钮的提示也跟着走（用户不用去猜过滤还在不在 ✓）
         string what = fmt_pref_label(want)
-        dlCheckedBtn.set_tip("下载勾选的行（当前音质档位：" + what + "）")
+        dlPill.set_tip("下载勾选的行（当前音质档位：" + what + "）")
         update_count()
         SDL3.markFrameRedraw()
     }
@@ -702,8 +723,6 @@ export struct SearchPage {
         table.clear_selection()
         btnSearch.set_enabled(true)
         apply_search_btn(true)          // 「搜索」→「停止」（danger 配色 ✓）
-        dlCheckedBtn.set_enabled(false)
-        dlSelBtn.set_enabled(false)
         countLbl.set_text("已选 0 / 0 首")
         stateLbl.set_text("正在搜索「" + keyword + "」（音源：" + strings.join(srcs, "、") + "）…")
         busyPhase = 5
@@ -1049,14 +1068,27 @@ export struct SearchPage {
         int hr = table.get_hover_row()
         if hr != hoverDlRow {
             if hoverDlRow >= 0 { table.set_cell(hoverDlRow, 8, ""); table.set_cell_bg(hoverDlRow, 8, #00000000); table.set_cell_fg(hoverDlRow, 8, #000000FF) }
-            if hr >= 0 { table.set_cell(hr, 8, "下载"); table.set_cell_bg(hr, 8, #2F6FEDFF); table.set_cell_fg(hr, 8, #FFFFFFFF) }
+            if hr >= 0 { table.set_cell(hr, 8, "下载"); table.set_cell_bg(hr, 8, SDL3.getTheme().accent); table.set_cell_fg(hr, 8, SDL3.getTheme().txtOnAccent) }
             hoverDlRow = hr
             SDL3.markFrameRedraw()
         }
         poll_search()
         pulse_busy()
+        sync_covers()
         poll_retry()
         poll_instant()
+    }
+
+    // 封面到了就重画；表格看法每半秒把新到的小图贴到行首（排序后行号会变，所以按行重新对一遍 ✓）
+    pri func sync_covers() {
+        if coverView { wall.fit_width() }
+        if covers.tick() { SDL3.markFrameRedraw() }
+        coverBeat = coverBeat + 1
+        if coverView or coverBeat % 5 != 0 { return }
+        for table.row_count() to i {
+            string p = covers.want(row(i))
+            if p != "" and table.get_row_image(i) != p { table.set_row_image(i, p) }
+        }
     }
 
     // 打字即搜的防抖判定（120ms 一拍）：停手满 600ms、词非空、与上轮不同、且不在搜索中才起搜
@@ -1118,6 +1150,15 @@ export struct SearchPage {
         advance()                // 阶段 A ⇒ 阶段 B，或最终收尾 ✓
     }
 
+    // 右下角下载按钮：勾了才出现；音质档位过滤开着时按真正会下的数报
+    pri func sync_pill(int n, int match, int total) {
+        dlPill.set_visible(n > 0)
+        string head = "下载 " + _str(n) + " 首"
+        if fmt_want() != "" and match != n { head = "下载 " + _str(match) + " / " + _str(n) + " 首" }
+        if total > 0 { head = head + " · " + strings.fmt_size(total) }
+        dlPill.set_text(head)
+    }
+
     // 勾选/格式变化 ⇒ "已选 N / M 首"那行（下载按钮的可用态见下面的口径 ✓）
     func update_count() {
         Array[int] checked = table.get_checked_rows()
@@ -1135,37 +1176,59 @@ export struct SearchPage {
         string want = fmt_want()
         if want != "" { extra = "｜" + fmt_pref_label(want) + "：符合 " + _str(match) + " 首" }
         string fnote = if filter_want() != "" then "（已筛选，原 " + _str(songs.len()) + " 首）" else ""
-        countLbl.set_text("已选 " + _str(checked.len()) + " / " + _str(table.row_count()) + " 首" + fnote + " · 合计约 " + strings.fmt_size(totalbytes) + extra)
+        countLbl.set_text(if songs.len() == 0 then "" else "共 " + _str(table.row_count()) + " 首" + fnote + (if checked.len() > 0 then "，已选 " + _str(checked.len()) + extra else "，单击勾选，双击播放"))
         // ★ 2026-10-10 改（用户口径）：**不再按"勾了几首"灰着** —— 没勾 / 全被格式滤掉也让它可点，
         //   点了就开（空的）下载窗口 ⇒ 与标题栏那个「下载」图标**同一口径** ✓
         //   为什么：它同样是个"进下载窗口"的入口，用户想先看看任务表 / 「历史」页签时，
         //   不该被一个灰按钮挡在外面 ✗（"点不动"确实不等于"点了没反应"，但这里压根不需要拦 ✓）
         //   ⚠ 「下载选中行」保持原样（它只认表格选中行、没有"打开窗口"的含义 ✓）
-        dlCheckedBtn.set_enabled(true)
+        sync_pill(checked.len(), match, totalbytes)
     }
 
     // ==================== 页内四行一表（由宿主按原顺序摆进 page0 ✓）====================
-    // ---- ① 搜索行：图标 + 关键词 + 搜索按钮 + 格式 + 每源条数 ----
+    // ---- ① 搜索行：关键词 + 搜索 + 选项 ----
     func make_search_row(): HBox {
-        // ★ 2026-12-31：搜索行布局在 lib/ui/search_row.ui（静态表单）；逻辑仍在本函数接线 ✓
         UiWindow f = SDL3.load_ui_fragment("lib/ui/search_row.ui")
         if f.root == null {
             print("[musicdl] 加载 lib/ui/search_row.ui 失败：" + f.loadError + "\n")
-            return SDL3.createHBox({h: 34})
+            return SDL3.createHBox({h: 46})
         }
+        skin.track("search_row", f)
         var rv = f.root
         if rv is HBox => row1 {
-            var logo = f.image("imgSearchLogo")
-            if logo != null { logo.set_image(rowIcon) }
             keywordEdit = need_edit(f, "editKeyword")
             keywordEdit.set_placeholder(if instantEnabled then "输入歌名 / 歌手，打字即搜（如：周杰伦 晴天）"
                                           else "输入歌名 / 歌手，按回车或点搜索（如：周杰伦 晴天）")
             keywordEdit.on_enter(func() { on_search() })
             keywordEdit.on_change(func() { kw_did_change() })
             btnSearch = need_button(f, "btnSearch")
+            btnSearch.set_radius(12.0)
             btnSearch.on_click(func() {
                 if searching { stop_search() } else { on_search() }
             })
+            var opt = need_button(f, "btnOptions")
+            btnOptions = opt
+            opt.set_radius(12.0)
+            opt.on_click(func() {
+                optionsOpen = not optionsOpen
+                opt.set_text(if optionsOpen then "收起" else "选项")
+                layout_page()
+            })
+            return row1
+        }
+        return SDL3.createHBox({h: 46})
+    }
+
+    // ---- ①.5 选项行：音质 / 条数 / 歌词 / 隐藏项 / 保存位置（默认收起，点「选项」展开）----
+    func make_options_row(): HBox {
+        UiWindow f = SDL3.load_ui_fragment("lib/ui/search_options_row.ui")
+        if f.root == null {
+            print("[musicdl] 加载 lib/ui/search_options_row.ui 失败：" + f.loadError + "\n")
+            return SDL3.createHBox({h: 46})
+        }
+        skin.track("search_options", f)
+        var rv = f.root
+        if rv is HBox => row {
             fmtBox = need_combo(f, "comboSearchFmt")
             fmtBox.on_change(func(int idx) { on_fmt_changed() })
             fmtBox.set_enabled(true)      // ★ 始终可点
@@ -1182,9 +1245,24 @@ export struct SearchPage {
             limitSpin = need_spin(f, "spinSearchLimit")
             limitSpin.set_value(_float(wantLimit))
             limitSpin.on_change(func(float v) { notify_dirty() })
-            return row1
+            lyricBox.set_tip("下载音频时顺带存一份同名 .lrc（酷我官方歌词，含译文行）")
+            lyricBox.on_change(func(bool v) {
+                stateLbl.set_text(if v then "下载时将同时保存 .lrc 歌词（已记住）" else "下载时不再保存歌词（已记住；右键菜单仍可单独下歌词）")
+                notify_dirty()          // ★ 改了就记（攒批落盘 ✓）
+                SDL3.markFrameRedraw()
+            })
+            var lv = f.find("lyricHost")
+            if lv is HBox => lh {
+                lh.add(lyricBox, {grow: 0, shrink: 0, align: 1})
+                lh.set_size(lyricBox.get_w(), 28.0)
+            }
+            dirLbl = need_label(f, "lblSearchDir")
+            dirBtn = need_button(f, "btnSearchDir")
+            dirBtn.on_click(func() { if pickDirCb != null { pickDirCb() } })
+            row.remeasure()
+            return row
         }
-        return SDL3.createHBox({h: 34})
+        return SDL3.createHBox({h: 46})
     }
 
     // ---- ② 音源行（★ 2026-12-31：整行布局迁到 lib/ui/search_sources_row.ui；动态复选框填进 srcCkHost）----
@@ -1194,15 +1272,16 @@ export struct SearchPage {
     func set_outdir_text(string d) {
         dirLbl.set_text(d)
         dirLbl.set_tip(d)
-        srcRowBox.remeasure()
+        rowOptions.remeasure()
     }
     func dir_label(): Label { return dirLbl }
     func make_sources_row(): HBox {
         UiWindow f = SDL3.load_ui_fragment("lib/ui/search_sources_row.ui")
         if f.root == null {
             print("[musicdl] 加载 lib/ui/search_sources_row.ui 失败：" + f.loadError + "\n")
-            return SDL3.createHBox({h: 30})
+            return SDL3.createHBox({h: 32})
         }
+        skin.track("search_sources", f)
         var rv = f.root
         if rv is HBox => row {
             var hv = f.find("srcCkHost")
@@ -1212,17 +1291,19 @@ export struct SearchPage {
                 // 嵌套 HBox 宽 = 子复选框实际宽之和 + 间距（measure_w 对自量控件会偏大 ⇒ 挤掉目录标签 ✗）
                 float tw = 0.0
                 int bi = 0
-                while bi < srcBoxes.len() {
-                    if bi > 0 { tw = tw + 6.0 }
-                    tw = tw + srcBoxes[bi].get_w()
+                while bi < srcBtns.len() {
+                    if bi > 0 { tw = tw + 8.0 }
+                    tw = tw + srcBtns[bi].get_w()
                     bi = bi + 1
                 }
-                hb0.set_size(tw, 26.0)
+                hb0.set_size(tw, 32.0)
                 row.remeasure()
             }
-            dirLbl = need_label(f, "lblSearchDir")
-            dirBtn = need_button(f, "btnSearchDir")
-            dirBtn.on_click(func() { if pickDirCb != null { pickDirCb() } })
+            btnView = need_button(f, "btnView")
+            btnView.on_click(func() {
+                set_cover_view(not coverView)
+                notify_dirty()
+            })
             srcRowBox = row
             return row
         }
@@ -1246,81 +1327,76 @@ export struct SearchPage {
                 want = false
                 for wantSources to w { if w == id { want = true } }
             }
-            CheckBox box = SDL3.createCheckBox({text: name, checked: want, enabled: avail, font_size: 13, tip: note})
-            // 勾选变化：落盘记住（点搜索时仍会现取一遍 ⇒ 两不冲突 ✓）
-            box.on_change(func(bool v) {
-                stateLbl.set_text("音源勾选已记住（下次启动照旧）")
+            Button chip = SDL3.createButton({w: 60, h: 32, text: name, font_size: 13, radius: 16, shadow: false, border: false, tip: note})
+            chip.set_enabled(avail)
+            int at = srcBtns.len()
+            // 点一下开 / 关；至少留一个平台（全关了搜不了，用户还以为坏了 ✗）
+            chip.on_click(func() {
+                int left = 0
+                for srcOn to o { if o { left = left + 1 } }
+                if srcOn[at] and left <= 1 {
+                    stateLbl.set_text("至少留一个平台")
+                    SDL3.markFrameRedraw()
+                    return
+                }
+                srcOn[at] = not srcOn[at]
+                paint_sources()
+                stateLbl.set_text("已记住要搜的平台（下次启动照旧）")
                 notify_dirty()                  // ★ 改了记下来（攒批落盘 ✓ 见宿主 mark_dirty）
-                SDL3.markFrameRedraw()
             })
-            row.add(box, {grow: 0, shrink: 0, align: 1})
-            srcBoxes.add(box)
+            row.add(chip, {grow: 0, shrink: 0, align: 1})
+            srcBtns.add(chip)
+            srcOn.add(want)
             srcIds.add(id)
             srcNames.add(name)
             srcAvail.add(avail)
         }
+        fit_sources()
+        paint_sources()
+    }
+
+    // 胶囊宽度跟着文字走（中文名 2~4 个字，写死宽度不是挤就是空）
+    pri func fit_sources() {
+        Font f = SDL3.acquireFontAuto(13.0)
+        for srcBtns.len() to i {
+            var[float, float](w, _h) = f.measureString(srcNames[i])
+            srcBtns[i].set_size(w + 28.0, 32.0)
+        }
+        SDL3.releaseFont(f)
+    }
+    pri func paint_sources() {
+        Theme th = SDL3.getTheme()
+        for srcBtns.len() to i {
+            Button b = srcBtns[i]
+            skin.soften(b)
+            b.set_radius(16.0)
+            b.set_bg_color(if srcOn[i] then th.accent else th.bgAlt)
+            b.set_text_color(if srcOn[i] then th.txtOnAccent else th.txtDim)
+            b.set_hover_color(if srcOn[i] then th.accentFocus else th.bgHover)
+        }
+        SDL3.markFrameRedraw()
     }
 
     // ★ 2027-01-01：导入/恢复外部音源包后**原地重建**音源勾选框（不必重启主程序 ✓）
     func refresh_sources() {
         if srcCkHost == null or srcRowBox == null { return }
         srcCkHost.clear()
-        srcBoxes = []
+        srcBtns = []
+        srcOn = []
         srcIds = []
         srcNames = []
         srcAvail = []
         build_sources_into(srcCkHost)
         float tw = 0.0
         int bi = 0
-        while bi < srcBoxes.len() {
-            if bi > 0 { tw = tw + 6.0 }
-            tw = tw + srcBoxes[bi].get_w()
+        while bi < srcBtns.len() {
+            if bi > 0 { tw = tw + 8.0 }
+            tw = tw + srcBtns[bi].get_w()
             bi = bi + 1
         }
-        srcCkHost.set_size(tw, 26.0)
+        srcCkHost.set_size(tw, 32.0)
         srcRowBox.remeasure()
         SDL3.markFrameRedraw()
-    }
-
-    // ---- ③ 操作行：下载勾选 / 下载选中行 / 歌词开关 / 分组（全选·全不选）/ 已选统计 ----
-    func make_action_row(): HBox {
-        // ★ 2026-12-31：操作行布局在 lib/ui/search_action_row.ui；lyricBox 仍由宿主建，
-        //   这里把它塞进片段里的 lyricHost 小容器并重算行宽 ✓
-        UiWindow f = SDL3.load_ui_fragment("lib/ui/search_action_row.ui")
-        if f.root == null {
-            print("[musicdl] 加载 lib/ui/search_action_row.ui 失败：" + f.loadError + "\n")
-            return SDL3.createHBox({h: 32})
-        }
-        var rv = f.root
-        if rv is HBox => row3 {
-            dlCheckedBtn = need_button(f, "btnDlChecked")
-            dlCheckedBtn.on_click(func() { if dlChecked != null { dlChecked() } })
-            dlCheckedBtn.set_enabled(true)
-            dlSelBtn = need_button(f, "btnDlSel")
-            dlSelBtn.on_click(func() { if dlSelected != null { dlSelected() } })
-            dlSelBtn.set_enabled(false)
-            // ★ 2026-12-31：导入歌单 / 音乐库 入口已由侧栏导航承担，搜索页不再重复摆这两个按钮
-            // 歌词开关：宿主建（值来自设置 ✓）⇒ 本页只摆 + 接线 ✓
-            lyricBox.set_tip("下载音频时顺带存一份同名 .lrc（酷我官方歌词，含译文行）")
-            lyricBox.on_change(func(bool v) {
-                stateLbl.set_text(if v then "下载时将同时保存 .lrc 歌词（已记住）" else "下载时不再保存歌词（已记住；右键菜单仍可单独下歌词）")
-                notify_dirty()          // ★ 改了就记（攒批落盘 ✓）
-                SDL3.markFrameRedraw()
-            })
-            var lv = f.find("lyricHost")
-            if lv is HBox => lh {
-                lh.add(lyricBox, {grow: 0, shrink: 0, align: 1})
-                lh.set_size(lyricBox.get_w(), 28.0)
-            }
-            selAllBtn = need_button(f, "btnSelAll")
-            selAllBtn.on_click(func() { table.check_all(); update_count(); SDL3.markFrameRedraw() })
-            selNoneBtn = need_button(f, "btnSelNone")
-            selNoneBtn.on_click(func() { table.uncheck_all(); update_count(); SDL3.markFrameRedraw() })
-            countLbl = need_label(f, "lblSearchCount")
-            row3.remeasure()
-            return row3
-        }
-        return SDL3.createHBox({h: 32})
     }
 
     // ---- ③.5 筛选行（★ 2026-12-02，用户反馈：按歌手/专辑筛）----
@@ -1331,10 +1407,15 @@ export struct SearchPage {
         UiWindow f = SDL3.load_ui_fragment("lib/ui/search_filter_row.ui")
         if f.root == null {
             print("[musicdl] 加载 lib/ui/search_filter_row.ui 失败：" + f.loadError + "\n")
-            return SDL3.createHBox({h: 30})
+            return SDL3.createHBox({h: 32})
         }
+        skin.track("search_filter", f)
         var rv = f.root
         if rv is HBox => row {
+            selAllBtn = need_button(f, "btnSelAll")
+            selAllBtn.on_click(func() { table.check_all(); update_count(); SDL3.markFrameRedraw() })
+            selNoneBtn = need_button(f, "btnSelNone")
+            selNoneBtn.on_click(func() { table.uncheck_all(); update_count(); SDL3.markFrameRedraw() })
             filterEdit = need_edit(f, "editSearchFilter")
             filterReady = true
             filterEdit.on_change(func() { refill_keep_checks() })
@@ -1346,7 +1427,7 @@ export struct SearchPage {
             btnAgg = need_button(f, "btnAgg")
             btnAgg.on_click(func() {
                 aggMode = not aggMode
-                btnAgg.set_text(if aggMode then "逐条显示" else "按歌曲聚合")
+                btnAgg.set_text(if aggMode then "逐条显示" else "合并同歌")
                 refill_keep_checks()
             })
             return row
@@ -1394,20 +1475,19 @@ export struct SearchPage {
             // ★ 图标列（2026-10-08 ✓）：框架的 `image_col` = 把该列画成 **[图标 + 文字]** ✓
             //   ⇒ 图标自然落在**歌名前** ✓（列 1 = 歌名；列 0 是勾选列 ✓ 见 check_col ✓）
             //   18px 图标 + 6px 间距：row_h=26 下看着正好，也不挤掉歌名的地方 ✓
-            image_col: 1, image_size: 20, image_gap: 6,
+            image_col: 1, image_size: 32, image_gap: 10,
             // ★ 默认图标（2026-10-08 框架新增 ✓）：每行都用它 ⇒ **不必逐行 set_row_image** ✗
             //   先前必须每次 set_rows 后重贴（`set_rows` 会清 rowImages ✗ 见 fill_table 的历史注释 ✓）
             //   ⇒ 现在一次给、永不掉 ✓
             image_path: rowIcon,
             // ★ 2026-10-20：排序**保留** —— 表格已提供 `source_row(显示行) → 数据行` 映射，
             //   播放/右键/勾选/下载全走这层，不会再"点 A 放 B" ✓（见 search_page 各访问器 ✓）
-            sortable: true, zebra: true, item_h: 28, header_h: 32, font_size: 14,
+            sortable: true, zebra: false, item_h: 42, header_h: 34, font_size: 14,
             multi_select: true,
             empty_text: if instantEnabled then "还没有结果 —— 在上面输入歌名 / 歌手，打字即搜"
                                          else "还没有结果 —— 输入歌名 / 歌手后按回车或点「搜索」"
         })
         table.on_check(func(int col, Array[int] checked) { update_count() })
-        table.on_select(func(int row) { dlSelBtn.set_enabled(row >= 0) })
         // ★ 双击 = **播放**（2026-10-09 二次改 ✓ 边下边播）：从该行起播**整张表** ——
         //   已下载的直接播、没下过的**边下边播**（见宿主的 playFrom ✓）；回车（RETURN）也走这条回调 ✓
         table.on_dbl_click(func(int row, int col) { if dblPlay != null { dblPlay(row) } })
@@ -1427,6 +1507,97 @@ export struct SearchPage {
         return table
     }
 
+    // ---- ④.5 结果区：封面墙与表格叠放，只显示其中一个；下载按钮浮在右下角 ----
+    func make_result_box(): AnchorBox {
+        make_table()
+        wall = cwall.create()
+        wall.rowAt = func(int i): Array[string] { return row(i) }
+        wall.tagAt = func(int i): string { return table.get_cell(i, 5) }
+        wall.checkedAt = func(int i): bool { return table.is_row_checked(i) }
+        wall.onToggle = func(int i) { table.set_row_checked(i, not table.is_row_checked(i)); update_count() }
+        wall.onPlay = func(int i) { if dblPlay != null { dblPlay(i) } }
+        wall.onDownload = func(int i) { if dlRow != null { dlRow(i) } }
+        wall.onMenuOpen = func(int i, Card c) { if cardMenu != null { cardMenu(i, c) } }
+        wall.onMenu = func(int i, string id) { if ctxSelect != null { ctxSelect(i, id) } }
+        emptyView = SDL3.createCanvas({w: 400, h: 300, pad: 0, border: false, border_w: 0, focus_border: false, cursor: -1})
+        emptyView.on_draw(func(Renderer r, float ox, float oy, float cw, float ch) { draw_empty(r, ox, oy, cw, ch) })
+        dlPill = SDL3.createButton({w: 210, h: 46, text: "", font_size: 14, radius: 23, type: "primary", shadow: false, border: false})
+        dlPill.on_click(func() { if dlChecked != null { dlChecked() } })
+        resultBox = SDL3.createAnchorBox({x: 0, y: 0, w: 0, h: 0, pad_x: 0, pad_y: 0})
+        resultBox.add(table, {left: 0, right: 0, top: 0, bottom: 0})
+        resultBox.add(wall.grid, {left: 0, right: 0, top: 0, bottom: 0})
+        resultBox.add(emptyView, {left: 0, right: 0, top: 0, bottom: 0})
+        resultBox.add(dlPill, {right: 20, bottom: 14, w: 210, h: 46})
+        dlPill.set_visible(false)
+        set_cover_view(coverView)
+        refresh_theme()
+        return resultBox
+    }
+
+    func set_cover_view(bool on) {
+        coverView = on
+        btnView.set_text(if on then "表格" else "封面")
+        sync_result()
+    }
+    func cover_view(): bool { return coverView }
+
+    // 行变了 / 切了看法 ⇒ 决定谁露面
+    pri func sync_result() {
+        int n = table.row_count()
+        wall.refresh(n)
+        wall.grid.set_visible(coverView and n > 0)
+        table.set_visible(not coverView)
+        emptyView.set_visible(coverView and n == 0)
+        SDL3.markFrameRedraw()
+    }
+
+    pri func draw_empty(Renderer r, float ox, float oy, float cw, float ch) {
+        Theme th = SDL3.getTheme()
+        if not emptyBig.ok {
+            emptyBig = skin.strong_font(24.0)
+            emptySmall = SDL3.acquireFontAuto(13.5)
+        }
+        float y = oy + ch * 0.5 - 34.0
+        string a = if searching then "正在找…" else "想听什么，搜一下"
+        string b = if searching then "先回来的先显示" else "几个平台一起找，找到就能直接听"
+        r.drawTextCentered(emptyBig, a, ox, cw, y, th.txt)
+        r.drawTextCentered(emptySmall, b, ox, cw, y + 42.0, th.txtDim)
+    }
+
+    // 换主题后：自绘画布要盖回透明底，平台胶囊按选中态重新上色
+    func refresh_theme() {
+        emptyView.set_bg_color(#00000000)
+        skin.soften(dlPill)
+        dlPill.set_radius(23.0)
+        btnSearch.set_radius(12.0)
+        btnOptions.set_radius(12.0)
+        paint_sources()
+    }
+
+    // ---- 整页排版（选项行展开 / 收起时重排；控件只换上场名单，不重建 ✓）----
+    func make_page(): VBox {
+        rowSearch = make_search_row()
+        rowOptions = make_options_row()
+        rowSources = make_sources_row()
+        rowFilter = make_filter_row()
+        rowStatus = make_status_row()
+        make_result_box()
+        pageBox = SDL3.createVBox({pad_x: 0, pad_y: 0, spacing: 10})
+        layout_page()
+        return pageBox
+    }
+    func layout_page() {
+        pageBox.clear()
+        pageBox.add(rowSearch, {grow: 0, shrink: 0, align: 3})
+        if optionsOpen { pageBox.add(rowOptions, {grow: 0, shrink: 0, align: 3}) }
+        pageBox.add(rowSources, {grow: 0, shrink: 0, align: 3})
+        pageBox.add(rowFilter, {grow: 0, shrink: 0, align: 3})
+        pageBox.add(resultBox, {grow: 1, shrink: 1, align: 3})
+        pageBox.add(busyBar, {grow: 0, shrink: 0, align: 3})
+        pageBox.add(rowStatus, {grow: 0, shrink: 0, align: 3})
+        SDL3.markFrameRedraw()
+    }
+
     // ---- ⑤ 状态行（宿主要用它写别的信息 ⇒ 走 status_label() ✓）----
     func make_status_row(): HBox {
         // ★ 2026-12-31：状态行布局在 lib/ui/search_status_row.ui ✓
@@ -1437,7 +1608,9 @@ export struct SearchPage {
         }
         var rv = f.root
         if rv is HBox => statusRow {
+            skin.track("search_status", f)
             stateLbl = need_label(f, "lblSearchState")
+            countLbl = need_label(f, "lblSearchCount")
             return statusRow
         }
         return SDL3.createHBox({h: 24})

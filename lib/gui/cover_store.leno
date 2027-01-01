@@ -1,0 +1,113 @@
+// cover_store.leno — 封面的异步加载（界面线程只问"现在有没有"，下载全在后台线程）
+//
+//   want(行)  有现成的 ⇒ 立刻给路径；没有 ⇒ 排队去取，先返回 ""（界面画占位）
+//   tick()    宿主每拍调：收结果、补线程；返回 true = 有新图到了，该重画
+//   · 排队是**后进先出**：滚动时先取眼前这几张，划过去的往后放 ✓
+//   · 取不到的记下来，本次运行不再反复请求 ✓（用户点「重新找封面」会清掉这个记号）
+import threads
+import "../core/cover_art.leno" as ca
+import "../core/songrow.leno" as srow
+
+const int MAX_WORKERS = 4
+const int MAX_QUEUE = 120              // 更早的请求直接丢：再滚回来会重新排
+
+Dict[string, string] g_path = {}       // 键 → 本地路径；"" = 取过了、没有
+Dict[string, bool] g_busy = {}         // 正在取 / 在排队
+Array[Array[string]] g_queue = []
+Array[Thread] g_threads = []
+Channel? g_ch = null
+bool g_scrape = true
+
+export func set_scrape(bool v) { g_scrape = v }
+
+func key_of(Array[string] row): string {
+    return srow.rowname(row) + "\n" + srow.rowartist(row) + "\n" + srow.rowcover(row)
+}
+
+func worker(Array[string] row, string key, bool scrape, any ch): bool {
+    string p = ""
+    try { p = ca.fetch_row(row, scrape) } catch e { p = "" }
+    if ch is Channel => c { c.send([key, p]) }
+    return true
+}
+
+export func want(Array[string] row): string {
+    if row.len() == 0 { return "" }
+    string k = key_of(row)
+    if g_path.has(k) { return g_path[k] }
+    if g_busy.has(k) { return "" }
+    string hit = ca.local_cover(srow.rowname(row), srow.rowartist(row), srow.rowcover(row))
+    if hit != "" {
+        g_path[k] = hit
+        return hit
+    }
+    g_busy[k] = true
+    g_queue.add(row)
+    while g_queue.len() > MAX_QUEUE {
+        g_busy.remove(key_of(g_queue[0]))
+        g_queue.remove(0)
+    }
+    return ""
+}
+
+// 按链接取（换封面的候选）：不受"用户自选"影响，否则每个候选都会显示成当前这张 ✗
+export func want_remote(Array[string] row): string {
+    string k = "url\n" + srow.rowcover(row)
+    if g_path.has(k) { return g_path[k] }
+    string p = ca.url_path(ca.thumb_url(srow.rowcover(row)))
+    if ca.usable(p) { g_path[k] = p; return p }
+    if g_busy.has(k) { return "" }
+    g_busy[k] = true
+    if g_ch == null { g_ch = threads.channel(256) }
+    g_threads.add(threads.start(url_worker, srow.rowcover(row), k, g_ch))
+    return ""
+}
+func url_worker(string url, string key, any ch): bool {
+    string small = ca.thumb_url(url)
+    string dest = ca.url_path(small)
+    bool ok = false
+    try { ok = ca.download(small, dest) or ca.download(url, dest) } catch e { ok = false }
+    if ch is Channel => c { c.send([key, if ok then dest else ""]) }
+    return true
+}
+
+// 只有歌名歌手的场合（播放条 / 历史 / 播放列表）
+export func want_song(string title, string artist): string {
+    return want(["", title, artist, "", "", "", "", "0", "", "", ""])
+}
+
+export func tick(): bool {
+    bool fresh = false
+    if g_ch is Channel => c {
+        var m = c.try_receive()
+        while m != null {
+            if m is Array => one {
+                string k = _str(one[0])
+                g_path[k] = _str(one[1])
+                g_busy.remove(k)
+                if _str(one[1]) != "" { fresh = true }
+            }
+            m = c.try_receive()
+        }
+    }
+    Array[Thread] alive = []
+    for g_threads to t { if t.state() == "running" { alive.add(t) } else { t.join() } }
+    g_threads = alive
+    while g_queue.len() > 0 and g_threads.len() < MAX_WORKERS {
+        if g_ch == null { g_ch = threads.channel(256) }
+        int last = g_queue.len() - 1
+        Array[string] row = g_queue[last]
+        g_queue.remove(last)
+        g_threads.add(threads.start(worker, row, key_of(row), g_scrape, g_ch))
+    }
+    return fresh
+}
+
+// 这首歌的封面换了 / 要重找 ⇒ 忘掉旧结论（同一首歌可能以不同平台的行出现，逐个清）
+export func forget(string title, string artist) {
+    string head = title + "\n" + artist + "\n"
+    Array[string] gone = []
+    for g_path.keys() to k { if _str(k).starts_with(head) { gone.add(_str(k)) } }
+    for gone to k { g_path.remove(k) }
+}
+export func forget_all() { g_path = {} }

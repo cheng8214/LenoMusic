@@ -7,6 +7,7 @@ import jsons
 import threads
 import "sdl_filedialog" as fdlg
 import "../core/dl_settings.leno" as cfg
+import "../gui/skin.leno" as skin
 import "./library.leno" as lib
 import "../import/import_match.leno" as im
 import "../core/match_score.leno" as ms
@@ -119,6 +120,7 @@ export struct LibraryWindow {
         }
         var rv = f.root
         if rv is VBox => rootBox {
+            skin.track("page_library", f)
             var s = cfg.load()
             srcs = s.importSrcs
             if srcs.len() == 0 { srcs = ["kuwo", "netease", "kugou", "qq"] }

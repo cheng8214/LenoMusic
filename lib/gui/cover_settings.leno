@@ -1,0 +1,74 @@
+// cover_settings.leno — 设置页「封面」页签的接线（控件在 lib/ui/page_settings.ui）
+//   AI 接口信息存在单独的 ai_cover.json（见 cover_art.ai_path），不进 settings.json ✓
+import SDL3
+import strings
+import dirs
+import "../core/cover_art.leno" as ca
+import "../core/dl_settings.leno" as cfg
+import "./cover_store.leno" as store
+use SDL3.(Label, Button, CheckBox, Edit, UiWindow, Window)
+use ca.AiConfig
+use cfg.DlSettings
+
+export struct CoverPage {
+    CheckBox scrape
+    Edit endpoint
+    Edit model
+    Edit key
+    Edit style
+    Label info
+
+    pri func show_cache() {
+        int total = 0
+        Array[string] fs = ca.cache_files()
+        for fs to p { var st = dirs.stat(p); if st.exists { total = total + _int(st.size) } }
+        info.set_text("封面缓存：" + _str(fs.len()) + " 张，" + strings.fmt_size(total) + "（清空不影响你自己换过的封面）")
+    }
+
+    func reset() { scrape.set_checked(new DlSettings().scrape) }
+
+    // 收进设置；填了一半的 AI 接口返回一句话说明，由调用方提示并中止保存
+    func collect(DlSettings s): string {
+        s.scrape = scrape.is_checked()
+        AiConfig c = new AiConfig()
+        c.endpoint = endpoint.get_text().trim()
+        c.model = model.get_text().trim()
+        c.style = style.get_text().trim()
+        bool fromEnv = ca.env_key() != ""
+        c.key = if fromEnv then ca.env_key() else key.get_text().trim()
+        if c.endpoint != "" or c.model != "" {
+            string bad = ca.ai_problem(c)
+            if bad != "" { return bad }
+        }
+        if fromEnv { c.key = ca.load_ai_file().key }      // 环境变量里的密钥不落盘
+        if not ca.save_ai(c) { return "AI 接口信息写入失败：" + ca.ai_path() }
+        store.set_scrape(s.scrape)
+        return ""
+    }
+
+    func bind(UiWindow f, Window parent, DlSettings cur): bool {
+        scrape = f.checkbox("ckScrape")
+        endpoint = f.edit("editAiUrl")
+        model = f.edit("editAiModel")
+        key = f.edit("editAiKey")
+        style = f.edit("editAiStyle")
+        info = f.label("lblCoverCache")
+        var clr = f.button("btnClearCover")
+        if scrape == null or endpoint == null or model == null or key == null or style == null or info == null or clr == null { return false }
+        scrape.set_checked(cur.scrape)
+        AiConfig c = ca.load_ai_file()
+        endpoint.set_text(c.endpoint)
+        model.set_text(c.model)
+        style.set_text(c.style)
+        key.set_password(true)
+        if ca.env_key() != "" { key.set_enabled(false); key.set_text(""); key.set_placeholder("正在使用环境变量 LENOMUSIC_AI_KEY") } else { key.set_text(c.key) }
+        show_cache()
+        clr.on_click(func() {
+            int n = ca.clear_cache()
+            store.forget_all()
+            show_cache()
+            SDL3.toast("已清空 " + _str(n) + " 张封面缓存")
+        })
+        return true
+    }
+}

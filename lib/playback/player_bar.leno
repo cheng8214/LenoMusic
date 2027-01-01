@@ -48,33 +48,43 @@ import files
 import maths
 import times
 import SDL3
-import "sdl_progress" as prgb          // 复用"画进任意矩形"的观感（与进度条控件同源 ✓）
 import "./player.leno" as pl
 use pl.Player
+import "../core/songrow.leno" as srow
+import "../gui/skin.leno" as skin
+import "../gui/cover_store.leno" as covers
+import "../gui/cover_view.leno" as cv
+use cv.CoverView
 use SDL3.(Event, Renderer, Label, Button, Slider, ProgressBar, Canvas, ListBox, AnchorBox, HBox, VBox, Scancode, Font, SDL_Rect, Theme, Color)
 
 // 浮层尺寸与行高（✓）
-const float LIST_H = 154.0
-const float LIST_ROW = 22.0
-const float LIST_W = 360.0
+const float LIST_H = 320.0
+const float LIST_ROW = 32.0
+const float LIST_W = 380.0
 // 歌词浮层（2026-10-08 ✓）：比歌单高一点、宽一点（歌词行比"歌名 - 歌手"长 ✓）
 //   ⚠ 行高也放大到 26：当前句字号大 ⇒ 太挤会互相压 ✗（放大后一屏仍能显示 ~9 句 ✓）
-const float LRC_H = 248.0
-const float LRC_ROW = 26.0
-const float LRC_W = 460.0
+// ★ 2027-01-02：歌词改成铺满内容区的一页：左边大封面，右边大字；尺寸跟着窗口走（见 lrcW / lrcH）
+const float LRC_ROW = 46.0
+const float LRC_BIG = 32.0
+const float LRC_MID = 19.0
+const float LRC_SMALL = 16.0
+const float NAV_W = 92.0             // 左侧导航宽：歌词页让开它
+const float TITLE_H = 38.0           // 标题栏高
 const float LIST_GAP = 16.0          // 浮层下沿与播放条上沿的缺口（躲开忙指示细线 ✓）
 // ★ 2026-10-18：边扫边显示 —— 每 120ms 一拍上屏多少首
 //   ⚠ 别按"每拍几十条"来想：现在排序是二分插入（实测 5000 首全扫完才 ~30ms ✓）
 //     ⇒ 一拍 1000 条，5000 首大约分 5 拍（≈0.6 秒）出完：既不冻界面，也不故意拖慢 ✓
 const int SCAN_PER_TICK = 1000
 // 播放条布局（★ 2026-12-31 参考 Aria 重排）：顶部通栏细进度条（SEEK_STRIP_H）+ 下方三栏主行（BAR_H）
-const float SEEK_STRIP_H = 30.0
-const float BAR_H = 56.0
-const float BAR_TOTAL = 86.0
+// ★ 2027-01-02：进度条并进主行（好拖），封面从条里探出一截
+const float BAR_H = 72.0
+const float BAR_TOTAL = 72.0
+const float COVER_S = 76.0             // 封面边长：比条高，上沿探出去
+const float COVER_X = 8.0              // 与上方导航条同一条中线，也不压到右边内容区
 // 左侧"歌名 / 歌手"信息块的宽度 —— **一处定义、两处用**（块宽 basis + 标签截断上限 max_w ✓）
 //   ⚠ 这两个数**必须一致** ✗：`Label` 的截断上限是 `min(max_w, 盒子宽度)`（sdl_label.leno:242 ✓）
 //     ⇒ 写岔了（比如 max_w 200 但盒子只有 45）就又变成"只显示几个字"✗（2026-10-07 踩过 ✓）
-const float INFO_W = 200.0
+const float INFO_W = 168.0
 // 进度条"点在条上"的手感余量（上下各放宽这么多像素 ⇒ 条子很细也不至于"差一点就点不中"✗）
 //   ★ 2026-10-11：用户口径 = **只有点在进度条那一条上才跳转**，画布里别处只给涟漪 ✓（见 on_click）
 const float SEEK_HIT_SLACK = 5.0
@@ -85,7 +95,9 @@ func is_dark(): bool { return SDL3.getTheme().name == "dark" }
 export struct PlayerBar {
     // ===== 控件（build 之后才有值；字段默认值只能是常量 ⇒ 这里不初始化 ✓）=====
     AnchorBox box                // 绝对定位外盒（浮层要靠它 ✓）
-    Canvas disc                  // 转盘（自绘 ✓）
+    Canvas disc                  // 封面（自绘 ✓；没封面时画转盘）
+    CoverView art
+    CoverView artBig             // 歌词页左边那张
     Label songLbl
     Label artistLbl
     Label timeLbl
@@ -96,6 +108,10 @@ export struct PlayerBar {
     Button btnNext
     Button btnLoop
     Slider volSld
+    Canvas strip                 // 整条的底色
+    Button btnScan
+    float lrcW = 900.0           // 歌词页尺寸（打开时 / 窗口变了就重算）
+    float lrcH = 500.0
     Canvas seekBar               // 进度条改**自绘**（见 build 里的注释：控件版会被 grow 撑成大饼 ✗）
     ListBox lb                   // 歌单（框架控件 ✓ 自带滚动/命中/文字 ✓；展开时才挂上 ✓）
     Canvas capSink               // 浮层"登记员"：每帧渲染期登记**弹层捕获区**（见 apply_pop ✓）
@@ -149,6 +165,12 @@ export struct PlayerBar {
     string lrcStage = ""         // 空档提示文案（"前奏中…"/"间奏中…" ✓；空 = 不提示 ✓）
     float lrcSlide = 1.0         // 换歌滑入 0..1（1 = 已就位 ✓ 每拍 +0.12 ✓）
     bool lrcPinned = false       // 钉住：点面板外**不**自动收（看歌词时点别处不该消失 ✓）
+    Array[Array[string]] queueRows = []      // 与播放队列同序的结果行（宿主在 set_queue 前给 ✓）
+    HBox barRow
+    VBox info
+    HBox mid
+    HBox right
+    bool compact = false
     float pinX = -1.0            // "固定"小药丸（画布内坐标 ✓ 点击命中用 ✓）
     float pinY = -1.0
     // 三档字体的**实测行高**（垂直居中要用它 ✓ 别再写死偏移 ✗ —— 用户实测点名"字压在框里偏下" ✓）
@@ -170,7 +192,6 @@ export struct PlayerBar {
     //   ⚠ 一条纪律：**特效不能让静止时也刷帧** ✗（见 animate 末尾的判定 ✓）
     //     否则暂停中窗口也在 30fps 重绘 ⇒ 白烧 CPU ✓（本仓很在意这个 ✓）
     float fxT = 0.0              // 特效时钟（秒；animate 每步 +0.033 ✓）
-    float sweep = 0.0            // 扫光相位 0..1（≈3.3 秒一趟 ✓）
     float ring = 0.0             // 唱片"音波"相位 0..1（≈1.65 秒一圈 ✓）
     bool seekHover = false       // 鼠标在进度条上吗 ✓
     float hoverEase = 0.0        // 悬停缓动 0..1（别"啪"一下变粗 ✗ ⇒ 平滑逼近 ✓）
@@ -216,20 +237,10 @@ export struct PlayerBar {
             //     进度条**不再独占一行** ✗ —— 原来它顶在最上面却是"0% 的空槽 + 大片留白" ✗
             //     ⇒ 挪到"歌名之后"那段空白里 ✓：省掉一整行高度、中间也不再空 ✗✓
             //     只读：拖拽定位是二期（要先看护"正在读的文件被换掉" ✓）
-            var row = SDL3.createHBox({h: BAR_H, pad_x: 18, pad_y: 0, spacing: 12})
-            //   ⚠⚠ 为什么用**画布自绘**而不是 `ProgressBar` 控件：
-            //     布局里 `grow: 1` 在 HBox 会**连高度一起撑满**（sdl_layout:213 `else if g > 0.0 { ch = innerH }` ✓）
-            //     ⇒ 控件版进度条会变成 60×52 的**圆饼** ✗（`drawBar` 用 h/2 当圆角 ⇒ 宽≈高就是圆 ✓）
-            //     ⇒ 改画布：画布照样 `grow` 吃满宽度 ✓，而**条子高度由我自己定**（垂直居中画 8px ✓）
-            //   ⚠ 轨道色走**浅色** ✓：本应用是浅色界面，深色轨道会像一条黑杠 ✗
-            //   ⚠⚠ **画布自己会画一块不透明的底** ✗：默认 `bgColor` 是深色、而 `applyTheme` 又会把它设成
-            //     "输入框底色"（sdl_canvas:107 `bgColor = th.bgInput` ✓）⇒ 浅色主题下就是**白白一块** ✗
-            //     （看着像"进度条带白底" ✓ 其实那是控件底、不是我画的条 ✗）
-            //     ⇒ 必须 `bg_color` 透明 ✓；且要用 **setter**（写 opts 会被主题覆盖 ✓ 同 Button 那次 ✗）
-            seekBar = SDL3.createCanvas({w: 400, h: SEEK_STRIP_H, pad: 0, border: false, border_w: 0})
+            var row = SDL3.createHBox({h: BAR_H, pad_x: 20, pad_y: 0, spacing: 12})
+            seekBar = SDL3.createCanvas({w: 300, h: BAR_H, pad: 0, border: false, border_w: 0, focus_border: false})
             seekBar.set_bg_color(#00000000)
             // ★ 2026-12-31：进度条改成**顶部通栏细条**（参考 Aria 底栏）—— 横向吃满整条、不再挤在主行中间 ✓
-            box.add(seekBar, {left: 0, right: 0, top: 0, h: SEEK_STRIP_H})
             seekBar.on_draw(func(Renderer r, float ox, float oy, float cw, float ch) {
                 float ratio = 0.0
                 bool playing = false
@@ -242,7 +253,7 @@ export struct PlayerBar {
                 if p is Player => qh {
                     string h = stream_hint(qh)
                     if h != "" and barHintFont.ok {
-                        r.drawText(barHintFont, h, ox + 18.0, oy + 19.0, SDL3.getTheme().txtDim)
+                        r.drawText(barHintFont, h, ox, oy + ch * 0.5 + 10.0, SDL3.getTheme().txtDim)
                     }
                 }
             })
@@ -295,12 +306,15 @@ export struct PlayerBar {
 
             // 左①：转动的唱片（44 见方 ✓）
             //   ⚠ `align: 1` = **垂直居中**；在 HBox 里 `align: 3` 是"撑满交叉轴"⇒ 控件会被抻高 ✗
-            disc = SDL3.createCanvas({w: 44, h: 44, pad: 0, border: false, border_w: 0})
+            disc = SDL3.createCanvas({w: COVER_S, h: COVER_S, pad: 0, border: false, border_w: 0, focus_border: false, clip: false})
             disc.set_bg_color(#00000000)     // 转盘画布同理：透明底（否则圆外的四个角是一块实心底 ✗）
             disc.on_draw(func(Renderer r, float ox, float oy, float cw, float ch) {
-                draw_disc(r, ox + cw / 2.0, oy + ch / 2.0, (if cw < ch then cw else ch) / 2.0 - 1.0)
+                draw_cover(r, ox, oy, cw)
             })
-            row.add(disc, {grow: 0, shrink: 0, basis: 44, align: 1})
+            disc.on_click(func(float cx, float cy, int btn) {
+                if btn == 1 { if p is Player => w { w.toggle() } }
+                SDL3.markFrameRedraw()
+            })
 
             // 左②：歌名 / 歌手（固定宽度块 ⇒ 右边腾出地方给进度条 ✓）
             //   ⚠ 两行**都要 truncate**：不然长名字会压到邻居上 ✗（实测踩过）
@@ -311,25 +325,24 @@ export struct PlayerBar {
             //     ⇒ 先前用 `align: 0`：宽度被**冻结在建窗时的文字宽**（那会儿还没歌 ⇒ ~45px ✗）
             //       ⇒ `min(200, 45) = 45` ⇒ 标题永远只剩「试听…」，右边空一大片 ✗✗（就是你看到的 ✓）
             //     ⇒ 想"文字随块宽自动伸缩 + 超长才省略"：**align: 3 + max_w 与块宽同源** ✓（INFO_W ✓）
-            var info = SDL3.createVBox({h: 46, pad_x: 0, pad_y: 3, spacing: 2})
-            songLbl = SDL3.createLabel({text: song_text(q), font_size: 14, truncate: 1, max_w: INFO_W})
+            info = SDL3.createVBox({h: 46, pad_x: 0, pad_y: 3, spacing: 2})
+            songLbl = SDL3.createLabel({text: song_text(q), font_size: 14, font_style: skin.medium(), truncate: 1, max_w: INFO_W})
             info.add(songLbl, {grow: 0, shrink: 0, align: 3})
             artistLbl = SDL3.createLabel({text: artist_text(q), font_size: 12, truncate: 1, max_w: INFO_W})
             info.add(artistLbl, {grow: 0, shrink: 0, align: 3})
-            row.add(info, {grow: 0, shrink: 0, basis: INFO_W, align: 1})
 
             // 中②：时间（★ 2026-12-31 移到右侧工具组最前，与 Aria 一致）
             timeLbl = SDL3.createLabel({text: "0:00 / 0:00", font_size: 12})
 
             // 中：控制按钮（`justify: 1` = 居中 ✓；子项都 grow:0 它才生效 ✓）
-            var mid = SDL3.createHBox({h: BAR_H, pad_x: 0, pad_y: 0, spacing: 16, justify: 1})
+            mid = SDL3.createHBox({h: BAR_H, pad_x: 0, pad_y: 0, spacing: 8, justify: 1})
             btnPrev = icon_btn("prev", "上一曲", 34.0, 34.0)
             btnPrev.on_click(func() {
                 if p is Player => w { w.prev() }
                 SDL3.markFrameRedraw()
             })
-            btnPlay = icon_btn("play", "播放 / 暂停", 46.0, 46.0)
-            btnPlay.set_radius(23.0)
+            btnPlay = icon_btn("play", "播放 / 暂停", 44.0, 44.0)
+            btnPlay.set_radius(16.0)
             // 播放键给一层**极淡的主题蓝底** ⇒ 浅色页面上看得出它是主操作 ✓
             btnPlay.set_bg_color(#E6EEFAFF)
             btnPlay.set_hover_color(#D6E4F7FF)
@@ -344,14 +357,10 @@ export struct PlayerBar {
                 SDL3.markFrameRedraw()
             })
             mid.add(btnPrev, {grow: 0, shrink: 0, basis: 34, align: 1})
-            mid.add(btnPlay, {grow: 0, shrink: 0, basis: 46, align: 1})
+            mid.add(btnPlay, {grow: 0, shrink: 0, basis: 44, align: 1})
             mid.add(btnNext, {grow: 0, shrink: 0, basis: 34, align: 1})
-            // ★ 2026-12-31：中间控制组吃掉剩余宽度并**自身居中**（参考 Aria：左曲目信息 / 中播放控制 / 右时间与工具）
-            row.add(mid, {grow: 1, shrink: 1, align: 1})
-
             // 右：时间 + 循环 + 音量 + 重扫 + **列表（最右，与酷狗一致 ✓）**
-            var right = SDL3.createHBox({h: BAR_H, pad_x: 0, pad_y: 0, spacing: 6, justify: 2})
-            right.add(timeLbl, {grow: 0, shrink: 0, basis: 82, align: 1})
+            right = SDL3.createHBox({h: BAR_H, pad_x: 0, pad_y: 0, spacing: 6, justify: 2})
             btnLoop = icon_btn("loop_all", "循环：关 / 列表 / 单曲 / 随机（点一下切一档）", 28.0, 26.0)
             btnLoop.on_click(func() {
                 if p is Player => w {
@@ -363,12 +372,10 @@ export struct PlayerBar {
                 notify_state()          // ★ 用户换了循环档 ⇒ 让宿主记住（见 set_on_state_change ✓）
                 SDL3.markFrameRedraw()
             })
-            right.add(btnLoop, {grow: 0, shrink: 0, basis: 28, align: 1})
 
             // ⚠ 初值别写死 "60%" ✗（那是老文案，和 Player.volume 默认的 0.8 对不上 ✓）
             //   一律按**当前音量**显示；宿主启动套初值也走同一个口子（见 set_volume_pct ✓）
             volLbl = SDL3.createLabel({text: _str(_int(q.volume * 100.0)) + "%", font_size: 12})
-            right.add(volLbl, {grow: 0, shrink: 0, basis: 34, align: 1})
             // ⚠ 滑块的"滑块"尺寸取自**字高**（sdl_slider.leno:235 `float th = fontH` ✓）⇒
             //   默认 font_size=15 会让它变成一个大黑球 ✗ ⇒ 压到 11 才像样 ✓；配色也显式给 ✓
             volSld = SDL3.createSlider({
@@ -376,24 +383,26 @@ export struct PlayerBar {
                 track_color: #3A4050FF, fill_color: #3C82DCFF, thumb_color: #D8DCE8FF
             })
             volSld.set_tip("音量（只影响本播放器，不动系统音量）")
-            right.add(volSld, {grow: 0, shrink: 0, basis: 64, align: 1})
 
-            Button btnScan = SDL3.createButton({w: 44, h: 26, text: "重扫", type: "dark", font_size: 11, radius: 6})
-            btnScan.set_tip("重新扫描输出目录（下完新歌后不用重启）")
+            btnScan = icon_btn("rescan", "重新扫描输出目录（下完新歌后不用重启）", 28.0, 28.0)
             btnScan.on_click(func() { rescan() })
-            right.add(btnScan, {grow: 0, shrink: 0, basis: 44, align: 1})
 
             btnLrc = icon_btn("lrc", "歌词（点开/收起；与播放列表互斥）", 28.0, 26.0)
             btnLrc.on_click(func() { toggle_lrc() })
-            right.add(btnLrc, {grow: 0, shrink: 0, basis: 28, align: 1})
 
             btnList = icon_btn("list", "播放列表（点开/收起）", 28.0, 26.0)
             btnList.on_click(func() { toggle_pop() })
-            right.add(btnList, {grow: 0, shrink: 0, basis: 28, align: 1})
-            // 右组固定宽（Aria 同款）：时间 82 + 循环 28 + 音量% 34 + 滑块 64 + 重扫 44 + 歌词 28 + 列表 28 + 间距 36 ≈ 344 ✓
-            row.add(right, {grow: 0, shrink: 0, basis: 344, align: 1})
+            barRow = row
+            layout_row(false)
 
-            box.add(row, {left: 0, right: 0, top: SEEK_STRIP_H, h: BAR_H})
+            strip = SDL3.createCanvas({w: 400, h: BAR_H, pad: 0, border: false, border_w: 0, focus_border: false, cursor: -1})
+            strip.on_draw(func(Renderer r, float ox, float oy, float cw, float ch) {
+                r.setColor(SDL3.getTheme().bgAlt)
+                r.fillRect(ox, oy, cw, ch)
+            })
+            box.add(strip, {left: 0, right: 0, bottom: 0, h: BAR_H})
+            box.add(row, {left: 0, right: 0, bottom: 0, h: BAR_H})
+            box.add(disc, {left: COVER_X, bottom: 12, w: COVER_S, h: COVER_S})
 
             // ---- 歌单浮层：框架 `ListBox`（自带滚动/命中/文字 ✓；**先不挂**，展开时才挂 ✓）----
             // ★ 浮层的"登记员"（2026-10-07 修"穿透"）：一块**透明**画布，和浮层同矩形、同挂同摘 ✓
@@ -403,7 +412,7 @@ export struct PlayerBar {
             //   为什么是"每帧登记"：框架每帧渲染前会 clear（sdl_window:1611 ✓ 见 SDL3.leno 的说明 ✓）
             //   ⚠ 画布默认有**不透明底** ⇒ 必须显式透明（速查 ④.5 ✓）
             //   ⚠ 必须排在 `lb` **之前** add：AnchorBox 按插入顺序渲染 ⇒ 它在浮层下面（不遮字 ✓）
-            capSink = SDL3.createCanvas({w: LIST_W, h: LRC_H, pad: 0, border: false, border_w: 0})
+            capSink = SDL3.createCanvas({w: LIST_W, h: LIST_H, pad: 0, border: false, border_w: 0})
             capSink.set_bg_color(#00000000)
             capSink.on_draw(func(Renderer r, float ox, float oy, float cw, float ch) {
                 // 登记**当前展开的那个**浮层（歌单 / 歌词 二选一 ✓ 同时只开一个 ⇒ 不会打架 ✓）
@@ -416,8 +425,8 @@ export struct PlayerBar {
                 items: list_items(q),
                 // ★ 每行的小音符（2026-10-09 ✓ 用户要求）：ListBox 现在**自带行图标**了 ——
                 //   选项名与 Table 保持一致（image_path / image_size / image_gap / image_pad ✓ 见 sdl_listbox）
-                image_path: icon_path("music"),
-                image_size: 14, image_gap: 6, image_pad: 8,
+                image_path: if imgDir == "" then "" else dirs.join(imgDir, "cover_blank.png"),
+                image_size: 20, image_gap: 10, image_pad: 10,
                 tip: "双击一首播它（单击只选中）；右键有菜单"   // ⚠ ListBox 没有 set_tip，只能在 opts 里给 ✓
             })
             // ★ 2026-10-08：歌单的**右击菜单**（框架的 ListBox 现在支持了 ✓ 见 sdl_listbox ✓）
@@ -435,10 +444,10 @@ export struct PlayerBar {
 
             // ---- 歌词浮层：自绘画布（同款挂摘 ✓ 先不挂 ✓）----
             //   ⚠ 字体**建一次、反复用** ✓：`acquireFontAuto` 按字号复用（每帧 `createFont` 会漏资源 ✗）
-            lrcFontBig = SDL3.acquireFontAuto(17.0)
-            lrcFontMid = SDL3.acquireFontAuto(14.0)
-            lrcFontSmall = SDL3.acquireFontAuto(12.5)
-            barHintFont = SDL3.acquireFontAuto(10.0)      // 进度条下面的小字 ✓
+            lrcFontBig = skin.strong_font(LRC_BIG)
+            lrcFontMid = SDL3.acquireFontAuto(LRC_MID)
+            lrcFontSmall = SDL3.acquireFontAuto(LRC_SMALL)
+            barHintFont = SDL3.acquireFontAuto(11.0)      // 进度条下面的小字 ✓
             // 行高**实测一次**（垂直居中全靠它 ✓）：`measureString` 是多返回值 ⇒ 必须解构 ✗
             var[float, float](_m1, mh1) = lrcFontBig.measureString("汉Ag")
             var[float, float](_m2, mh2) = lrcFontMid.measureString("汉Ag")
@@ -446,10 +455,10 @@ export struct PlayerBar {
             lrcHBig = mh1
             lrcHMid = mh2
             lrcHSmall = mh3
-            lrcView = SDL3.createCanvas({w: LRC_W, h: LRC_H, pad: 0, border: false, border_w: 0})
+            lrcView = SDL3.createCanvas({w: 900, h: 500, pad: 0, border: false, border_w: 0})
             lrcView.set_bg_color(#00000000)      // 底由我自己画（圆角白底 ✓ 见 draw_lyrics）
             lrcView.on_draw(func(Renderer r, float ox, float oy, float cw, float ch) {
-                draw_lyrics(r, ox, oy, cw, ch)
+                draw_lrc_page(r, ox, oy, cw, ch)
             })
             // 滚轮：手动翻歌词（`lrcWheel` 越大 = 往**早**看 ✓）；换句时会慢慢归零 ⇒ 不永久偏着 ✓
             //   ⚠⚠ 符号别凭直觉 ✗✗（2026-10-08 用户实测：先前"正好反过来"）：
@@ -505,24 +514,42 @@ export struct PlayerBar {
 
     // ★ 2026-12-29：主题切换后重设本播放条里显式给过颜色的控件 + 透明画布底；
     //   自绘颜色在 draw_* 里每帧现读当前主题 ✓
+    // 主行排版。窄窗口（约 920 以下）收起音量数字和「重新扫描」，把宽度留给进度条 ✓
+    pri func layout_row(bool narrow) {
+        compact = narrow
+        float infoW = if narrow then 118.0 else INFO_W
+        right.clear()
+        right.add(btnLoop, {grow: 0, shrink: 0, basis: 28, align: 1})
+        if not narrow { right.add(volLbl, {grow: 0, shrink: 0, basis: 34, align: 1}) }
+        right.add(volSld, {grow: 0, shrink: 0, basis: 64, align: 1})
+        if not narrow { right.add(btnScan, {grow: 0, shrink: 0, basis: 28, align: 1}) }
+        right.add(btnLrc, {grow: 0, shrink: 0, basis: 28, align: 1})
+        right.add(btnList, {grow: 0, shrink: 0, basis: 28, align: 1})
+        barRow.clear()
+        // 最左留出封面的位置（封面是叠在上面的，见 build 末尾）
+        barRow.add(SDL3.createLabel({text: "", w: COVER_S - 14.0, h: 10}), {grow: 0, shrink: 0, basis: COVER_S - 14.0, align: 1})
+        barRow.add(info, {grow: 0, shrink: 0, basis: infoW, align: 1})
+        barRow.add(mid, {grow: 0, shrink: 0, basis: 128, align: 1})
+        barRow.add(timeLbl, {grow: 0, shrink: 0, basis: 84, align: 1})
+        barRow.add(seekBar, {grow: 1, shrink: 1, basis: 120, align: 3})
+        barRow.add(right, {grow: 0, shrink: 0, basis: if narrow then 178 else 252, align: 1})
+        SDL3.markFrameRedraw()
+    }
+
     func refresh_theme() {
         Theme th = SDL3.getTheme()
-        bool dk = th.name == "dark"
-        Color ibg = if dk then th.bg else #F0F0F5FF
-        Color ihov = if dk then SDL3.brighten(th.bg, 16) else #E2E5EBFF
-        Color iprs = if dk then SDL3.brighten(th.bg, 28) else #D3D7DEFF
-        btnPrev.set_bg_color(ibg); btnPrev.set_hover_color(ihov); btnPrev.set_pressed_color(iprs)
-        btnNext.set_bg_color(ibg); btnNext.set_hover_color(ihov); btnNext.set_pressed_color(iprs)
-        btnList.set_bg_color(ibg); btnList.set_hover_color(ihov); btnList.set_pressed_color(iprs)
-        btnLrc.set_bg_color(ibg); btnLrc.set_hover_color(ihov); btnLrc.set_pressed_color(iprs)
-        btnLoop.set_bg_color(ibg); btnLoop.set_hover_color(ihov); btnLoop.set_pressed_color(iprs)
-        if dk {
-            btnPlay.set_bg_color(#24384FFF); btnPlay.set_hover_color(#2C4561FF); btnPlay.set_pressed_color(#1E3145FF)
-        } else {
-            btnPlay.set_bg_color(#E6EEFAFF); btnPlay.set_hover_color(#D6E4F7FF); btnPlay.set_pressed_color(#C6DAF4FF)
+        for [btnPrev, btnNext, btnList, btnLrc, btnLoop, btnScan] to b {
+            b.set_bg_color(th.bgAlt)
+            b.set_hover_color(th.bgHover)
+            b.set_pressed_color(th.bgSel)
+            b.set_image_tint(th.txt)
         }
+        btnPlay.set_bg_color(th.accent)
+        btnPlay.set_hover_color(th.accentFocus)
+        btnPlay.set_pressed_color(th.accentFocus)
+        btnPlay.set_image_tint(th.txtOnAccent)
         if p is Player => q {
-            if q.loopMode != pl.LOOP_OFF { btnLoop.set_bg_color(if dk then SDL3.brighten(th.bg, 20) else #E4E6EAFF) }
+            paint_loop(q.loopMode)
             btnPrev.set_image(icon_path("prev"))
             btnNext.set_image(icon_path("next"))
             btnList.set_image(icon_path("list"))
@@ -531,12 +558,13 @@ export struct PlayerBar {
             btnPlay.set_image(icon_path(if q.playing then "pause" else "play"))
         }
         // 音量滑块（框架 Slider 原先没有颜色 setter；2026-12-29 已补 ✓）
-        volSld.set_track_color(#3A4050FF)
+        volSld.set_track_color(th.bgHover)
         volSld.set_fill_color(th.accent)
-        volSld.set_thumb_color(if dk then #E6EAF2FF else #D8DCE8FF)
+        volSld.set_thumb_color(th.accent)
         // Canvas.applyTheme 会把画布底设成不透明 bgInput ⇒ 这四块透明底必须再盖回透明 ✓
         seekBar.set_bg_color(#00000000)
         disc.set_bg_color(#00000000)
+        strip.set_bg_color(#00000000)
         capSink.set_bg_color(#00000000)
         lrcView.set_bg_color(#00000000)
         SDL3.markFrameRedraw()
@@ -552,39 +580,21 @@ export struct PlayerBar {
     //   ⚠ 别再指望"图标自动变亮"那种 hover ✗：`iconOnly` 的自动效果只是给图标提一点亮 ✓
     //     （sdl_button:552 ✓），而图标本来就接近纯白 ⇒ 肉眼看不出来 ✗
     func icon_btn(string name, string tip, float w, float h): Button {
-        // ★ 这一段照抄 `leno_gui\应用\电脑清理大师\cleaner_master.leno:221-240` 的结论 ✓（同一个坑 ✓）：
-        //   ① `background: false` 不行 ✗ —— 它把"背景 + **hover** + 按压"整块跳过（sdl_button:470 ✓）
-        //      ⇒ 看着"没有 hover" ✗（本仓那两处也有同样记录 ✓）
-        //   ② 只靠框架那个"纯图标自动高亮块"也不行 ✗ —— 它是**白色** #FFFFFF23 ✓
-        //      而**本应用界面是浅色的**（页面底色 #F0F0F5 ✓ 实测取色 240,240,245 ✓）⇒ 白压白 = 看不见 ✗✗
-        //      （`file_manager` 用它有效果，是因为那边页面底色不同 ✓；我们这边必须显式给色 ✓）
-        //   ③ 正解：`background: true` + **与页面同色**的 `bg_color`（平时＝看不出来 ✓）
-        //      + 显式 `hover_color` / `pressed_color`（比页面略深一点 ✓ 深色图标上很显眼 ✓）
+        // ⚠ 纯图标按钮要"平时看不见底、悬停有反应"：必须 background: true + 与底同色的 bg_color ✓
+        //   （background: false 会把悬停 / 按下一起跳过 ✗；颜色由 refresh_theme 按主题给 ✓）
         Button b = SDL3.createButton({
             w: w, h: h, text: "", font_size: 12, tip: tip,
             background: true,
-            bg_color: #F0F0F5FF,                 // 与页面同色 ⇒ 平时"没有底" ✓
-            hover_color: #E2E5EBFF,              // 悬停：略深的一层 ✓
-            pressed_color: #D3D7DEFF,            // 按下：再深一点 ✓
+            radius: 9,
             border: false, shadow: false,        // 别冒白边/阴影 ✗（浅色页面上很脏 ✓）
-            image_path: icon_path(name)
+            image_path: icon_path(name), image_size: if name == "play" then 24 else 20
         })
         return b
     }
 
     func icon_path(string name): string {
-        string base = if imgDir == "" then name + ".png" else dirs.join(imgDir, name + ".png")
-        // 黑夜模式用浅色版图标（`*_dark.png`，由原图标反色/提亮而来；缺失则回退原图 ✓）
-        if is_dark() {
-            string dp = if imgDir == "" then name + "_dark.png" else dirs.join(imgDir, name + "_dark.png")
-            if files.exists(dp) { return dp }
-        }
-        return base
+        return if imgDir == "" then "pb_" + name + ".png" else dirs.join(imgDir, "pb_" + name + ".png")
     }
-
-    // 循环档 → 图标名（**单一出处**：构建期初始图 / applyTheme / sync_icons 都走它 ✓）
-    //   ★ 2027-01-01 修：随机档原先复用 loop_all ⇒ 与列表循环图标一模一样、切了看不出来 ✗
-    //     ⇒ 新增 loop_shuffle 图标（images/，亮/暗两版 ✓）；关/列表仍共用 loop_all（底色区分 ✓ 见 sync_icons）
     func loop_icon_name(int mode): string {
         if mode == pl.LOOP_ONE { return "loop_one" }
         if mode == pl.LOOP_SHUFFLE { return "loop_shuffle" }
@@ -679,6 +689,8 @@ export struct PlayerBar {
         // ★ ⑬ 钉住（2026-10-08）：歌词开着且钉住 ⇒ 点别处**不收** ✓
         //   （看歌词时顺手点一下搜索框/表格就消失 ✗ 很烦 ✓；要收就再点「词」按钮 ✓）
         if lrcOpen and lrcPinned { return false }
+        // 歌词页开着时照样能用播放条（暂停 / 拖进度 / 调音量），不顺手把它收掉 ✓
+        if lrcOpen and in_rect(strip.get_x(), strip.get_y(), strip.get_w(), strip.get_h(), mx, my) { return false }
         close_pop()                                                // 点别处 ⇒ 收起（= 失去焦点 ✓）
         return false                                               // 不吞这一击：宿主该干嘛干嘛（如点表格 ✓）
     }
@@ -852,11 +864,11 @@ export struct PlayerBar {
         while i <= hi {
             int dist = i - cur
             if dist < 0 { dist = -dist }
-            float fsz = 12.5
-            if dist == 0 { fsz = 17.0 } eif dist == 1 { fsz = 14.0 }
-            if plain { fsz = 14.0 }          // 纯文本：一律中档（与下面"记 -1"那支对得上 ✓）
+            float fsz = LRC_SMALL
+            if dist == 0 { fsz = LRC_BIG } eif dist == 1 { fsz = LRC_MID }
+            if plain { fsz = LRC_MID }          // 纯文本：一律中档（与下面"记 -1"那支对得上 ✓）
             // 可用宽度 ÷ 半个字号 = 允许多少"半角单元"（留 34px 给左右留白 + 竖条 ✓）
-            int units = _int((LRC_W - 34.0) / (fsz * 0.5))
+            int units = _int((lrc_text_w() - 34.0) / (fsz * 0.5))
             Array[string] ps = pl.wrap_units(q.lyric_text_at(i), units)
             if ps.len() == 0 { ps = [""] }
             if i == cur {
@@ -866,7 +878,7 @@ export struct PlayerBar {
                     //   ⚠ 面板高就是常量 LRC_H（浮层按它挂的 ✓）⇒ 这个反推是稳的 ✓
                     //   ⚠ 别贴太顶（10px 试过 ✗）：顶部有 ⑤ 那条**渐隐带**（oy+1 起 5 层 25px ✓）
                     //     ⇒ 第一行会被压暗（截图里一眼就能看出来 ✓）⇒ 让出一整条带子 ✓
-                    lrcCurRow = (LRC_H / 2.0 - 30.0) / LRC_ROW
+                    lrcCurRow = (lrcH / 2.0 - 60.0) / LRC_ROW
                 } else {
                     lrcCurRows = ps.len()
                     lrcCurRow = _float(lrcRowLine.len()) + (_float(ps.len()) - 1.0) * 0.5
@@ -893,30 +905,53 @@ export struct PlayerBar {
     //     ⑤ 上下两条**渐隐带**（用底色叠出来 ✓）⇒ 句子是淡出，不是被硬切 ✗
     //     ⑥ 手翻过 ⇒ 右下角一颗"回到当前句"药丸 ✓；没歌词 ⇒ 一颗"立即下载歌词"药丸 ✓
     //   ⚠ 平滑上滚：整块按 `lrcSmooth`（句内进度 ✓，折行的当前句按行数摊平 ✓）+ `lrcWheel` 平移 ✓
+    pri func draw_lrc_page(Renderer r, float ox, float oy, float cw, float ch) {
+        Theme th = SDL3.getTheme()
+        r.setColor(th.bg)
+        r.fillRect(ox, oy, cw, ch)
+        float aw = lrc_art_w()
+        if aw > 0.0 {
+            if p is Player => q {
+                float s = aw - 90.0
+                if s > ch - 150.0 { s = ch - 150.0 }
+                if s > 340.0 { s = 340.0 }
+                string title = pl.split_title(q.current_name())
+                string who = pl.split_artist(q.current_name())
+                float x = ox + (aw - s) * 0.5 + 16.0
+                float y = oy + (ch - s - 64.0) * 0.5
+                artBig.draw(r, cover_path(q, title, who), title, x, y, s, 22.0)
+                if q.count() > 0 {
+                    r.drawTextCentered(lrcFontMid, title, x, s, y + s + 18.0, th.txt)
+                    r.drawTextCentered(lrcFontSmall, who, x, s, y + s + 44.0, th.txtDim)
+                }
+            }
+        }
+        draw_lyrics(r, ox + aw, oy, cw - aw, ch)
+        // 命中区是按右半边算的 ⇒ 换算回整页坐标
+        if pinX >= 0.0 { pinX = pinX + aw }
+        if pillBackX >= 0.0 { pillBackX = pillBackX + aw }
+        if pillFetchX >= 0.0 { pillFetchX = pillFetchX + aw }
+    }
+
     func draw_lyrics(Renderer r, float ox, float oy, float cw, float ch) {
         if cw < 60.0 or ch < 60.0 { return }
         Theme th = SDL3.getTheme()
         bool dk = th.name == "dark"
-        Color cCard = if dk then th.bgAlt else #FFFFFFFF          // 歌词卡片底
-        Color cEdge = if dk then th.border else #E2E5EBFF
-        Color cDim = if dk then #9AA3B2FF else #9AA0AEFF
-        Color cPillBg = if dk then #243447FF else #EAF1FCFF
-        Color cPillBd = if dk then #3D5A80FF else #C8D9F2FF
-        Color cPillTx = if dk then #7FBFFFFF else #2A6CC8FF
-        Color cHint = if dk then #9AA3B2FF else #B6BCC8FF
-        Color cFar = if dk then #6F7B90FF else #A9B7CCFF
-        Color cCur = if dk then #F2F5FAFF else #1B2233FF
-        Color cNear = if dk then #9AA4B5FF else #6A7183FF
-        Color cTiny = if dk then #8A93A5AA else #A2A8B5AA
-        Color cPill2Tx = if dk then #D0D6E2FF else #4A5566FF
-        Color cPinOffTx = if dk then #A9B2C0FF else #7A8494FF
+        Color cCard = th.bg
+        Color cDim = th.txtDim
+        Color cPillBg = th.bgAlt
+        Color cPillBd = th.border
+        Color cPillTx = th.txt
+        Color cHint = th.txtDim
+        Color cFar = SDL3.withAlpha(th.txt, 70)
+        Color cCur = th.txt
+        Color cNear = th.txtDim
+        Color cTiny = SDL3.withAlpha(th.txtDim, 150)
+        Color cPill2Tx = th.txt
+        Color cPinOffTx = th.txtDim
         float ar = _float(SDL3.colorR(th.accent)) / 255.0
         float ag = _float(SDL3.colorG(th.accent)) / 255.0
         float ab = _float(SDL3.colorB(th.accent)) / 255.0
-        r.setColor(cCard)
-        r.fillRoundedRect(ox, oy, cw, ch, 10.0)
-        r.setColor(cEdge)
-        r.drawRoundedRect(ox + 0.5, oy + 0.5, cw - 1.0, ch - 1.0, 10.0)
         pinX = -1.0
         pinY = -1.0
         pillBackX = -1.0
@@ -964,7 +999,7 @@ export struct PlayerBar {
             float bandTop = centerY + rowsC * LRC_ROW - shift - bandH * 0.5
             float a = lrcFade
             r.setColorFloat(ar, ag, ab, 0.30 + 0.60 * a)
-            r.fillRoundedRect(ox + 10.0, bandTop + 6.0, 3.0, bandH - 12.0, 1.5)
+            r.fillRoundedRect(ox + 4.0, bandTop + 8.0, 4.0, bandH - 16.0, 2.0)
         }
         // ---- ②③④ 逐"文本行"画字 ----
         // ★ 唱到第几个字：**有逐字时间就按逐字 ✓ 没有就退回"句内进度 × 字数"** ✓（规则在 player.leno ✓）
@@ -1073,7 +1108,7 @@ export struct PlayerBar {
         // ---- ⑬ "固定"药丸（右上角 ✓ 点一下 = 点别处不自动收 ✓）----
         float pw3 = 52.0
         float ph3 = 22.0
-        float px3 = ox + cw - pw3 - 12.0
+        float px3 = ox + cw - pw3 - 24.0
         float py3 = oy + 7.0
         if lrcPinned {
             r.setColorFloat(ar, ag, ab, 0.28)
@@ -1188,12 +1223,13 @@ export struct PlayerBar {
 
     // ==================== 每 33ms（主界面另挂一个定时器 ✓）：转唱片 + 推特效 ====================
     func animate() {
+        float bw = strip.get_w()
+        bool narrow = bw > 100.0 and bw < 940.0
+        if narrow != compact { layout_row(narrow) }
         if p is Player => q {
             // ---- 特效时钟（纯视觉量，与播放状态无关 ✓）----
             fxT = fxT + 0.033
             if fxT > 3600.0 { fxT = fxT - 3600.0 }     // 防跑飞（长时间挂着也不至于精度掉光 ✓）
-            sweep = sweep + 0.010                      // ≈3.3 秒扫一趟 ✓
-            if sweep >= 1.0 { sweep = sweep - 1.0 }
             ring = ring + 0.020                        // ≈1.65 秒一圈音波 ✓
             if ring >= 1.0 { ring = ring - 1.0 }
             // 悬停缓动：向目标逼近（进/出都平滑 ✓）；归零后停手 ⇒ 静止不刷帧 ✓
@@ -1248,13 +1284,41 @@ export struct PlayerBar {
         if q.loopMode != lastLoopMode {
             lastLoopMode = q.loopMode
             btnLoop.set_image(icon_path(loop_icon_name(q.loopMode)))
-            if q.loopMode == pl.LOOP_OFF {
-                // "循环：关" = 跟其它图标按钮/页面**同款背景色** ⇒ 看着就是"普通按钮、没开循环" ✓
-                btnLoop.set_bg_color(if is_dark() then SDL3.getTheme().bg else #F0F0F5FF)
-            } else {
-                // 开（列表/单曲/随机）= 深一档底色 = 激活态 ✓
-                btnLoop.set_bg_color(if is_dark() then SDL3.brighten(SDL3.getTheme().bg, 20) else #E4E6EAFF)
+            paint_loop(q.loopMode)
+        }
+    }
+
+    // 循环键：关 = 次要字色；开（列表 / 单曲 / 随机）= 浅底 + 主字色
+    pri func paint_loop(int mode) {
+        Theme th = SDL3.getTheme()
+        bool on = mode != pl.LOOP_OFF
+        btnLoop.set_bg_color(if on then th.bgHover else th.bgAlt)
+        btnLoop.set_image_tint(if on then th.txt else th.txtDim)
+    }
+
+    // 当前这首的封面：队列来自结果表 ⇒ 用那一行自己的封面（同名歌有好几版，别张冠李戴）；否则按歌名歌手找 ✓
+    pri func cover_path(Player q, string title, string who): string {
+        if q.count() == 0 or title == "" { return "" }
+        int i = cur_index()
+        if i >= 0 and i < queueRows.len() and q.current_name().has(srow.rowname(queueRows[i])) { return covers.want(queueRows[i]) }
+        return covers.want_song(title, who)
+    }
+    func refresh_cover() {
+        if p is Player => q { covers.forget(pl.split_title(q.current_name()), pl.split_artist(q.current_name())) }
+        SDL3.markFrameRedraw()
+    }
+    pri func draw_cover(Renderer r, float ox, float oy, float s) {
+        if p is Player => q {
+            string title = if q.count() == 0 then "" else pl.split_title(q.current_name())
+            string path = cover_path(q, title, pl.split_artist(q.current_name()))
+            if path == "" {
+                draw_disc(r, ox + s * 0.5, oy + s * 0.5, s * 0.5 - 2.0)
+                return
             }
+            // 条底色描一圈 ⇒ 探出去的那截和页面内容分得开
+            r.setColor(SDL3.getTheme().bgAlt)
+            r.fillRoundedRect(ox - 3.0, oy - 3.0, s + 6.0, s + 6.0, 17.0)
+            art.draw(r, path, title, ox, oy, s, 14.0)
         }
     }
 
@@ -1286,6 +1350,22 @@ export struct PlayerBar {
         SDL3.markFrameRedraw()
     }
 
+    // 歌词页 = 标题栏以下、播放条以上、导航右边的整块
+    pri func measure_lrc(): bool {
+        float w = strip.get_w() - NAV_W
+        float h = strip.get_y() - TITLE_H
+        if w < 300.0 { w = 300.0 }
+        if h < 200.0 { h = 200.0 }
+        if w == lrcW and h == lrcH { return false }
+        lrcW = w
+        lrcH = h
+        lastLrcTrack = "\x01"            // 宽度变了 ⇒ 折行重算 ✓
+        return true
+    }
+    // 窗口够宽才放左边的大封面；窄窗口把地方全让给字
+    pri func lrc_art_w(): float { return if lrcW >= 760.0 then lrcW * 0.40 else 0.0 }
+    pri func lrc_text_w(): float { return lrcW - lrc_art_w() - 40.0 }
+
     // 把意图落地（由 tick 调 ✓）：挂上/摘掉浮层（歌单 / 歌词 二选一 ✓）
     //   ⚠ 收起时必须真的 `remove`：容器遍历子控件**不看 `visible`** ✗
     //     留个看不见的浮层会把那一带的点击全吃掉 ✗✗
@@ -1306,11 +1386,18 @@ export struct PlayerBar {
                 box.remove(capSink)      // 摘掉登记员 ⇒ 下一帧渲染前框架清空捕获区 ⇒ 不再挡事件 ✓
             }
         }
+        if lrcOpen and wantLrc and measure_lrc() {
+            box.remove(lrcView)
+            box.remove(capSink)
+            box.add(capSink, {right: 0, bottom: BAR_TOTAL, w: lrcW, h: lrcH})
+            box.add(lrcView, {right: 0, bottom: BAR_TOTAL, w: lrcW, h: lrcH})
+        }
         if wantLrc != lrcOpen {
             lrcOpen = wantLrc
             if lrcOpen {
-                box.add(capSink, {right: 10, bottom: BAR_TOTAL + LIST_GAP, w: LRC_W, h: LRC_H})
-                box.add(lrcView, {right: 10, bottom: BAR_TOTAL + LIST_GAP, w: LRC_W, h: LRC_H})
+                measure_lrc()
+                box.add(capSink, {right: 0, bottom: BAR_TOTAL, w: lrcW, h: lrcH})
+                box.add(lrcView, {right: 0, bottom: BAR_TOTAL, w: lrcW, h: lrcH})
             } else {
                 box.remove(lrcView)
                 box.remove(capSink)
@@ -1319,9 +1406,9 @@ export struct PlayerBar {
         // 外层盒子也要跟着长高：容器按 92 排版的话，浮层放不下会被压掉 ✗
         //   （布局每帧 relayout ✓ ⇒ 改完高度下一帧就生效、表格自动让位 ✓）
         //   ⚠ 只在**高度真的变了**时才 set/刷帧 ✗ —— 否则浮层开着就每拍白刷一次 ✓（本文件一贯纪律 ✓）
-        float h = 92.0
-        if popOpen { h = 92.0 + LIST_H + 4.0 }
-        eif lrcOpen { h = 92.0 + LRC_H + 4.0 }
+        float h = BAR_TOTAL
+        if popOpen { h = BAR_TOTAL + LIST_H + LIST_GAP }
+        eif lrcOpen { h = BAR_TOTAL + lrcH }
         if h != lastBoxH {
             lastBoxH = h
             box.set_size(0.0, h)
@@ -1569,7 +1656,7 @@ export struct PlayerBar {
     //   ⚠ 条高随悬停 8 → 12（缓动 ✓）—— 想加效果又**不想动布局**时，"在画布里长粗"是零成本 ✓
 
     // 进度条当前粗细（**只此一处定义**：画与"点没点在条上"共用 ✓ 见 draw_seek / on_seek_bar）
-    func seek_bar_h(): float { return 8.0 + 4.0 * hoverEase }
+    func seek_bar_h(): float { return 5.0 + 3.0 * hoverEase }
 
     // 画布内坐标 y 落在"进度条那一条"上吗（★ 2026-10-11：点击要**先过这道闸门**才跳转 ✓）
     //   ⚠ 画布是**整行高**（BAR_H=52），条子只占中间 8~12px ⇒ 不判的话"条子上方/下方那一大片"
@@ -1585,10 +1672,6 @@ export struct PlayerBar {
     func draw_seek(Renderer r, float ox, float oy, float cw, float ch, float ratio, bool playing) {
         if cw <= 2.0 or ch <= 2.0 { return }
         Theme th = SDL3.getTheme()
-        bool dk = th.name == "dark"
-        Color cTrk = if dk then #3A4050FF else #D5D9E0FF
-        Color cHi = if dk then #4A5060FF else #EBEEF3FF
-        Color cTop = if dk then #74B8FFFF else #5FA0ECFF
         float ar = _float(SDL3.colorR(th.accent)) / 255.0
         float ag = _float(SDL3.colorG(th.accent)) / 255.0
         float ab = _float(SDL3.colorB(th.accent)) / 255.0
@@ -1598,38 +1681,15 @@ export struct PlayerBar {
         float rt = ratio
         if rt < 0.0 { rt = 0.0 }
         if rt > 1.0 { rt = 1.0 }
-        prgb.drawBar(r, ox, by, cw, bh, rt, cTrk, th.accent)   // ① 底（含已播段 ✓）
-        r.setColor(cHi)                                        // ② 上缘高光
-        r.fillRoundedRect(ox + rad, by + bh * 0.20, cw - rad * 2.0, bh * 0.26, bh * 0.13)
+        r.setColor(th.bgHover)
+        r.fillRoundedRect(ox, by, cw, bh, rad)
         float fw = cw * rt
         if fw < bh { fw = bh }
         if rt > 0.0 {
-            r.setColor(cTop)                                    // ③ 伪渐变（上半档更亮 ✓）
-            r.fillRoundedRect(ox + rad * 0.35, by + bh * 0.16, fw - rad * 0.7, bh * 0.34, bh * 0.17)
-        }
-        if playing and fw > 8.0 {                                    // ④ 扫光（播放中才有 ✓）
-            float band = fw * 0.34
-            if band < 20.0 { band = 20.0 }
-            float l = ox + fw * (sweep * 1.7 - 0.35)                 // -0.35..1.35 ⇒ 左外进、右外出 ✓
-            float rr = l + band
-            if l < ox { l = ox }                                     // ★ 夹到已播段里（别溢到未播区 ✗）
-            if rr > ox + fw { rr = ox + fw }
-            if rr - l > 1.0 {
-                r.setColor(#FFFFFF40)
-                r.fillRoundedRect(l, by, rr - l, bh, rad)
-            }
-        }
-        if rt > 0.0 {                                                // ⑤ 头（白心 + 蓝环 + 呼吸光晕 ✓）
-            float hx = ox + fw
-            float hy = by + rad
-            float pulse = 0.5 + 0.5 * maths.sin(fxT * 2.6)
-            float glow = rad * (if playing then 1.15 + 1.25 * pulse else 1.5)
-            r.setColorFloat(ar, ag, ab, 0.32)
-            r.fillCircle(hx, hy, glow)
-            r.setColor(#FFFFFFFF)
-            r.fillCircle(hx, hy, rad * 0.88)
             r.setColor(th.accent)
-            r.fillCircle(hx, hy, rad * 0.42)
+            r.fillRoundedRect(ox, by, fw, bh, rad)
+            r.setColor(skin.pop())
+            r.fillCircle(ox + fw, by + rad, rad + 2.5 + 1.5 * hoverEase)
         }
         if clickFx >= 0.0 {                                          // ⑥ 点击涟漪（两圈描边 ✓）
             float rx = ox + cw * clickFx
@@ -1658,16 +1718,16 @@ export struct PlayerBar {
         r.drawCircle(cx, cy, rad * 0.88)
         r.drawCircle(cx, cy, rad * 0.74)
         r.drawCircle(cx, cy, rad * 0.60)
-        r.setColor(#3C82DCFF)                       // 中心标签（固定主题蓝 ⇒ 不引主题依赖 ✓）
+        r.setColor(skin.pop())                       // 中心标签 = 主题点缀色
         r.fillCircle(cx, cy, rad * 0.40)
         r.setColor(#00000066)
         r.fillCircle(cx, cy, rad * 0.09)            // 中心孔
         float a = discAngle * 3.14159265 / 180.0
         float ca = maths.cos(a)
         float sa = maths.sin(a)
-        r.setColor(#FFFFFF66)
+        r.setColor(#FFFFFF44)
         r.drawLine(cx + ca * rad * 0.44, cy + sa * rad * 0.44, cx + ca * rad * 0.84, cy + sa * rad * 0.84)
-        r.fillCircle(cx + ca * rad * 0.84, cy + sa * rad * 0.84, rad * 0.11)
+        r.fillCircle(cx + ca * rad * 0.84, cy + sa * rad * 0.84, rad * 0.06)
         r.setColor(#FFFFFF33)
         r.fillCircle(cx - ca * rad * 0.66, cy - sa * rad * 0.66, rad * 0.07)
         // ★ 播放中再加两层（2026-10-07 ✓）：
@@ -1703,14 +1763,14 @@ export struct PlayerBar {
 //     （这些符号只写在注释里 ✓ —— 注释不参与渲染 ✓）
 func song_text(Player q): string {
     // ★ 2026-10-09 改（队列来源变成"界面那张表"）：空队列时的提示也跟着换 ✓
-    if q.count() == 0 { return "双击表格里的一首就能听（没下过的会边下边播）" }
+    if q.count() == 0 { return "还没在放歌" }
     return pl.split_title(q.current_name())
 }
 
 //   ★ 2026-10-21：边下边播 / 缓冲中的提示**不再占歌手行**（用户要求）——
 //     改由 `stream_hint()` 返回、画在进度条下面（见 seekBar.on_draw ✓）
 func artist_text(Player q): string {
-    if q.count() == 0 { return "下几首就有得听了（也可以双击表格里的一首）" }
+    if q.count() == 0 { return "双击一首就能听" }
     // ★ 2026-10-16：把**最近一次失败原因**显示出来 —— 字段 `err` 一直都有（打开失败 / 流建不起来 /
     //   "这首正在下载窗口里下着" 都会写它 ✓），但界面上从来没有显示它的地方 ✗✗
     //   ⇒ 用户看到的就是"点了播放、只有歌名、不出声、也没任何提示"，纯粹莫名其妙 ✗（实测反馈 ✓）
@@ -1723,12 +1783,12 @@ func artist_text(Player q): string {
 
 // 进度条下面的边下边播提示（"" = 没在流 ⇒ 不画 ✓）
 //   · 缓冲中等候：说明“够了自动接着播”（原来这条也在歌手行 ✗）
-//   · 正常流：已下百分比 + “下完就能随便拖”
+//   · 正常流：已下百分比
 func stream_hint(Player q): string {
     if not q.is_streaming() { return "" }
     int pct = _int(q.buf_ratio() * 100.0)
     if q.is_waiting() { return "缓冲中 " + _str(pct) + "%（够了自动接着播）" }
-    return "边下边播 " + _str(pct) + "%（下完就能随便拖）"
+    return "边下边播 " + _str(pct) + "%"
 }
 
 // 工厂：建条（自带扫目录 ✓；**不**替宿主加进布局 —— 加哪儿是宿主的事 ✓）

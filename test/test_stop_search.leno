@@ -60,12 +60,7 @@ main() {
     var busy = SDL3.createProgressBar({h: 6, show_text: false})
     var page = spg.create_search_page("", lyric, busy)
     page.set_workers(fake_search, fake_probe)
-    page.make_search_row()
-    var srcRow = SDL3.createHBox({h: 28})
-    page.build_sources_into(srcRow)
-    page.make_action_row()
-    page.make_table()
-    page.make_status_row()
+    page.make_page()
     page.set_instant_search(false)
 
     page.start_search("晴天")

@@ -12,7 +12,7 @@
       "grow": 1,
       "shrink": 1,
       "align": 3,
-      "tabs": ["下载", "界面", "缓存", "目录", "导入", "音源"],
+      "tabs": ["下载", "界面", "缓存", "目录", "导入", "封面", "音源"],
       "active": 0,
       "show_header": true,
       "border": false,
@@ -91,7 +91,7 @@
                       "children": [
                         {"type": "Label", "text": "下载文件名顺序", "font_size": 13, "grow": 1, "shrink": 1, "align": 1, "text_align": 0, "h": 24},
                         {"id": "comboNameOrder", "type": "ComboBox", "basis": 170, "grow": 0, "shrink": 0, "align": 3, "h": 30, "font_size": 13, "item_h": 26, "items": ["歌名 - 歌手", "歌手 - 歌名"], "tip": "对**新下载**生效；已下载的文件可用右边的「批量改名」"},
-                        {"id": "btnRename", "type": "Button", "text": "批量改名…", "style": "dark", "basis": 110, "grow": 0, "shrink": 0, "align": 3, "h": 30, "font_size": 12, "tip": "把**历史记录里**的已下载文件改成上面选的顺序（同名 .lrc / .lrcx 一起改）"}
+                        {"id": "btnRename", "type": "Button", "text": "批量改名…", "bg_color": "@bg_hover", "text_color": "@txt", "hover_color": "@sep", "basis": 110, "grow": 0, "shrink": 0, "align": 3, "h": 30, "font_size": 12, "tip": "把**历史记录里**的已下载文件改成上面选的顺序（同名 .lrc / .lrcx 一起改）"}
                       ]
                     },
                     {
@@ -138,7 +138,9 @@
                   "pad_y": 0,
                   "spacing": 6,
                   "children": [
-                    {"id": "ckDark", "type": "CheckBox", "text": "黑夜模式（深色界面）", "font_size": 13, "align": 1, "tip": "整个界面切成深色配色（标题栏 / 表格 / 播放条 / 设置等一并生效）；保存后立即切换"},
+                    {"type": "Label", "text": "配色", "font_size": 13, "align": 3, "h": 22},
+                    {"id": "skinRow", "type": "HBox", "align": 3, "h": 96, "pad_x": 0, "pad_y": 0, "spacing": 0, "children": []},
+                    {"id": "ckDark", "type": "CheckBox", "text": "黑夜模式（深色界面）", "font_size": 13, "align": 0, "tip": "整个界面切成深色配色（标题栏 / 表格 / 播放条 / 设置等一并生效）；保存后立即切换"},
                     {
                       "type": "HBox",
                       "align": 3,
@@ -152,8 +154,8 @@
                       ]
                     },
                     {"id": "lblSysScale", "type": "Label", "text": "", "font_size": 11, "text_color": "@txt_dim", "align": 3, "h": 18},
-                    {"id": "ckTray", "type": "CheckBox", "text": "启用系统托盘（图标 + 菜单）", "font_size": 13, "align": 1, "tip": "启动时创建托盘图标：右键弹菜单（显示主窗口 / 打开下载窗口 / 退出）；改动重启后生效"},
-                    {"id": "ckCloseTray", "type": "CheckBox", "text": "关闭时最小化到托盘（而不退出）", "font_size": 13, "align": 1, "tip": "点 ✕ 时窗口收进托盘而不是退出程序（需启用托盘；托盘创建失败时自动退回退出）；改动重启后生效"}
+                    {"id": "ckTray", "type": "CheckBox", "text": "启用系统托盘（图标 + 菜单）", "font_size": 13, "align": 0, "tip": "启动时创建托盘图标：右键弹菜单（显示主窗口 / 打开下载窗口 / 退出）；改动重启后生效"},
+                    {"id": "ckCloseTray", "type": "CheckBox", "text": "关闭时最小化到托盘（而不退出）", "font_size": 13, "align": 0, "tip": "点 ✕ 时窗口收进托盘而不是退出程序（需启用托盘；托盘创建失败时自动退回退出）；改动重启后生效"}
                   ]
                 }
               ]
@@ -197,10 +199,10 @@
                       "spacing": 8,
                       "children": [
                         {"id": "editCache", "type": "Edit", "grow": 1, "shrink": 1, "align": 3, "h": 28, "font_size": 12, "tip": "留空 = 跟随输出目录下的 试听缓存；也可以选别的目录（如 D:\\LenoMusicCache）"},
-                        {"id": "btnPickCache", "type": "Button", "text": "选择…", "style": "dark", "basis": 76, "grow": 0, "shrink": 0, "align": 3, "h": 28, "font_size": 12},
-                        {"id": "btnDefCache", "type": "Button", "text": "默认", "style": "dark", "basis": 60, "grow": 0, "shrink": 0, "align": 3, "h": 28, "font_size": 12},
-                        {"id": "btnOpenCache", "type": "Button", "text": "打开", "style": "dark", "basis": 60, "grow": 0, "shrink": 0, "align": 3, "h": 28, "font_size": 12, "tip": "在文件管理器里打开当前缓存目录"},
-                        {"id": "btnClearCache", "type": "Button", "text": "清空", "style": "dark", "basis": 60, "grow": 0, "shrink": 0, "align": 3, "h": 28, "font_size": 12, "tip": "删除缓存目录里的文件（不动手动下载目录）"}
+                        {"id": "btnPickCache", "type": "Button", "text": "选择…", "bg_color": "@bg_hover", "text_color": "@txt", "hover_color": "@sep", "basis": 76, "grow": 0, "shrink": 0, "align": 3, "h": 28, "font_size": 12},
+                        {"id": "btnDefCache", "type": "Button", "text": "默认", "bg_color": "@bg_hover", "text_color": "@txt", "hover_color": "@sep", "basis": 60, "grow": 0, "shrink": 0, "align": 3, "h": 28, "font_size": 12},
+                        {"id": "btnOpenCache", "type": "Button", "text": "打开", "bg_color": "@bg_hover", "text_color": "@txt", "hover_color": "@sep", "basis": 60, "grow": 0, "shrink": 0, "align": 3, "h": 28, "font_size": 12, "tip": "在文件管理器里打开当前缓存目录"},
+                        {"id": "btnClearCache", "type": "Button", "text": "清空", "bg_color": "@bg_hover", "text_color": "@txt", "hover_color": "@sep", "basis": 60, "grow": 0, "shrink": 0, "align": 3, "h": 28, "font_size": 12, "tip": "删除缓存目录里的文件（不动手动下载目录）"}
                       ]
                     },
                     {"id": "lblCacheInfo", "type": "Label", "text": "", "font_size": 11, "text_color": "@txt_dim", "align": 3, "h": 18},
@@ -370,6 +372,101 @@
               ]
             }
           ]
+        },
+        {
+          "type": "VBox",
+          "pad_x": 0,
+          "pad_y": 6,
+          "spacing": 0,
+          "children": [
+            {
+              "type": "ScrollView",
+              "w": 520,
+              "h": 292,
+              "basis": 0,
+              "grow": 1,
+              "shrink": 1,
+              "align": 3,
+              "border": false,
+              "bar_w": 8,
+              "fit_w": true,
+              "fit_h": true,
+              "bg_color": "#00000000",
+              "children": [
+                {
+                  "type": "VBox",
+                  "pad_x": 4,
+                  "pad_y": 0,
+                  "spacing": 6,
+                  "children": [
+                    {"id": "ckScrape", "type": "CheckBox", "text": "平台没给封面时，自动去其它音源找一张", "font_size": 13, "align": 0, "tip": "按歌名 + 歌手找，只采用对得上的；对不上就留空，不乱配图"},
+                    {"type": "Label", "text": "用 AI 画封面（可不填）", "font_size": 13, "align": 3, "h": 26},
+                    {"type": "Label", "text": "填一个兼容 OpenAI 生图接口的服务。只有你在「换封面」里点了生成才会调用，费用由你的服务商收取。会发送歌名、专辑名和风格描述。", "font_size": 11, "text_color": "@txt_dim", "wrap": true, "align": 3, "id": "lblAiHint"},
+                    {
+                      "type": "HBox",
+                      "align": 3,
+                      "h": 34,
+                      "pad_x": 0,
+                      "pad_y": 0,
+                      "spacing": 10,
+                      "children": [
+                        {"type": "Label", "text": "接口地址", "font_size": 13, "basis": 110, "grow": 0, "shrink": 0, "align": 1, "text_align": 0, "h": 24},
+                        {"id": "editAiUrl", "type": "Edit", "grow": 1, "shrink": 1, "align": 3, "h": 30, "font_size": 12, "placeholder": "https://api.openai.com/v1", "tip": "不用写 /images/generations；除本机地址外必须是 https"}
+                      ]
+                    },
+                    {
+                      "type": "HBox",
+                      "align": 3,
+                      "h": 34,
+                      "pad_x": 0,
+                      "pad_y": 0,
+                      "spacing": 10,
+                      "children": [
+                        {"type": "Label", "text": "模型名", "font_size": 13, "basis": 110, "grow": 0, "shrink": 0, "align": 1, "text_align": 0, "h": 24},
+                        {"id": "editAiModel", "type": "Edit", "grow": 1, "shrink": 1, "align": 3, "h": 30, "font_size": 12, "placeholder": "服务商给的生图模型名", "tip": "照服务商文档填写"}
+                      ]
+                    },
+                    {
+                      "type": "HBox",
+                      "align": 3,
+                      "h": 34,
+                      "pad_x": 0,
+                      "pad_y": 0,
+                      "spacing": 10,
+                      "children": [
+                        {"type": "Label", "text": "密钥", "font_size": 13, "basis": 110, "grow": 0, "shrink": 0, "align": 1, "text_align": 0, "h": 24},
+                        {"id": "editAiKey", "type": "Edit", "grow": 1, "shrink": 1, "align": 3, "h": 30, "font_size": 12, "placeholder": "只存在本机，不会写进 settings.json", "tip": "也可以用环境变量 LENOMUSIC_AI_KEY 提供，那样不落盘"}
+                      ]
+                    },
+                    {
+                      "type": "HBox",
+                      "align": 3,
+                      "h": 34,
+                      "pad_x": 0,
+                      "pad_y": 0,
+                      "spacing": 10,
+                      "children": [
+                        {"type": "Label", "text": "风格描述", "font_size": 13, "basis": 110, "grow": 0, "shrink": 0, "align": 1, "text_align": 0, "h": 24},
+                        {"id": "editAiStyle", "type": "Edit", "grow": 1, "shrink": 1, "align": 3, "h": 30, "font_size": 12, "placeholder": "留空用默认；例：水彩、低饱和、大面积留白", "tip": "会拼进每次生成的描述里"}
+                      ]
+                    },
+                    {
+                      "type": "HBox",
+                      "align": 3,
+                      "h": 34,
+                      "pad_x": 0,
+                      "pad_y": 0,
+                      "spacing": 10,
+                      "children": [
+                        {"id": "lblCoverCache", "type": "Label", "text": "", "font_size": 12, "text_color": "@txt_dim", "grow": 1, "shrink": 1, "align": 1, "text_align": 0, "h": 24},
+                        {"id": "btnClearCover", "type": "Button", "text": "清空封面缓存", "bg_color": "@bg_hover", "text_color": "@txt", "hover_color": "@sep", "basis": 120, "grow": 0, "shrink": 0, "align": 3, "h": 30, "font_size": 12}
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
         }
       ]
     },
@@ -384,8 +481,8 @@
       "align": 3,
       "children": [
         {"type": "Label", "text": "", "grow": 1, "shrink": 1, "h": 10, "w": 10},
-        {"id": "btnSetReset", "type": "Button", "text": "恢复默认", "style": "dark", "basis": 100, "grow": 0, "shrink": 0, "align": 3, "h": 32, "font_size": 13},
-        {"id": "btnSetCancel", "type": "Button", "text": "取消", "style": "dark", "basis": 90, "grow": 0, "shrink": 0, "align": 3, "h": 32, "font_size": 13},
+        {"id": "btnSetReset", "type": "Button", "text": "恢复默认", "bg_color": "@bg_hover", "text_color": "@txt", "hover_color": "@sep", "basis": 100, "grow": 0, "shrink": 0, "align": 3, "h": 32, "font_size": 13},
+        {"id": "btnSetCancel", "type": "Button", "text": "取消", "bg_color": "@bg_hover", "text_color": "@txt", "hover_color": "@sep", "basis": 90, "grow": 0, "shrink": 0, "align": 3, "h": 32, "font_size": 13},
         {"id": "btnSetSave", "type": "Button", "text": "保存", "style": "primary", "basis": 90, "grow": 0, "shrink": 0, "align": 3, "h": 32, "font_size": 13}
       ]
     }

@@ -2,14 +2,15 @@
   "id": "searchFilterRow",
   "type": "HBox",
   "align": 3,
-  "h": 30,
+  "h": 32,
   "pad_x": 0,
   "pad_y": 0,
   "spacing": 8,
   "children": [
-    {"type": "Label", "text": "筛选", "font_size": 13, "grow": 0, "shrink": 0, "align": 1, "text_align": 0, "h": 20},
-    {"id": "editSearchFilter", "type": "Edit", "grow": 1, "shrink": 1, "align": 3, "h": 28, "font_size": 12, "border": true, "placeholder": "输入歌名 / 歌手 / 专辑…", "tip": "按歌名 / 歌手 / 专辑过滤；空格分隔多个词（都要命中）；可写 歌手:周杰伦、专辑:xxx、歌名:xxx"},
-    {"id": "btnClearFilter", "type": "Button", "text": "清除筛选", "style": "dark", "basis": 72, "grow": 0, "shrink": 0, "align": 3, "h": 28, "font_size": 12},
-    {"id": "btnAgg", "type": "Button", "text": "按歌曲聚合", "style": "dark", "basis": 92, "grow": 0, "shrink": 0, "align": 3, "h": 28, "font_size": 12, "tip": "同一首歌的多平台结果合并为一行：来源列列出全部平台，格式列显示其中最好音质；播放/下载用该行 ✓"}
+    {"id": "editSearchFilter", "type": "Edit", "grow": 1, "shrink": 1, "align": 3, "h": 32, "font_size": 13, "radius": 9, "border": true, "placeholder": "在结果里筛选：歌名 / 歌手 / 专辑", "tip": "空格分隔多个词（都要命中）；可写 歌手:周杰伦、专辑:xxx、歌名:xxx"},
+    {"id": "btnClearFilter", "type": "Button", "text": "清除", "bg_color": "@bg_alt", "text_color": "@txt", "hover_color": "@bg_hover", "basis": 52, "grow": 0, "shrink": 0, "align": 3, "h": 32, "font_size": 13},
+    {"id": "btnAgg", "type": "Button", "text": "合并同歌", "bg_color": "@bg_alt", "text_color": "@txt", "hover_color": "@bg_hover", "basis": 84, "grow": 0, "shrink": 0, "align": 3, "h": 32, "font_size": 13, "tip": "同一首歌的多平台结果合并为一项，取其中最好的音质"},
+    {"id": "btnSelAll", "type": "Button", "text": "全选", "bg_color": "@bg_alt", "text_color": "@txt", "hover_color": "@bg_hover", "basis": 56, "grow": 0, "shrink": 0, "align": 3, "h": 32, "font_size": 13},
+    {"id": "btnSelNone", "type": "Button", "text": "全不选", "bg_color": "@bg_alt", "text_color": "@txt", "hover_color": "@bg_hover", "basis": 66, "grow": 0, "shrink": 0, "align": 3, "h": 32, "font_size": 13}
   ]
 }

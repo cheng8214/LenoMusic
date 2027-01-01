@@ -1,0 +1,167 @@
+// skin.leno — 界面主题：几套配色 + 明暗，统一从这里取
+//
+// 框架的 Theme 是一张颜色表，控件与 .ui 的 @token 都读它 ⇒ 换主题 = 换这张表 + 重刷一遍 ✓
+//   · `name` 仍只用 "light" / "dark"：老代码用它判断明暗（见 player_bar.is_dark）
+//   · Theme 里没有"点缀色"，由本模块的 pop() 给（播放进度、角标、选中小标记用，面积要小 ✓）
+//   · .ui 片段（load_ui_fragment）没有自己的窗口，换主题时要各自重刷 ⇒ 用 track() 登记 ✓
+import SDL3
+import "sdl_font" as fnt
+use SDL3.(Theme, Color, UiWindow, Button, TabControl, Font)
+
+export const string DEFAULT_ID = "ink"
+
+// 一套配色：底 / 次底 / 输入 / 悬停 / 选中 / 边线 / 主字 / 次字 / 强调 / 强调上的字 / 点缀 / 点缀上的字
+struct SkinPalette {
+    Color bg = 0
+    Color alt = 0
+    Color input = 0
+    Color hover = 0
+    Color sel = 0
+    Color line = 0
+    Color txt = 0
+    Color dim = 0
+    Color accent = 0
+    Color on = 0
+    Color pop = 0
+    Color popOn = 0
+}
+
+Color g_pop = #E3C94AFF
+Color g_popOn = #1D1D1BFF
+string g_id = DEFAULT_ID
+Dict[string, UiWindow] g_frags = {}
+
+export func ids(): Array[string] { return ["ink", "mist", "pine", "rose", "plum", "classic"] }
+export func names(): Array[string] { return ["墨色", "雾蓝", "松烟", "暮粉", "黛紫", "经典蓝"] }
+export func index_of(string id): int {
+    Array[string] xs = ids()
+    for xs.len() to i { if xs[i] == id { return i } }
+    return 0
+}
+export func valid(string id): string { return ids()[index_of(id)] }
+
+func palette(string id, bool dark): SkinPalette {
+    switch id {
+        case "mist" {
+            if dark { return new SkinPalette(bg = #12171DFF, alt = #1A2129FF, input = #161C23FF, hover = #26303BFF, sel = #21364AFF, line = #2C3743FF, txt = #E6ECF2FF, dim = #93A4B5FF, accent = #8FB6DBFF, on = #0F1A25FF, pop = #E9A583FF, popOn = #2A1409FF) }
+            return new SkinPalette(bg = #F8FAFCFF, alt = #EDF1F6FF, input = #FFFFFFFF, hover = #DFE6EEFF, sel = #DAE6F2FF, line = #D3DCE6FF, txt = #1A2430FF, dim = #5C6B7CFF, accent = #33597FFF, on = #FFFFFFFF, pop = #E9A583FF, popOn = #2A1409FF)
+        }
+        case "pine" {
+            if dark { return new SkinPalette(bg = #131816FF, alt = #1B2320FF, input = #171E1BFF, hover = #27332EFF, sel = #20392FFF, line = #2C3A34FF, txt = #E6EEE9FF, dim = #93A69CFF, accent = #84C4AAFF, on = #0B211AFF, pop = #DDBF70FF, popOn = #261C06FF) }
+            return new SkinPalette(bg = #F8FAF8FF, alt = #EBF0ECFF, input = #FFFFFFFF, hover = #DCE5DEFF, sel = #D6E7DDFF, line = #D1DCD4FF, txt = #18231DFF, dim = #58685EFF, accent = #2C6350FF, on = #FFFFFFFF, pop = #D9B965FF, popOn = #261C06FF)
+        }
+        case "rose" {
+            if dark { return new SkinPalette(bg = #1A1416FF, alt = #241B1EFF, input = #1F1719FF, hover = #35282CFF, sel = #452730FF, line = #3D2E33FF, txt = #F3EAECFF, dim = #B09BA1FF, accent = #D995A5FF, on = #331019FF, pop = #E7B7A0FF, popOn = #32180CFF) }
+            return new SkinPalette(bg = #FCF9F9FF, alt = #F5EDEEFF, input = #FFFFFFFF, hover = #EBDFE1FF, sel = #F3DDE2FF, line = #E4D6D9FF, txt = #2A1C20FF, dim = #715C64FF, accent = #8E3F55FF, on = #FFFFFFFF, pop = #E7B7A0FF, popOn = #32180CFF)
+        }
+        case "plum" {
+            if dark { return new SkinPalette(bg = #16141CFF, alt = #1F1C28FF, input = #1A1822FF, hover = #2E2A3BFF, sel = #342C4FFF, line = #373246FF, txt = #ECE9F4FF, dim = #A29BB5FF, accent = #B9A9ECFF, on = #1D1438FF, pop = #9FCFB9FF, popOn = #0E241AFF) }
+            return new SkinPalette(bg = #FAF9FCFF, alt = #F0EEF6FF, input = #FFFFFFFF, hover = #E4E0EEFF, sel = #E3DDF4FF, line = #DAD5E6FF, txt = #1F1B2BFF, dim = #645D76FF, accent = #574590FF, on = #FFFFFFFF, pop = #9FCFB9FF, popOn = #0E241AFF)
+        }
+    }
+    if dark { return new SkinPalette(bg = #161615FF, alt = #20201EFF, input = #1B1B1AFF, hover = #2D2D2AFF, sel = #39361FFF, line = #353530FF, txt = #EFEEE9FF, dim = #A09F97FF, accent = #EFECE0FF, on = #1A1A18FF, pop = #E0C95AFF, popOn = #1D1A08FF) }
+    return new SkinPalette(bg = #FAFAF9FF, alt = #F0F0EEFF, input = #FFFFFFFF, hover = #E5E5E1FF, sel = #ECE8D2FF, line = #DCDCD7FF, txt = #1D1D1BFF, dim = #67675FFF, accent = #1F1F1DFF, on = #FFFFFFFF, pop = #E3C94AFF, popOn = #1D1A08FF)
+}
+
+// 经典蓝 = 改版前的配色，一个值都没动（给习惯老样子的用户）
+export func build(string id, bool dark): Theme {
+    Theme t = if dark then SDL3.darkTheme() else SDL3.lightTheme()
+    if id == "classic" { return t }
+    SkinPalette p = palette(id, dark)
+    t.bg = p.bg
+    t.bgAlt = p.alt
+    t.bgInput = p.input
+    t.bgHover = p.hover
+    t.bgSel = p.sel
+    t.bgZebra = p.bg
+    t.bgHeader = p.alt
+    t.txt = p.txt
+    t.txtInput = p.txt
+    t.txtOnAccent = p.on
+    t.txtDim = p.dim
+    t.txtHeader = p.dim
+    t.accent = p.accent
+    t.accentFocus = SDL3.mixhl(p.accent, p.hover, 0.18)
+    t.accentBright = p.accent
+    t.border = p.line
+    t.sep = p.line
+    t.sb = p.dim
+    t.btnPrimary = p.accent
+    t.btnDanger = if dark then #E58A84FF else #B93A34FF
+    t.btnSuccess = p.accent
+    t.btnWarning = p.pop
+    t.btnDark = p.hover
+    t.tipBg = p.input
+    t.tipTxt = p.txt
+    t.tipBrd = p.line
+    t.toastBg = if dark then p.hover else p.txt
+    t.toastTxt = if dark then p.txt else p.bg
+    t.toastBrd = p.line
+    return t
+}
+
+// 切到某套主题（只改全局表；控件重刷由宿主的 apply_theme_all 统一做）
+export func activate(string id, bool dark): Theme {
+    g_id = valid(id)
+    if g_id == "classic" {
+        g_pop = #3C82DCFF
+        g_popOn = #FFFFFFFF
+    } else {
+        SkinPalette p = palette(g_id, dark)
+        g_pop = p.pop
+        g_popOn = p.popOn
+    }
+    Theme t = build(g_id, dark)
+    SDL3.setTheme(t)
+    return t
+}
+
+export func current(): string { return g_id }
+export func pop(): int { return g_pop }
+export func pop_on(): int { return g_popOn }
+// 设置页画色卡用：[底, 强调, 点缀]
+export func swatch(string id, bool dark): Array[int] {
+    Theme t = build(id, dark)
+    return [t.bgAlt, t.accent, if id == "classic" then #3C82DCFF else palette(id, dark).pop]
+}
+
+// 标题用的字重：苹方有真正的中等字重；其它平台是仿粗，反而糊 ⇒ 用常规
+export func medium(): int { return if _os() == "macos" then fnt.STYLE_MEDIUM else 0 }
+export func strong_font(float size): Font { return fnt.acquireFontAuto(size, medium()) }
+
+// 按钮统一手感：去掉框架默认的投影和描边，靠底色深浅分主次
+export func soften(Button b) {
+    b.set_shadow(false)
+    b.set_border(false)
+    b.set_radius(9.0)
+}
+
+// 页签同理：选中的用浅底深字（框架默认是"强调色底 + 正文色字"，深强调色下看不清）
+func soften_tabs(TabControl t, Theme th) {
+    Array[string] names = []
+    Array[string] marks = []
+    for t.tab_count() to i { names.add(t.get_title(i)); marks.add(t.get_badge(i)) }
+    t.set({x: t.get_x(), y: t.get_y(), w: t.get_w(), h: t.get_h(), tabs: names, badges: marks, border: false, underline: false, tab_radius: 10.0,
+           bg_color: th.bg, tab_color: #00000000, active_color: th.bgHover, text_color: th.txtDim, active_text_color: th.txt})
+}
+
+func dress(UiWindow f, Theme t) {
+    for f.byId.keys() to k {
+        var w = f.byId.get(_str(k), null)
+        if w is Button => b { soften(b) }
+        if w is TabControl => tc { soften_tabs(tc, t) }
+    }
+}
+
+// 登记 .ui 片段；换主题时统一重刷它的 @token。同名的只留最新一份（设置页每次打开都重新载入）
+export func track(string name, UiWindow f) {
+    g_frags[name] = f
+    dress(f, SDL3.getTheme())
+}
+export func refresh(Theme t) {
+    for g_frags.keys() to k {
+        UiWindow f = g_frags[_str(k)]
+        f.applyTheme(t)
+        dress(f, t)
+    }
+}

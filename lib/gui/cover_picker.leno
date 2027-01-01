@@ -1,0 +1,227 @@
+// cover_picker.leno — 「换封面」浮层
+//   打开就去各音源刮一遍候选；也可以选本地图片，或用自己的 AI 接口生成一张
+//   选定的图按「歌名 + 歌手」记住 ⇒ 搜索结果、播放条、播放列表里都会换成它 ✓
+import SDL3
+import threads
+import "sdl_filedialog" as fdlg
+import "./skin.leno" as skin
+import "./cover_store.leno" as store
+import "./cover_view.leno" as cv
+import "../core/cover_art.leno" as ca
+import "../core/dl_engine.leno" as eng
+use SDL3.(Window, OverlayDialog, Renderer, Canvas, Button, Label, HBox, VBox, Font, Theme)
+use cv.CoverView
+use ca.AiConfig
+
+const float W = 620.0
+const float H = 438.0
+const float TILE = 104.0
+const float GAP = 12.0
+const int COLS = 5
+const int MAX_SHOW = 10
+
+OverlayDialog? g_dlg = null
+Window g_win
+Canvas g_board
+Label g_msg
+Button g_ai
+Button g_reset
+Font g_small
+Array[CoverView] g_arts = []
+Array[Array[string]] g_cands = []
+Channel? g_ch = null
+string g_title = ""
+string g_artist = ""
+string g_album = ""
+bool g_finding = false
+bool g_making = false
+int g_round = 0                     // 第几次打开：晚到的旧结果直接丢 ✓
+int g_hover = -1
+func(string):void g_done = null
+
+func scrape_worker(string title, string artist, string album, int round, any ch): bool {
+    Array[Array[string]] got = []
+    try { got = ca.scrape(title, artist, album, "", 6) } catch e { got = [] }
+    if ch is Channel => c { c.send(["cands", round, got]) }
+    return true
+}
+func ai_worker(string title, string artist, string album, int round, any ch): bool {
+    Array[string] r = ca.ai_generate(ca.load_ai(), title, artist, album)
+    if ch is Channel => c { c.send(["ai", round, r]) }
+    return true
+}
+
+// 候选 → 封面仓库认的行（带链接 ⇒ 按链接取图）
+func cand_row(Array[string] c): Array[string] {
+    return ["", c[ca.CAND_TITLE], c[ca.CAND_ARTIST], c[ca.CAND_ALBUM], "", "", "", "0", c[ca.CAND_SRC], "", c[ca.CAND_URL]]
+}
+
+func hit(float lx, float ly): int {
+    int col = _int(lx / (TILE + GAP))
+    int row = _int(ly / (TILE + 34.0))
+    if col < 0 or col >= COLS or row < 0 { return -1 }
+    if lx - _float(col) * (TILE + GAP) > TILE { return -1 }
+    int i = row * COLS + col
+    return if i < g_cands.len() and i < MAX_SHOW then i else -1
+}
+
+func draw_board(Renderer r, float ox, float oy, float cw, float ch) {
+    Theme th = SDL3.getTheme()
+    if g_cands.len() == 0 {
+        string s = if g_finding then "正在各平台找封面…" else "没找到像的封面，可以选本地图片，或用 AI 生成"
+        r.drawTextCentered(g_small, s, ox, cw, oy + ch * 0.5 - 10.0, th.txtDim)
+        return
+    }
+    for g_cands.len() to i {
+        if i >= MAX_SHOW { break }
+        Array[string] c = g_cands[i]
+        float x = ox + _float(i % COLS) * (TILE + GAP)
+        float y = oy + _float(i / COLS) * (TILE + 34.0)
+        if i == g_hover {
+            r.setColor(th.accent)
+            r.fillRoundedRect(x - 3.0, y - 3.0, TILE + 6.0, TILE + 6.0, 13.0)
+        }
+        while g_arts.len() <= i { g_arts.add(new CoverView()) }
+        g_arts[i].draw(r, store.want_remote(cand_row(c)), c[ca.CAND_TITLE], x, y, TILE, 10.0)
+        string alb = c[ca.CAND_ALBUM]
+        if alb == "" { alb = c[ca.CAND_ARTIST] }
+        if alb.len() > 7 { alb = alb.slice(0, 6) + "…" }
+        r.drawText(g_small, alb, x, y + TILE + 5.0, th.txtDim)
+    }
+}
+
+func finish(string msg) {
+    store.forget(g_title, g_artist)
+    if g_dlg is OverlayDialog => d { d.hide() }
+    if g_done != null { g_done(msg) }
+}
+
+func pick(int i) {
+    Array[string] c = g_cands[i]
+    // 候选小图已经在缓存里 ⇒ 直接用那份，不必再下一次
+    string have = store.want_remote(cand_row(c))
+    bool ok = if have != "" then ca.set_user_file(g_title, g_artist, have) else ca.set_user_url(g_title, g_artist, c[ca.CAND_URL])
+    if ok { finish("已换封面：" + g_title) } else { g_msg.set_text("这张没取下来，换一张试试") }
+}
+
+func pick_local() {
+    fdlg.showOpenFileDialog(g_win, func(Array[string] paths, int filter) {
+        if paths.len() == 0 { return }
+        if ca.set_user_file(g_title, g_artist, paths[0]) { finish("已用本地图片做封面：" + g_title) }
+        else { g_msg.set_text("这张用不了：只支持 12 MB 以内的 JPG / PNG"); SDL3.markFrameRedraw() }
+    }, {filters: [["图片", "jpg;jpeg;png"]]})
+}
+
+func make_ai() {
+    if g_making { return }
+    string bad = ca.ai_problem(ca.load_ai())
+    if bad != "" {
+        g_msg.set_text(bad)
+        SDL3.markFrameRedraw()
+        return
+    }
+    g_making = true
+    g_ai.set_text("生成中…")
+    g_msg.set_text("正在用你填的接口生成，通常要几十秒；可以先关掉，好了会自动换上")
+    threads.start(ai_worker, g_title, g_artist, g_album, g_round, g_ch)
+    SDL3.markFrameRedraw()
+}
+
+func build(Window win) {
+    g_win = win
+    g_ch = threads.channel(16)
+    g_small = SDL3.acquireFontAuto(12.5)
+    OverlayDialog d = SDL3.createOverlayDialog({w: W, h: H, title: "换封面"})
+    VBox body = SDL3.createVBox({x: 0, y: 0, w: 1, h: 1, pad_x: 24, pad_y: 14, spacing: 12})
+    g_board = SDL3.createCanvas({w: 568, h: 280, pad: 0, border: false, border_w: 0, focus_border: false, clip: false, cursor: 11})
+    g_board.on_draw(func(Renderer r, float ox, float oy, float cw, float ch) { draw_board(r, ox, oy, cw, ch) })
+    g_board.on_mouse_move(func(float lx, float ly) {
+        int h = hit(lx, ly)
+        if h != g_hover { g_hover = h; SDL3.markFrameRedraw() }
+    })
+    g_board.on_mouse_leave(func() { g_hover = -1; SDL3.markFrameRedraw() })
+    g_board.on_click(func(float lx, float ly, int btn) {
+        int i = hit(lx, ly)
+        if i >= 0 { pick(i) }
+    })
+    body.add(g_board, {grow: 1, shrink: 1, align: 3})
+    g_msg = SDL3.createLabel({text: "", font_size: 12.5, h: 20, truncate: 1})
+    body.add(g_msg, {grow: 0, shrink: 0, align: 3})
+    HBox row = SDL3.createHBox({h: 36, pad_x: 0, pad_y: 0, spacing: 10})
+    Button local = SDL3.createButton({w: 120, h: 36, text: "选本地图片…", font_size: 13})
+    local.on_click(func() { pick_local() })
+    g_ai = SDL3.createButton({w: 110, h: 36, text: "AI 生成一张", type: "primary", font_size: 13})
+    g_ai.on_click(func() { make_ai() })
+    g_reset = SDL3.createButton({w: 100, h: 36, text: "恢复默认", font_size: 13})
+    g_reset.on_click(func() {
+        ca.clear_user(g_title, g_artist)
+        finish("已恢复平台封面：" + g_title)
+    })
+    for [local, g_ai, g_reset] to b { skin.soften(b) }
+    row.add(local, {grow: 0, shrink: 0, align: 1})
+    row.add(g_ai, {grow: 0, shrink: 0, align: 1})
+    row.add(SDL3.createLabel({text: "", w: 10, h: 10}), {grow: 1, shrink: 1, align: 1})
+    row.add(g_reset, {grow: 0, shrink: 0, align: 1})
+    body.add(row, {grow: 0, shrink: 0, align: 3})
+    d.set_body(body)
+    win.addOverlayDialog(d)
+    d.on_close(func() { g_round = g_round })
+    g_dlg = d
+    g_local = local
+}
+Button g_local
+
+export func open(Window win, string title, string artist, string album, func(string):void done) {
+    if g_dlg == null { build(win) }
+    g_title = title
+    g_artist = artist
+    g_album = album
+    g_done = done
+    g_round = g_round + 1
+    g_cands = []
+    g_finding = true
+    Theme th = SDL3.getTheme()
+    g_board.set_bg_color(#00000000)
+    for [g_local, g_reset] to b { b.set_bg_color(th.bgHover); b.set_text_color(th.txt); b.set_hover_color(th.sep) }
+    g_ai.set_text(if g_making then "生成中…" else "AI 生成一张")
+    g_reset.set_enabled(true)
+    g_reset.set_visible(ca.has_user(title, artist))
+    g_msg.set_text("点一张就换上")
+    if g_dlg is OverlayDialog => d {
+        d.set_title("换封面 · " + title)
+        d.show()
+    }
+    threads.start(scrape_worker, title, artist, album, g_round, g_ch)
+    SDL3.markFrameRedraw()
+}
+
+export func is_open(): bool {
+    if g_dlg is OverlayDialog => d { return d.is_open() }
+    return false
+}
+
+export func tick() {
+    if g_ch is Channel => c {
+        var m = c.try_receive()
+        while m != null {
+            if m is Array => one {
+                string kind = _str(one[0])
+                bool mine = _int(one[1]) == g_round
+                if kind == "cands" and mine {
+                    g_cands = one[2] as Array[Array[string]]
+                    g_finding = false
+                } eif kind == "ai" {
+                    g_making = false
+                    g_ai.set_text("AI 生成一张")
+                    Array[string] r = one[2] as Array[string]
+                    if r[0] == "1" {
+                        store.forget_all()
+                        if mine { finish("AI 封面好了：" + g_title) } eif g_done != null { g_done("AI 封面好了") }
+                    } else { g_msg.set_text(r[1]) }
+                }
+                SDL3.markFrameRedraw()
+            }
+            m = c.try_receive()
+        }
+    }
+}
