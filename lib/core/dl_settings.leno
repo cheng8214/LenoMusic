@@ -104,7 +104,10 @@ export struct DlSettings {
     bool dark = false
     // ★ 2026-12-31：音源版本（"" = 跟随最新自动更新；非空 = 固定用该版本，如 "0.3.2"）
     //   设置页「音源」里选择；固定版本时启动不自动更新，避免把指定版本冲掉 ✓
-    string sourceVersion = ""
+string sourceVersion = ""
+    // ★ 2027-01-01：TLS 证书验证（issue #62）—— 默认关，老行为不变（opt-in）
+    //   开 ⇒ 所有 HTTP 客户端 setSSLVerify(true, true)；关 ⇒ 老口径 (false, false)
+    bool verifyTls = false
 }
 
 // 界面字号钳位（脏值回落 100 ✓）
@@ -313,6 +316,8 @@ export func load(): DlSettings {
         if m.has("dark") { s.dark = jsons.get_bool(m, "dark", s.dark) }
         // ★ 2026-12-31：音源固定版本（缺键 ⇒ 空 = 跟随最新自动更新 ✓）
         if m.has("sourceVersion") { s.sourceVersion = jsons.get_str(m, "sourceVersion", "") }
+        // ★ 2027-01-01：TLS 验证 opt-in（缺键 ⇒ 默认关，老配置照常能读 ✓）
+        if m.has("verifyTls") { s.verifyTls = jsons.get_bool(m, "verifyTls", s.verifyTls) }
     }
     return s
 }
@@ -354,9 +359,27 @@ export func save(DlSettings s): bool {
                                         importLimit: clamp_import_limit(s.importLimit),
                                         importWorkers: clamp_import_workers(s.importWorkers),
                                         dark: s.dark,
-                                        sourceVersion: s.sourceVersion})
+                                        sourceVersion: s.sourceVersion,
+                                        verifyTls: s.verifyTls})
     } catch e {
         return false
     }
+    return true
+}
+
+// TLS 验证策略唯一口径（issue #62，opt-in）：
+//   verifyTls=false（默认）⇒ [false, false] 老行为；true ⇒ [true, true]
+//   四个 HTTP 客户端共用这一份，不再各写各的 setSSLVerify(false, false) ✓
+export func ssl_verify_pair(bool verifyTls): Array[bool] {
+    if verifyTls { return [true, true] }
+    return [false, false]
+}
+
+// shell 命令路径安全（issue #62）：含双引号 / 换行的路径一律拒绝
+//   Windows 文件名本就不能含双引号 ⇒ 不误伤合法路径；空格与重音照常放行 ✓
+export func path_safe_for_shell(string path): bool {
+    if path.has("\\"") { return false }
+    if path.has("\n") { return false }
+    if path.has("\r") { return false }
     return true
 }
