@@ -35,6 +35,12 @@
 
 单文件内嵌图标、原生库和资源，首次运行解包到用户缓存目录。
 
+## Android 客户端
+
+仓库的 [android/](android/README.md) 目录提供一个原生 Kotlin + Jetpack Compose 的 Android 客户端：Material 3 界面、Media3 后台播放、并发多源检索、歌词与下载管理，并实现与桌面端理念一致的进程内音源插件宿主。
+
+Android 贡献目录**只随包发布加密的 .lmp 音源资产，不包含音源实现的原始源码、测试或协议资料**；宿主 ABI 与加密容器源码位于 android/source-plugin-api 和 android/plugin-bundle。构建与边界说明见 [android/README.md](android/README.md)。
+
 ## 从源码运行
 
 Intel 和 Apple Silicon Mac（macOS 15 及以上）可双击 `macos/build.command` 构建本机架构的 `LenoMusic.app`，详见 [macOS 构建说明](macos/README.md)。
