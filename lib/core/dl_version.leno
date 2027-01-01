@@ -11,7 +11,7 @@ import "WebNet" as net
 use net.(HttpClient, Response)
 import "./dl_settings.leno" as dlset
 
-export const APP_VERSION = "0.2.15.1"
+export const APP_VERSION = "0.2.16"
 
 // 服务端版本清单地址（gitee 为主，GitHub 备用；任一能读到即可 ✓）
 export const Array[string] VERSION_URLS = [

@@ -1,52 +1,65 @@
 // dl_about_win.leno — 「关于」页（SDL3 · ★ 2026-12-31 起改为**内容页 + 独立 .ui 片段**）
 //
 // 为什么改：用户要求设置/关于不要再弹浮层，且页面内部布局走 `.ui`（参考 Aria 的单窗口页面）。
-//   · 布局在 `lib/ui/page_about.ui`（一份 .ui：标题 / 版本 / 致谢 / 免责声明 / LenoLang 发行信息 / 关闭）
+//   · 布局在 `lib/ui/page_about.ui`（标题 / 版本 / 致谢 / 免责声明 / LenoLang 发行信息 / 关闭）
 //   · 本文件只管**动态文案**（版本号、致谢列表等常量）+ 链接点击 → 系统浏览器 + 关闭回调
 //   · 片段靠框架 `SDL3.load_ui_fragment` 载入，`UiWindow.mount(panel)` 挂进 pageAbout 占位 Panel ✓
 // 内容三块：这是什么 / 致谢 / 免责声明 —— 后两块的口径与 README 第八、九节**同一套**（改一处看另一处 ✓）
 import "SDL3" as SDL3
 import "Sys" as Sys          // 发行页链接点一下用系统浏览器打开
 import "../core/dl_version.leno" as ver  // ★ 2026-12-28：版本号唯一事实来源（CLI/标题栏/关于同源 ✓）
-use SDL3.(Panel, UiWindow, Theme, VBox)
+use SDL3.(Panel, UiWindow, Theme, VBox, Label, Color)
 
 const APP_VERSION = ver.APP_VERSION
 
 // ==================== LenoLang 发行信息（★ 2026-12-02 用户要求）====================
 //   "关于"里顺带介绍本应用所用的语言运行时最新发行版与下载入口 ✓
 //   ⚠ 版本号/下载地址是**公告里的原样**，发新版时改这一段即可（别散落在文案里 ✗）
-const LANG_VERSION = "0.5.3"
+const LANG_VERSION = "0.5.6"
 const Array[string] LANG_NOTES = [
-    "· 交叉打包：leno -p --pack-target=linux-x64 在 Windows 直接产 Linux ELF（反向同理），LenoIDE 打包选项可选平台",
-    "· LenoSDL3：修文字图集 alpha²（高 DPI 白字发灰发虚）；图集按 renderer 隔离、物理像素吸附 + 2px 字形间隔；新增 setAppId/setAppName 与 [pack] app_id",
-    "· 编译器：模块路径绝对化改走宽字符 API，修非中文 ACP 下中文路径 import 失败；字节码与模块缓存版本未变（旧 .lenb 可继续跑）",
-    "· 其它：Linux 工具链与右键文件管理器补齐；Windows/Linux miniaudio 重建（立体声在 7.1 设备上不上混）"
+    "· 内置 tls 模块（TLS 客户端 / 服务端 / SNI 探测，OpenSSL 运行期动态加载，含异步握手与 arecv）",
+    "· .lenm 模块包 v3：header 增加 FNV-1a64 body 校验和，截断/字节翻转/损坏可被拒载",
+    "· threads.select_channels 多通道等待、sock.recv / send 可选 per-call 超时与 select 感知 SSL 缓冲",
+    "· 模块 _unload 钩子、打包资源通配 path_join 混叠修复"
 ]
 const LANG_URL_SITE = "https://s4.v100.vip:19416/download.html"
-const LANG_URL_ZIP = "https://s4.v100.vip:19416/dlc/LenoLang-v0.5.3-win64.zip"
-const LANG_URL_GITEE = "https://gitee.com/cheng8214/LenoLang/releases/tag/v0.5.3"
-const LANG_URL_GITHUB = "https://github.com/cheng8214/LenoLang/releases/tag/v0.5.3"
+const LANG_URL_ZIP = "https://s4.v100.vip:19416/dlc/LenoLang-v0.5.6-win64.zip"
+const LANG_URL_GITEE = "https://gitee.com/cheng8214/LenoLang/releases/tag/v0.5.6"
+const LANG_URL_GITHUB = "https://github.com/cheng8214/LenoLang/releases/tag/v0.5.6"
 
-// ==================== 文案（写成常量 ⇒ 改字不用翻代码 ✓）====================
-// 致谢：**一行一位，要加人就加一行**（顺序 = 显示顺序 ✓）
-//   ⚠ 只写"能被核对的事实"（谁提供了什么）—— 不吹、不替别人认领 ✓
+// ★ 2027-01-01（用户要求）：所有贡献者 / 赞助者名字**显目加粗** ✓
+//   行首 `!` = 强调人名行；纯正红太刺眼 ⇒ 改用温润的**琥珀橙 #D35400**（深浅底都清楚 ✓）
+//   其余为普通说明行（顺序即显示顺序 ✓）
+const Color CREDIT_RED = #D35400FF
+
 const Array[string] CREDITS = [
     "· LenoLang / LenoSDL3 —— 语言运行时与 GUI 框架（cheng8214，Apache-2.0 许可）",
     "· 相关榜单和数据接口来源于网络",
     "· 酷我 / 网易云 / QQ音乐 / 酷狗 的公开接口，以及公开的第三方聚合接口 —— 数据来源",
     "· 代码与功能贡献（GitHub PR）：",
-    "  - tinystorm：macOS Intel 原生构建与应用打包（PR #31）",
-    "  - zimocode：系统托盘（PR #21）、Linux 任务栏应用身份（PR #27）、写标签遗漏专辑（Issue #18）",
-    "  - yxp1257：搜索框打字即搜（PR #26）",
-    "  - nodis：歌单批量导入、音乐库（查重 / 音质升级 / 整理迁移）、下载去重与后台继续下载等（PR #41）",
-    "  - wangjingjing-QV：修复双击同名歌曲仍播放上一版本（PR #42）",
-    "  - skywong-55：社区原生 macOS 客户端（Intel / Apple Silicon）与 LenoLang PR #10/#11/#12（ARM64 变参调用、回调 W^X、高分屏与原生标题栏）",
-    "  - dadada98hu：LenoLang macOS 原生模块 Universal 构建与 ARM64 FFI 修复（PR #8/#9）",
+    "!· tinystorm —— macOS Intel 原生构建与应用打包（PR #31）",
+    "!· zimocode —— 系统托盘（PR #21）、Linux 任务栏应用身份（PR #27）、循环随机专属图标（PR #61）、打包资源漏嵌修复（LenoLang PR #19）、写标签遗漏专辑（Issue #18）",
+    "!· yxp1257 —— 搜索框打字即搜（PR #26）、LenoSDL3 文字图集跨 renderer 修复（LenoLang PR #6）",
+    "!· nodis —— 歌单批量导入与音乐库（PR #41）、音质名称更具体（PR #55）、下载去重与后台继续下载",
+    "!· wangjingjing-QV —— 修复双击同名歌曲仍播放上一版本（PR #42）",
+    "!· gengjunfang —— Apple Silicon 原生构建（PR #52）",
+    "!· skywong-55 —— 社区原生 macOS 客户端（Intel / Apple Silicon，v0.2.15.1-mac.1）、macOS 托盘与 IME（PR #58）、静默单曲下载（PR #59）、LenoLang PR #10/#11/#12/#17/#18",
+    "!· Juste012 —— 法语 README（PR #63）、TLS 证书验证 opt-in 与 shell 路径安全（PR #65）、安全建议（Issue #62）",
+    "!· dadada98hu —— LenoLang macOS 原生模块 Universal 构建与 ARM64 FFI 修复（PR #8/#9）",
     "· 问题反馈与建议（GitHub Issues / 二创反馈）：",
-    "  - MirrorDraw：封面 / 歌词内嵌问题反馈（Issue #37）",
-    "  - 476477847lyf-byte：黑夜模式（深色界面）建议（Issue #33）",
-    "  - yu-di-feng：二创反馈 —— 中文输入法组词选词误触发搜索、格式下拉与搜索输入修复",
-    "  - 以及 PanJY220、Mattlihy、KoToXir、Klein0-bit、sunruifei、lihsun、zengzw1982、1103409364、letri1412、evanporation-cyber、mrWalterNelson、1187887012、as8390167、svip5921-sketch、ZhuGeCold、dingbs87、xinwei-187、StevenAKAc、jujiaoyyg、xiazai143、wliuy、kadarotto 等朋友"
+    "!· MirrorDraw —— 封面 / 歌词内嵌问题反馈（Issue #37）",
+    "!· 476477847lyf-byte —— 黑夜模式（深色界面）建议（Issue #33）",
+    "!· yu-di-feng —— 二创反馈 —— 中文输入法组词选词误触发搜索、格式下拉与搜索输入修复",
+    "!· PanJY220、Mattlihy、KoToXir、Klein0-bit、sunruifei、lihsun、zengzw1982、1103409364、letri1412、evanporation-cyber、mrWalterNelson、1187887012、as8390167、svip5921-sketch、ZhuGeCold、dingbs87、xinwei-187、StevenAKAc、jujiaoyyg、xiazai143、wliuy、kadarotto —— 问题反馈与测试",
+    "· 爱发电赞助支持（https://afdian.com/a/lenolang）：",
+    "!· 爱发电用户_A37b2 —— ¥5.00 自发发电",
+    "!· 爱发电用户_d205c —— ¥10.00 / 2 个月：「好用！建议搞个docker版？」",
+    "!· 爱发电用户_Be0fa —— ¥15.00 / 3 个月：「谢谢你的项目」",
+    "!· 爱发电用户_DxJY —— ¥5.00 / 1 个月",
+    "!· 爱发电用户_519a —— ¥5.00 自发发电",
+    "!· 爱发电用户_dea9b —— ¥5.00：「支持」",
+    "!· 爱发电用户_d3a08 —— ¥20.00：「非常好的软件！！！」",
+    "!· 爱发电用户_9e672 —— ¥20.00 自发发电"
 ]
 
 // 免责声明（口径同 README 第八节 ✓）：一句一条，**别写成一整段**（多行会挤在一起不好读 ✗）
@@ -66,6 +79,36 @@ func joinlines(Array[string] ls): string {
         s = s + ls[i]
     }
     return s
+}
+
+// 致谢逐行建 Label：人名行琥珀橙加粗，说明行次要灰 ✓
+//   ⚠ 嵌套 VBox 必须显式 set_size 到子项高度之和，否则 h=0 ⇒ relayout 把所有行压扁重叠 ✗
+//     （About 页实测踩到：免责声明/开发环境压在致谢尾行上）
+func build_credits(UiWindow f, float wrapW) {
+    var box = f.find("creditsBox")
+    if box is VBox => vb {
+        vb.reset()   // 每次重建先 dispose 旧 Label，避免纹理/字体泄漏 ✓
+        Color dim = #5F6B7AFF
+        float total = 0.0
+        int i = 0
+        for CREDITS to raw {
+            bool red = raw.len() > 0 and raw.slice(0, 0) == "!"
+            string txt = if red then raw.slice(1, raw.len() - 1) else raw
+            int style = if red then 1 else 0
+            Label lb = SDL3.createLabel({text: txt, font_size: 13,
+                font_style: style,
+                text_color: if red then CREDIT_RED else dim,
+                wrap: true, wrap_w: wrapW, align: 3})
+            vb.add(lb, {grow: 0, shrink: 0, align: 3})
+            total = total + lb.get_h()
+            if i > 0 { total = total + 4.0 }   // 与 creditsBox spacing 一致 ✓
+            i = i + 1
+        }
+        vb.set_size(wrapW, total)
+        vb.remeasure()
+    }
+    var cr0 = f.label("lblCredits")
+    if cr0 != null { cr0.set_text("") }
 }
 
 // ==================== 页面单例（布局在 lib/ui/page_about.ui；只挂一次）====================
@@ -93,8 +136,7 @@ export func ensure_about_page(Panel panel, float wrapW, func():void onClose): bo
     if v0 != null {
         v0.set_text("v" + APP_VERSION + " · Apache-2.0 许可 · 搜索 / 试听 / 下载 / 播放（GUI 与 CLI 共用同一套引擎）")
     }
-    var cr0 = f.label("lblCredits")
-    if cr0 != null { cr0.set_text(joinlines(CREDITS)) }
+    build_credits(f, wrapW)
     var dc0 = f.label("lblDisclaimer")
     if dc0 != null { dc0.set_text(joinlines(DISCLAIMER)) }
     var lt0 = f.label("lblLangTitle")
@@ -124,8 +166,9 @@ export func set_about_width(float wrapW) {
             var l = f.label(id)
             if l != null { l.set_wrap_w(ww) }
         }
+        build_credits(f, ww)   // 按新宽度重建致谢行（含红色人名 ✓）
         var body = f.find("aboutBody")
-        if body is VBox => vb { vb.remeasure() }
+        if body is VBox => vb2 { vb2.remeasure() }
         var root = f.find("aboutRoot")
         if root is VBox => vr { vr.remeasure() }
     }

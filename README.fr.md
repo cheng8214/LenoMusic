@@ -4,7 +4,7 @@
 
 Outil multi-sources de recherche musicale, d'**écoute pendant le téléchargement** et de téléchargement. Windows et Linux sont en **fichier unique** : double-clic et ça marche, aucun runtime à installer.
 
-> ✨ **Une nouvelle version est en préparation, très bientôt disponible — restez à l'écoute !** Mises à jour automatiques des sources, vérification TLS optionnelle et nombreux ajustements d'interface et de sécurité. La capture ci-dessous montre déjà la nouvelle interface ; la version publiée reste actuellement la v0.2.15.1.
+> ✨ **v0.2.16 est publiée !** Modules de sources indépendants et importables (`sources.bin`), téléchargement silencieux intégré à la liste, option « ne pas basculer vers la page Téléchargements », vérification TLS optionnelle et création LenoLang v0.5.6.
 
 ![Capture LenoMusic](docs/screenshot.png)
 

@@ -4,7 +4,7 @@
 
 多音源的音乐搜索、**边下边播**与下载工具。Windows / Linux 都是**单文件**，双击即用，不需要安装运行时。
 
-> ✨ **新版正在收尾，即将发布，尽情期待**：音源模块包自动更新、可选 TLS 证书校验与更多界面/安全细节打磨；下方截图已率先换成新版界面。当前 Release 仍为 v0.2.15.1。
+> ✨ **v0.2.16 已发布**：音源模块包独立更新与外部 `sources.bin` 导入、静默下载并入任务表、下载不跳转页开关、可选 TLS 证书校验与更多界面/安全细节打磨（底层 LenoLang v0.5.6）。
 
 ![LenoMusic 截图](docs/screenshot.png)
 
@@ -31,7 +31,7 @@
 | --- | --- | --- |
 | Windows x64 | `LenoMusic.exe` | 双击运行 |
 | Linux x64 | `LenoMusic-linux-x64` | `chmod +x LenoMusic-linux-x64` 后运行 |
-| macOS（Intel / Apple Silicon） | 见社区原生客户端 | [skywong-55/LenoMusic-for-Mac](https://github.com/skywong-55/LenoMusic-for-Mac) |
+| macOS（Intel / Apple Silicon） | `LenoMusic-Intel.dmg` / `LenoMusic-ARM.dmg`（社区原生版 v0.2.15.1-mac.1） | [skywong-55/LenoMusic-for-Mac](https://github.com/skywong-55/LenoMusic-for-Mac) |
 
 单文件内嵌图标、原生库和资源，首次运行解包到用户缓存目录。
 
@@ -90,6 +90,7 @@ LenoMusic 的成长离不开社区贡献者（不分先后，按 GitHub PR 编�
 - [@skywong-55](https://github.com/skywong-55) — PR #58 / #59：macOS 原生托盘队列、IME 输入法组合文本、全屏与首窗尺寸；搜索结果静默单曲下载
 - [@Juste012](https://github.com/Juste012) — PR #63 / #65：法语 README（`README.fr.md`）、TLS 证书验证 opt-in 与 shell 路径安全加固
 - 以及所有提交 issue、参与讨论与测试的社区朋友；macOS 原生源码致谢另见 [macOS 构建说明](macos/README.md)
+- **爱发电赞助支持**：爱发电用户_A37b2、爱发电用户_d205c、爱发电用户_Be0fa、爱发电用户_DxJY、爱发电用户_519a、爱发电用户_dea9b、爱发电用户_d3a08、爱发电用户_9e672 —— 感谢你们的鼓励与支持！
 
 ## 支持作者
 

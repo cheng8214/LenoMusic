@@ -65,9 +65,17 @@
               "id": "lblCredits",
               "type": "Label",
               "text": "",
-              "font_size": 12,
+              "font_size": 13,
               "text_color": "@txt_dim",
               "wrap": true,
+              "align": 3
+            },
+            {
+              "id": "creditsBox",
+              "type": "VBox",
+              "pad_x": 0,
+              "pad_y": 0,
+              "spacing": 3,
               "align": 3
             },
             {
@@ -91,7 +99,7 @@
               "id": "lblDisclaimer",
               "type": "Label",
               "text": "",
-              "font_size": 12,
+              "font_size": 13,
               "text_color": "@txt_dim",
               "wrap": true,
               "align": 3
@@ -117,7 +125,7 @@
               "id": "lblLangNotes",
               "type": "Label",
               "text": "",
-              "font_size": 12,
+              "font_size": 13,
               "text_color": "@txt_dim",
               "wrap": true,
               "align": 3

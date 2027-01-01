@@ -1,5 +1,5 @@
 {
-  "version": "0.2.15.1",
+  "version": "0.2.16",
   "url": "https://github.com/cheng8214/LenoMusic/releases",
-  "note": "修复 v0.2.15 Windows 启动黑屏、CPU 单核 100% 空转：按 SDL 官方 VisualC/MSBuild 发布配置重编 SDL3 3.4.20（保留输入法修复）"
+  "note": "音源模块包独立更新与外部 bin 导入、静默下载并入任务表、下载不跳转页开关、可选 TLS 校验与路径安全、LenoLang v0.5.6 运行时（.lenm v3 校验和）"
 }
