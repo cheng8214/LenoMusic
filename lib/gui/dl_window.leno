@@ -31,6 +31,7 @@ import strings
 import threads as thr
 import times
 import "../core/dl_engine.leno" as eng
+import "../core/dl_settings.leno" as dlset
 import "../core/songrow.leno" as srow          // ★ 2026-11-09 P1：下载任务改用 srow.SongRow
 import "../core/dl_history.leno" as hist       // 下载历史（纯逻辑模块 ✓ 见它的文件头）
 import "../import/import_match.leno" as im       // ★ 2026-12-29：换平台重试（复用多源搜索）
@@ -110,6 +111,7 @@ export func pct_of(int g, int e, string st, bool lyriconly): int {
 //      （用户实测点名 ✓）⇒ 必须走 `explorer /select,"<文件>"` ✓
 export func reveal(string path): bool {
     if path == "" { return false }
+    if not dlset.path_safe_for_shell(path) { return false }
     if not files.exists(path) { return false }
     string cmd = ""
     if _os() == "windows" {
@@ -143,6 +145,7 @@ export func reveal(string path): bool {
 
 export func openfolder(string path): bool {
     if path == "" { return false }
+    if not dlset.path_safe_for_shell(path) { return false }
     string cmd = ""
     if _os() == "windows" {
         cmd = "cmd /c start \"\" \"" + path + "\""
