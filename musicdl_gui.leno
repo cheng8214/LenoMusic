@@ -1244,6 +1244,10 @@ struct MusicDlApp {
             // ---- 状态行（页内那条 ✓ 本文件拿它的引用写别的信息 ⇒ 见 status_label ✓）----
             stateLbl = spg0.status_label()
             page0.add(spg0.make_status_row(), {grow: 0, shrink: 0, align: 3})
+            // ★ 2027-01-01：设置页导入/恢复外部 sources.bin 后，立刻重建搜索页音源勾选框 ✓
+            dlswin.set_sources_change_handler(func() {
+                if page is SearchPage => spx { spx.refresh_sources() }
+            })
         }
 
         // ★ 2026-12-31：搜索页挂进 .ui 壳层的内容卡片（pageSearch Panel）——

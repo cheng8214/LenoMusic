@@ -23,6 +23,8 @@ use sprov.(SourceInfo, SourceProvider)
 const string MAGIC = "LMSRC001"
 // 轻加密密钥（客户端内嵌 ⇒ 只提高顺手拷贝的门槛，不是安全边界，见设计文档 §4）
 const Array[int] KEY = [76, 101, 110, 111, 77, 117, 115, 105, 99, 83, 114, 99, 49, 50, 51, 52]
+// ★ 2027-01-01：外部导入音源标记（用户自己选的第三方 sources.bin；自动更新不得覆盖 ✗）
+const string CUSTOM_MARK = "sources.custom"
 
 bool g_tried = false
 bool g_ready = false
@@ -37,19 +39,20 @@ func plugin_dir(): string {
     return dirs.join(d, "plugins")
 }
 
-// 读取 + 解密 sources.bin → 明文 .lenm 字节（失败返回 "" 并写 g_err）
-func decrypt_bin(): string {
-    string localUpdated = dirs.join(plugin_dir(), "sources.bin")
-    string bin = if g_binOverride != "" then g_binOverride
-                 else if files.exists(localUpdated) then localUpdated
-                 else dirs.join(dirs.res_dir(), "plugins", "sources.bin")
-    if not files.exists(bin) {
-        g_err = "未找到 plugins/sources.bin"
-        return ""
-    }
-    string raw = files.read(bin)
+func custom_mark_file(): string { return dirs.join(plugin_dir(), CUSTOM_MARK) }
+
+export func custom_active(): bool { return files.exists(custom_mark_file()) }
+
+// 外部导入包的原始文件名（只用于设置页显示）
+export func custom_name(): string {
+    if not custom_active() { return "" }
+    try { return files.read(custom_mark_file()).trim() } catch e { return "" }
+}
+
+// 解密 sources.bin 原始字节 → 明文 .lenm（失败返回 "" 并写 g_err）
+func decrypt_raw(string raw): string {
     if raw.byte_len() < 24 or raw.byte_slice(0, 7) != MAGIC {
-        g_err = "sources.bin 头无效"
+        g_err = "sources.bin 头无效（不是 LenoMusic 音源包）"
         return ""
     }
     Array[int] iv = strings.to_bytes(raw.byte_slice(8, 23))
@@ -60,6 +63,79 @@ func decrypt_bin(): string {
         return ""
     }
     return plain
+}
+
+// 读取 + 解密 sources.bin → 明文 .lenm 字节（失败返回 "" 并写 g_err）
+func decrypt_bin(): string {
+    string localUpdated = dirs.join(plugin_dir(), "sources.bin")
+    string bundled = dirs.join(dirs.res_dir(), "plugins", "sources.bin")
+    // 从源码子目录（如 build/_probe.leno）跑测试时 res_dir 是子目录 ⇒ 再往上一级找仓库内嵌包 ✓
+    string parentBundled = dirs.join(dirs.res_dir(), "..", "plugins", "sources.bin")
+    string bin = ""
+    if g_binOverride != "" { bin = g_binOverride }
+    eif files.exists(localUpdated) { bin = localUpdated }
+    eif files.exists(bundled) { bin = bundled }
+    eif files.exists(parentBundled) { bin = parentBundled }
+    else { bin = bundled }
+    if not files.exists(bin) {
+        g_err = "未找到 plugins/sources.bin"
+        return ""
+    }
+    return decrypt_raw(files.read(bin))
+}
+
+// 删除可忽略的缓存文件（文件不存在属正常路径；真出错只打日志不吞 ✓）
+func try_delete(string p) {
+    if not files.exists(p) { return }
+    try {
+        files.delete(p)
+    } catch e {
+        print("[sources] 删除缓存失败：" + p + "：" + sprov.err_text(e) + "\n")
+    }
+}
+
+// ★ 2027-01-01：导入外部音源包（别人用同一密钥/ABI 写的 sources.bin）
+//   必须在主线程调用（modules.load_bytes 限制 ✓）；先验头/解密/ABI 通过才落盘覆盖，
+//   写入 CUSTOM_MARK 暂停自动更新，避免下次启动把用户导入的包冲掉 ✗
+export func import_bin(string path): string {
+    try {
+        if not files.exists(path) { return "文件不存在：" + path }
+        string raw = files.read(path)
+        string plain = decrypt_raw(raw)
+        if plain == "" { return g_err }
+        var cand = modules.load_bytes(plain)
+        if cand == null { return "模块包加载失败（.lenm 版本/格式不匹配？）" }
+        string abi = _str(modules.call(cand, "abi", []))
+        if abi != "2" { return "模块包 ABI 不匹配（" + abi + "，需要 2）" }
+        dirs.mkdir_p(plugin_dir())
+        files.write(dirs.join(plugin_dir(), "sources.bin"), raw)
+        files.write(custom_mark_file(), dirs.basename(path))
+        // 清掉官方版本文件 ⇒ 设置页显示"外部导入"，不误报旧版本号 ✓
+        try_delete(dirs.join(plugin_dir(), "sources.version"))
+        try_delete(dirs.join(plugin_dir(), "sources-manifest.json"))
+        g_bundle = cand
+        g_tried = true
+        g_ready = true
+        g_err = ""
+        return "ok"
+    } catch e {
+        g_err = sprov.err_text(e)
+        return g_err
+    }
+}
+
+// 恢复内置/官方自动更新音源（删掉导入包与标记 ⇒ 回落随程序内嵌的 sources.bin ✓）
+export func reset_custom(): string {
+    try_delete(custom_mark_file())
+    try_delete(dirs.join(plugin_dir(), "sources.bin"))
+    try_delete(dirs.join(plugin_dir(), "sources.version"))
+    try_delete(dirs.join(plugin_dir(), "sources-manifest.json"))
+    g_tried = false
+    g_ready = false
+    g_bundle = null
+    g_err = ""
+    if not init_plugin() { return "恢复失败：" + g_err }
+    return "ok"
 }
 
 // 主线程调用：解密 + modules.load_bytes（必须在主线程；见 modules.c 的限制说明）
@@ -297,6 +373,7 @@ func download_version(int idx, string ver, string manifest, string latest): Arra
 // 设置里「检查更新」：返回 ["ok"/"updated"/"error", 最新/错误信息, 本地, ...版本列表]
 //   autoLatest=true 且本地不是最新 ⇒ 顺手下载最新版（跟随最新模式用）
 export func check_sources_and_update(bool autoLatest): Array[string] {
+    if custom_active() { return ["error", "当前是外部导入音源，请先恢复内置音源再切版本"] }
     Array[string] fm = fetch_manifest()
     if fm.len() < 2 { return ["error", "manifest 拉不到"] }
     var parsed = jsons.decode(fm[1])
@@ -322,6 +399,7 @@ export func check_sources_and_update(bool autoLatest): Array[string] {
 
 // 设置里选择指定版本（want="" 表示最新版）并立即下载安装，下次启动生效
 export func install_source_version(string want): Array[string] {
+    if custom_active() { return ["error", "当前是外部导入音源，请先恢复内置音源再切版本"] }
     Array[string] fm = fetch_manifest()
     if fm.len() < 2 { return ["error", "manifest 拉不到"] }
     var parsed = jsons.decode(fm[1])
@@ -354,6 +432,7 @@ export func install_source_ui(string want, any ch): Array[string] {
 // 启动时自动更新到最新版（主程序在未固定版本时后台调用）：
 //   本地已是最新 ⇒ ["up-to-date", 版本]；下载并安装 ⇒ ["updated", 版本]；失败 ⇒ ["error", 原因]
 export func check_sources_update(): Array[string] {
+    if custom_active() { return ["custom", custom_name()] }
     Array[string] fm = fetch_manifest()
     if fm.len() < 2 { return ["error", "manifest 拉不到"] }
     var parsed = jsons.decode(fm[1])
@@ -373,7 +452,10 @@ export func check_sources_update(): Array[string] {
 
 // 诊断：插件是否已就绪（失败原因给排障用 ✓）
 export func plugin_status(): string {
-    if g_ready { return "ready:inproc" }
+    if g_ready {
+        if custom_active() { return "ready:external" }
+        return "ready:inproc"
+    }
     if not g_tried { return "not started" }
     return "unavailable: " + g_err
 }

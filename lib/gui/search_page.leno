@@ -149,6 +149,7 @@ export struct SearchPage {
     Label stateLbl
 
     // ===== 音源（与 dl_engine.sources() 的行平行）=====
+    HBox srcCkHost                    // 音源复选框容器（导入/恢复外部音源后原地重建 ✓）
     Array[CheckBox] srcBoxes
     Array[string] srcIds
     Array[string] srcNames            // 中文显示名（表格「来源」列用 ✓ 取自 dl_engine.sources()，不硬编码）
@@ -1206,6 +1207,7 @@ export struct SearchPage {
         if rv is HBox => row {
             var hv = f.find("srcCkHost")
             if hv is HBox => hb0 {
+                srcCkHost = hb0
                 build_sources_into(hb0)
                 // 嵌套 HBox 宽 = 子复选框实际宽之和 + 间距（measure_w 对自量控件会偏大 ⇒ 挤掉目录标签 ✗）
                 float tw = 0.0
@@ -1257,6 +1259,27 @@ export struct SearchPage {
             srcNames.add(name)
             srcAvail.add(avail)
         }
+    }
+
+    // ★ 2027-01-01：导入/恢复外部音源包后**原地重建**音源勾选框（不必重启主程序 ✓）
+    func refresh_sources() {
+        if srcCkHost == null or srcRowBox == null { return }
+        srcCkHost.clear()
+        srcBoxes = []
+        srcIds = []
+        srcNames = []
+        srcAvail = []
+        build_sources_into(srcCkHost)
+        float tw = 0.0
+        int bi = 0
+        while bi < srcBoxes.len() {
+            if bi > 0 { tw = tw + 6.0 }
+            tw = tw + srcBoxes[bi].get_w()
+            bi = bi + 1
+        }
+        srcCkHost.set_size(tw, 26.0)
+        srcRowBox.remeasure()
+        SDL3.markFrameRedraw()
     }
 
     // ---- ③ 操作行：下载勾选 / 下载选中行 / 歌词开关 / 分组（全选·全不选）/ 已选统计 ----

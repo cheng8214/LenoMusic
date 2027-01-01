@@ -20,7 +20,7 @@ Outil multi-sources de recherche musicale, d'**écoute pendant le téléchargeme
 - **Bibliothèque musicale** : analyse de dossier, dédoublonnage (déplacement vers `.recycle`), amélioration de qualité, rangement par modèles de dossiers et de noms
 - **Modèles de dossiers et de noms** : plat / par artiste / par artiste+album / par plateforme / par playlist, aperçu en temps réel
 - **Interface** : trois tailles de police, thèmes clair et sombre ; réglages, à-propos et confirmations en fenêtres intégrées ; recherche à la saisie (600 ms) et téléchargement discret d'un titre depuis les résultats
-- **Sources mises à jour indépendamment** : les sources sont livrées dans un module chiffré (`.lenm`) intégré et auto-misable à jour ; les réglages permettent de « suivre la dernière version » ou d'en épingler une, sans réinstaller l'application entière
+- **Sources mises à jour indépendamment / importables** : les sources sont livrées dans un module chiffré (`.lenm`) intégré et auto-misable à jour ; les réglages permettent de « suivre la dernière version », d'en épingler une, ou d'importer un `sources.bin` externe (activé immédiatement, mises à jour automatiques suspendues, « restaurer l'intégré » à tout moment)
 - **Sécurité** : vérification des certificats TLS activable sur demande (comportement actuel conservé par défaut) ; chemins contenant des guillemets ou des retours à la ligne refusés pour « afficher dans l'explorateur »
 
 ## Téléchargement

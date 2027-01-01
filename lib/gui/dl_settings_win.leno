@@ -66,6 +66,7 @@ string gDefaultCache = ""
 func(DlSettings):void gOnSaved = null
 func():void gOnClose = null
 bool gSrcOpen = false                // 设置页当前是否显示（音源轮询据此自停 ✓）
+func():void gOnSourcesChanged = null // 导入/恢复外部音源后通知搜索页重建勾选框 ✓
 
 // ===== 音源版本管理（设置「音源」页；异步请求用主窗口定时器轮询 channel）=====
 Timer? gSrcTimer = null
@@ -116,6 +117,9 @@ export func show_settings_page() {
     }
     SDL3.markFrameRedraw()
 }
+
+// 导入/恢复音源后回调宿主刷新搜索页音源勾选行
+export func set_sources_change_handler(func():void cb) { gOnSourcesChanged = cb }
 
 // 离开设置页（主界面切走时调：停掉音源版本检查轮询 ✓）
 export func leave_settings_page() {
@@ -191,7 +195,7 @@ func build_source_page(int dw, float wrapW, Window parent, Label note): VBox {
 
     Label srcCur = SDL3.dialogLabel("", 13)
     rootSrc.add(srcCur, {grow: 0, shrink: 0, align: 0})
-    rootSrc.add(SDL3.createLabel({text: "音源模块包独立于主程序更新：选「跟随最新」时启动会自动检查并下载新版；选固定版本后不再自动更新，可随时在这里切回。切换后的版本在下次启动生效。", font_size: 11, wrap: true, wrap_w: wrapW}),
+    rootSrc.add(SDL3.createLabel({text: "音源模块包独立于主程序更新：选「跟随最新」时启动会自动检查并下载新版；选固定版本后不再自动更新，可随时在这里切回。切换后的版本在下次启动生效。也可以导入别人提供的外部 sources.bin（同一密钥/ABI），导入后立即生效且暂停自动更新。", font_size: 11, wrap: true, wrap_w: wrapW}),
                 {grow: 0, shrink: 0, align: 0})
 
     var rowSrc0 = SDL3.createHBox({h: 34, pad_x: 0, pad_y: 0, spacing: 10})
@@ -212,7 +216,15 @@ func build_source_page(int dw, float wrapW, Window parent, Label note): VBox {
     Label srcNote = SDL3.dialogLabel("可先点「检查更新」获取可用版本列表", 11)
     rowSrc1.add(srcNote, {grow: 1, shrink: 1, align: 1})
     rootSrc.add(rowSrc1, {grow: 0, shrink: 0, align: 3})
-    rootSrc.add(SDL3.createLabel({text: "提示：音源更新/切换会下载约 300 KB 模块包到用户数据目录，不修改主程序；如果某个版本音源失效，可切回旧版本或「跟随最新」。", font_size: 11, wrap: true, wrap_w: wrapW}),
+    var rowSrc2 = SDL3.createHBox({h: 34, pad_x: 0, pad_y: 0, spacing: 10})
+    Button srcImportBtn = SDL3.createButton({w: 130, h: 30, text: "导入外部 bin", type: "dark", font_size: 12})
+    srcImportBtn.set_tip("选择别人提供的 sources.bin 音源包；校验通过后立即启用")
+    rowSrc2.add(srcImportBtn, {grow: 0, shrink: 0, basis: 130, align: 3})
+    Button srcResetBtn = SDL3.createButton({w: 110, h: 30, text: "恢复内置", type: "dark", font_size: 12})
+    srcResetBtn.set_tip("删除导入的外部音源包，恢复随程序内嵌的官方音源并重新启用自动更新")
+    rowSrc2.add(srcResetBtn, {grow: 0, shrink: 0, basis: 110, align: 3})
+    rootSrc.add(rowSrc2, {grow: 0, shrink: 0, align: 3})
+    rootSrc.add(SDL3.createLabel({text: "提示：音源更新/切换会下载约 300 KB 模块包到用户数据目录，不修改主程序；导入外部 bin 仅本机生效，点「恢复内置」可随时回到官方音源。", font_size: 11, wrap: true, wrap_w: wrapW}),
                 {grow: 0, shrink: 0, align: 0})
     svSrc.set_content(rootSrc)
     pageSrc.add(svSrc, {grow: 1, shrink: 1, align: 3})
@@ -221,7 +233,8 @@ func build_source_page(int dw, float wrapW, Window parent, Label note): VBox {
     func refresh_src_label() {
         string lv0 = plug.local_version()
         string st0 = plug.plugin_status()
-        string show = if lv0 != "" then "v" + lv0 else "未知"
+        string show = if plug.custom_active() then "外部导入：" + plug.custom_name()
+                      else if lv0 != "" then "v" + lv0 else "未知"
         srcCur.set_text("当前音源：" + show + "（" + st0 + "）")
         SDL3.markFrameRedraw()
     }
@@ -359,6 +372,46 @@ func build_source_page(int dw, float wrapW, Window parent, Label note): VBox {
         srcNote.set_text("正在下载音源 " + (if want != "" then "v" + want else "最新版") + "…")
         note.set_text("正在下载音源模块包…")
         start_src_poll()
+        SDL3.markFrameRedraw()
+    })
+
+    srcImportBtn.on_click(func() {
+        fdlg.showOpenFileDialog(parent, func(Array[string] paths, int filter) {
+            if paths == null or paths.len() == 0 { return }
+            string r = plug.import_bin(paths[0])
+            refresh_src_label()
+            if r == "ok" {
+                string nm = plug.custom_name()
+                srcNote.set_text("已导入外部音源：" + nm + "（立即生效，暂停自动更新）")
+                note.set_text("外部音源已导入：" + nm)
+                if gOnSourcesChanged != null { gOnSourcesChanged() }
+            } else {
+                srcNote.set_text("导入失败：" + r)
+                note.set_text("音源导入失败：" + r)
+            }
+            SDL3.markFrameRedraw()
+        }, {filters: [
+            {name: "LenoMusic 音源包", pattern: "*.bin"},
+            {name: "全部文件", pattern: "*.*"}
+        ]})
+    })
+
+    srcResetBtn.on_click(func() {
+        if not plug.custom_active() {
+            srcNote.set_text("当前已经是内置/官方音源")
+            SDL3.markFrameRedraw()
+            return
+        }
+        string r = plug.reset_custom()
+        refresh_src_label()
+        if r == "ok" {
+            srcNote.set_text("已恢复内置音源，自动更新已重新启用")
+            note.set_text("已恢复内置音源")
+            if gOnSourcesChanged != null { gOnSourcesChanged() }
+        } else {
+            srcNote.set_text("恢复失败：" + r)
+            note.set_text("恢复音源失败：" + r)
+        }
         SDL3.markFrameRedraw()
     })
     return pageSrc
