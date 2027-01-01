@@ -28,7 +28,7 @@ Apple Silicon 构建和下文测试已在 Apple M1、macOS 27.3.1、Command Line
 
 `scripts/sources.sh` 固定以下源码版本，下载的依赖保存在本目录的 `src/` 中。
 
-- [LenoLang 固定提交](https://github.com/cheng8214/LenoLang/tree/fc72f46220bbdace718867076e4f0ba3fd5da6f6) 提供编译器、虚拟机、ARM64 FFI 和 `.lenm` 动态模块加载。
+- [LenoLang 固定提交](https://github.com/cheng8214/LenoLang/tree/c0ca98bb882eb35df530b5a099817b326e583b92) 提供编译器、虚拟机、ARM64 FFI 和 `.lenm` 动态模块加载。
 - 从 [LenoLang 历史提交](https://github.com/cheng8214/LenoLang/tree/44d187c1bbd206b84d79faa03f3e455ff48dd249/build/leno_module/LenoMusic/src) 提取 miniaudio 和 stb_vorbis 源码并校验 Git 对象。
 - 感谢 [jarodHAN/LenoMusic-macos](https://github.com/jarodHAN/LenoMusic-macos/tree/9105624dda75e26acd49d78bc677de1e75980a15) 提供 SDL、SDL_ttf 源码、原生桥接及字体、网络等兼容改动。
 

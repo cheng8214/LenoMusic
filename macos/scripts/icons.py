@@ -15,26 +15,21 @@ for scale in ("", "@2x"):
 # SDL 的 Cocoa_SetWindowIcon 会覆盖整个应用的 Dock 图标。交给 Info.plist 管理。
 gui = app / "musicdl_gui.leno"
 text = gui.read_text()
-start = text.index("        // 窗口 / 任务栏图标（运行时）")
-end = text.index("        if cfg.trayEnabled {", start)
+start = text.index('        string appIcon = dirs.join(dirs.res_dir(), "images", "index.png")')
+end = text.index("        // ★ 2026-12-28：后台问服务端版本清单", start)
 text = (
     text[:start]
     + "        // Dock 使用 LenoMusic.icns，菜单栏使用独立模板。\n"
     + text[end:]
 )
-old = 'tray.init(dirs.join(dirs.res_dir(), "images", "index.png"), "LenoMusic")'
-if text.count(old) != 1 or "win.setIcon(" in text:
+if "win.setIcon(" in text or "LenoMusicTemplate@2x.png" not in text:
     raise RuntimeError("窗口或托盘初始化已改变，请核对 macOS 图标适配")
-text = text.replace(
-    old, 'tray.init(dirs.join(dirs.res_dir(), "LenoMusicTemplate@2x.png"), "LenoMusic")'
-)
+# 标题栏图标用带留白的彩色版；托盘模板由主仓代码按文件是否存在自行选择。
+old = 'string iconApp = dirs.join(imgDir, "index.png")'
+if text.count(old) != 1:
+    raise RuntimeError("请核对标题栏图标路径")
+text = text.replace(old, old.replace("index.png", "LenoMusicWindow.png"))
 gui.write_text(text)
-for path in (gui, app / "lib/ui/dl_about_win.leno"):
-    text = path.read_text()
-    if text.count('"index.png"') != 1:
-        raise RuntimeError(f"请核对应用图标路径 {path}")
-    path.write_text(text.replace('"index.png"', '"LenoMusicWindow.png"'))
-
 # 在独立的 SDL 副本中只替换创建和更新托盘时的 22pt 光栅化逻辑。
 sdl = work / "sdl3-macos"
 if sdl.exists():

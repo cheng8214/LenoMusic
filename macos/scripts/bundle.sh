@@ -24,7 +24,7 @@ cp native/FTL.TXT "$res/Licenses/FreeType.txt"
 cp "$sdl/sdl3_ttf/external/harfbuzz/COPYING" "$res/Licenses/HarfBuzz.txt"
 cat > "$res/Licenses/Source.txt" <<'TXT'
 LenoMusic https://github.com/cheng8214/LenoMusic
-LenoLang fc72f46220bbdace718867076e4f0ba3fd5da6f6 https://github.com/cheng8214/LenoLang
+LenoLang c0ca98bb882eb35df530b5a099817b326e583b92 https://github.com/cheng8214/LenoLang
 macOS native bridges, font support, SDL and HTTP compatibility changes
 https://github.com/jarodHAN/LenoMusic-macos (9105624)
 miniaudio and stb_vorbis from LenoLang 44d187c, public domain option.

@@ -24,6 +24,8 @@ copytree(
         "android", "linux", "win", "*.so", "*.dll", "*.exe", "*.lenb"
     ),
 )
+# 原生包装按系统 libcurl 取符号。模块自带的另一份 libcurl 同时加载会让句柄跨库使用而崩溃。
+(m / "LenoWeb/lib/mac/libcurl.dylib").unlink(missing_ok=True)
 # 构建检出的代码，包括未提交的修改。不要把下载目录、整个 Git 仓库或 macos/ 递归复制进来。
 project = ROOT.parent
 app.mkdir(parents=True)
@@ -176,7 +178,7 @@ change(
 )
 # 与原有 DSEARCH 一起使用。仅查目录信息，避免测试时访问媒体端点。
 change(
-    app / "lib/ui/search_page.leno",
+    app / "lib/gui/search_page.leno",
     "        int total = searchRowsA.len()",
     r"""        if _env("DSEARCH") != null and _env("DSEARCH_METADATA_ONLY") != null {
             print("[metadata] 仅测试目录搜索，跳过媒体探测\n")
@@ -207,47 +209,9 @@ edit.write_text(
     .replace(ctrl, ctrl + " or (mod & 0x0C00) != 0")
     .replace('shortcut: "Ctrl+', 'shortcut: "⌘')
 )
-copy2(ROOT / "native/desktop.leno", app / "desktop.leno")
-for file, rel in [("lib/ui/dl_window.leno", "../desktop.leno"), ("musicdl_gui.leno", "./desktop.leno")]:
-    change(
-        app / file, "import dirs\n", 'import dirs\nimport "' + rel + '" as macui\n'
-    )
-window_actions = app / "lib/ui/dl_window.leno"
-txt = window_actions.read_text()
-a = txt.index("export func reveal(")
-b = txt.index("// ==================== 下载窗口", a)
-window_actions.write_text(
-    txt[:a]
-    + """export func reveal(string path): bool { return macui.finder(path, true) }
-export func openfolder(string path): bool { return macui.finder(path, false) }
-
-"""
-    + txt[b:]
-)
-gui = app / "musicdl_gui.leno"
-change(
-    gui,
-    "        win.setMinSize(780, 460)",
-    """        win.setMinSize(780, 460)
-        macui.listen()""",
-)
-change(
-    gui,
-    "    func onTick() {",
-    r"""    func onTick() {
-        if macui.reopened() {
-            win.show()
-            win.raise()
-            winShown = true
-            SDL3.markFrameRedraw()
-            if _env("DEXIT") != null { print("[mac] 已处理 Dock 重新打开请求\n") }
-        }""",
-)
-change(
-    gui,
-    "            } else if tray.takeShow() {\n                win.show()",
-    "            } else if tray.takeShow() {\n                win.show()\n                win.raise()",
-)
+# 主仓源码按 ./macos/native/desktop.leno 导入桥接模块，工作副本保持同样的相对路径。
+(app / "macos/native").mkdir(parents=True)
+copy2(ROOT / "native/desktop.leno", app / "macos/native/desktop.leno")
 # 保持系统 TLS 证书和主机名校验。
 for path in app.rglob("*.leno"):
     s = path.read_text()
