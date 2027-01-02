@@ -2,316 +2,357 @@
   {"id": "settingsTabs", "type": "TabControl", "basis": 0, "grow": 1, "shrink": 1, "align": 3, "tabs": ["下载", "界面", "缓存", "目录", "导入", "封面", "音源"], "active": 0, "show_header": true, "border": false, "bg_color": "@bg", "children": [
     {"type": "VBox", "pad_x": 0, "pad_y": 6, "spacing": 0, "children": [
       {"type": "ScrollView", "w": 520, "h": 292, "basis": 0, "grow": 1, "shrink": 1, "align": 3, "border": false, "bar_w": 8, "fit_w": true, "fit_h": true, "bg_color": "@bg", "children": [
-        {"type": "VBox", "pad_x": 2, "pad_y": 0, "spacing": 4, "children": [
-          {"type": "Label", "text": "下载", "font_size": 12, "text_color": "@txt_dim", "align": 3, "text_align": 0, "h": 26},
-          {"type": "VBox", "pad_x": 16, "pad_y": 6, "spacing": 0, "align": 3, "h": 120, "bg_color": "@bg_alt", "bg_radius": 14, "children": [
-            {"type": "HBox", "align": 3, "h": 54, "pad_x": 0, "pad_y": 0, "spacing": 10, "children": [
-              {"type": "VBox", "pad_x": 0, "pad_y": 0, "spacing": 2, "grow": 1, "shrink": 1, "align": 3, "h": 54, "justify": 1, "children": [
-                {"type": "Label", "text": "同时下载几首", "font_size": 13.5, "align": 3, "text_align": 0, "h": 20},
-                {"type": "Label", "text": "1–16 首。开太多只会互相抢带宽，还可能被平台限速", "font_size": 11.5, "text_color": "@txt_dim", "align": 3, "text_align": 0, "h": 17}
-              ]},
-              {"type": "HBox", "basis": 124, "grow": 0, "shrink": 0, "align": 1, "h": 34, "pad_x": 0, "pad_y": 0, "spacing": 0, "children": [
-                {"id": "spinWorkers_step", "type": "Canvas", "border": false, "focus_border": false, "border_w": 0, "pad": 0, "clip": false, "bg_color": "#00000001", "cursor": 11, "basis": 124, "grow": 1, "shrink": 1, "align": 3, "h": 34}
-              ]}
+        {"type": "VBox", "pad_x": 2, "pad_y": 4, "spacing": 12, "children": [
+          {"type": "VBox", "pad_x": 18, "pad_y": 4, "spacing": 0, "align": 3, "h": 112, "bg_color": "@bg_alt", "bg_radius": 16, "children": [
+            {"type": "HBox", "align": 3, "h": 52, "pad_x": 0, "pad_y": 0, "spacing": 0, "children": [
+              {"id": "spinWorkers", "type": "SpinBox", "min": 1, "max": 16, "step": 1, "int_mode": true, "tip": "1–16 首。太多会互相抢带宽，还可能被平台限速", "visible": false, "basis": 0, "grow": 0, "shrink": 0, "align": 3},
+              {"id": "ic_layers_1", "type": "ImageView", "basis": 20, "grow": 0, "shrink": 0, "align": 1, "w": 20, "h": 20},
+              {"type": "Label", "text": "", "basis": 14, "grow": 0, "shrink": 0, "h": 10},
+              {"type": "Label", "text": "同时下载", "font_size": 14.5, "grow": 0, "shrink": 0, "align": 1, "text_align": 0, "h": 22},
+              {"type": "Label", "text": "", "basis": 12, "grow": 0, "shrink": 0, "h": 10},
+              {"type": "Label", "text": "", "grow": 1, "shrink": 1, "h": 10},
+              {"id": "spinWorkers_step", "type": "Canvas", "border": false, "focus_border": false, "border_w": 0, "pad": 0, "clip": false, "cursor": 11, "basis": 132, "grow": 0, "shrink": 0, "align": 1, "h": 36}
             ]},
-            {"id": "ckJumpDl_sw", "type": "Canvas", "border": false, "focus_border": false, "border_w": 0, "pad": 0, "clip": false, "bg_color": "#00000001", "cursor": 11, "align": 3, "h": 54}
-          ]},
-          {"type": "Label", "text": "随歌一起保存", "font_size": 12, "text_color": "@txt_dim", "align": 3, "text_align": 0, "h": 26},
-          {"type": "VBox", "pad_x": 16, "pad_y": 6, "spacing": 0, "align": 3, "h": 228, "bg_color": "@bg_alt", "bg_radius": 14, "children": [
-            {"id": "ckLyric_sw", "type": "Canvas", "border": false, "focus_border": false, "border_w": 0, "pad": 0, "clip": false, "bg_color": "#00000001", "cursor": 11, "align": 3, "h": 54},
-            {"type": "HBox", "align": 3, "h": 54, "pad_x": 0, "pad_y": 0, "spacing": 10, "children": [
-              {"type": "VBox", "pad_x": 0, "pad_y": 0, "spacing": 2, "grow": 1, "shrink": 1, "align": 3, "h": 54, "justify": 1, "children": [
-                {"type": "Label", "text": "歌词内容", "font_size": 13.5, "align": 3, "text_align": 0, "h": 20},
-                {"type": "Label", "text": "网易云、酷我有译文；其它平台没有译文时保存原文", "font_size": 11.5, "text_color": "@txt_dim", "align": 3, "text_align": 0, "h": 17}
-              ]},
-              {"type": "HBox", "basis": 316, "grow": 0, "shrink": 0, "align": 1, "h": 34, "pad_x": 0, "pad_y": 0, "spacing": 0, "children": [
-                {"id": "comboLyricMode_seg", "type": "Canvas", "border": false, "focus_border": false, "border_w": 0, "pad": 0, "clip": false, "bg_color": "#00000001", "cursor": 11, "basis": 316, "grow": 1, "shrink": 1, "align": 3, "h": 34}
-              ]}
-            ]},
-            {"id": "ckCover_sw", "type": "Canvas", "border": false, "focus_border": false, "border_w": 0, "pad": 0, "clip": false, "bg_color": "#00000001", "cursor": 11, "align": 3, "h": 54},
-            {"id": "ckEmbed_sw", "type": "Canvas", "border": false, "focus_border": false, "border_w": 0, "pad": 0, "clip": false, "bg_color": "#00000001", "cursor": 11, "align": 3, "h": 54}
-          ]},
-          {"type": "Label", "text": "搜索与命名", "font_size": 12, "text_color": "@txt_dim", "align": 3, "text_align": 0, "h": 26},
-          {"type": "VBox", "pad_x": 16, "pad_y": 6, "spacing": 0, "align": 3, "h": 120, "bg_color": "@bg_alt", "bg_radius": 14, "children": [
-            {"id": "ckInstant_sw", "type": "Canvas", "border": false, "focus_border": false, "border_w": 0, "pad": 0, "clip": false, "bg_color": "#00000001", "cursor": 11, "align": 3, "h": 54},
-            {"type": "HBox", "align": 3, "h": 54, "pad_x": 0, "pad_y": 0, "spacing": 10, "children": [
-              {"type": "VBox", "pad_x": 0, "pad_y": 0, "spacing": 2, "grow": 1, "shrink": 1, "align": 3, "h": 54, "justify": 1, "children": [
-                {"type": "Label", "text": "下载文件名顺序", "font_size": 13.5, "align": 3, "text_align": 0, "h": 20},
-                {"type": "Label", "text": "只对新下载的生效；旧文件可以点右边批量改名", "font_size": 11.5, "text_color": "@txt_dim", "align": 3, "text_align": 0, "h": 17}
-              ]},
-              {"type": "HBox", "basis": 212, "grow": 0, "shrink": 0, "align": 1, "h": 34, "pad_x": 0, "pad_y": 0, "spacing": 0, "children": [
-                {"id": "comboNameOrder_seg", "type": "Canvas", "border": false, "focus_border": false, "border_w": 0, "pad": 0, "clip": false, "bg_color": "#00000001", "cursor": 11, "basis": 212, "grow": 1, "shrink": 1, "align": 3, "h": 34}
-              ]},
-              {"type": "HBox", "basis": 104, "grow": 0, "shrink": 0, "align": 1, "h": 34, "pad_x": 0, "pad_y": 0, "spacing": 0, "children": [
-                {"id": "btnRename", "type": "Button", "text": "批量改名…", "bg_color": "@bg_hover", "text_color": "@txt", "hover_color": "@sep", "basis": 104, "grow": 1, "shrink": 1, "align": 3, "h": 34, "font_size": 12.5, "tip": "把历史记录里的已下载文件改成上面选的顺序（同名 .lrc / .lrcx 一起改）"}
-              ]}
+            {"type": "HBox", "align": 3, "h": 52, "pad_x": 0, "pad_y": 0, "spacing": 0, "children": [
+              {"id": "ckJumpDl", "type": "CheckBox", "text": "自动跳到下载页", "tip": "关闭时留在当前页，后台照常下载", "visible": false, "basis": 0, "grow": 0, "shrink": 0, "align": 3},
+              {"id": "ic_jump_2", "type": "ImageView", "basis": 20, "grow": 0, "shrink": 0, "align": 1, "w": 20, "h": 20},
+              {"id": "ckJumpDl_sw", "type": "Canvas", "border": false, "focus_border": false, "border_w": 0, "pad": 0, "clip": false, "cursor": 11, "grow": 1, "shrink": 1, "align": 3, "h": 52}
             ]}
           ]},
-          {"type": "HBox", "align": 3, "h": 0, "pad_x": 0, "pad_y": 0, "spacing": 0, "visible": false, "children": [
-            {"id": "spinWorkers", "type": "SpinBox", "min": 1, "max": 16, "step": 1, "int_mode": true, "align": 3},
-            {"id": "ckJumpDl", "type": "CheckBox", "text": "下载时跳转到下载页", "tip": "关闭时留在当前页，后台照常下载", "align": 3},
-            {"id": "ckLyric", "type": "CheckBox", "text": "保存歌词（.lrc）", "tip": "放在音频旁边，文件名相同", "align": 3},
-            {"id": "comboLyricMode", "type": "ComboBox", "items": ["双语（原文 + 译文）", "只要原文", "只要译文"], "align": 3},
-            {"id": "ckCover", "type": "CheckBox", "text": "保存封面（.jpg）", "tip": "取不到就跳过，不影响下载", "align": 3},
-            {"id": "ckEmbed", "type": "CheckBox", "text": "把封面和歌词写进音频文件", "tip": "支持 MP3 和 FLAC，会改写音频文件本身", "align": 3},
-            {"id": "ckInstant", "type": "CheckBox", "text": "边输入边搜索", "tip": "停止输入 0.6 秒后自动搜；关闭时按回车或点「搜索」才搜", "align": 3},
-            {"id": "comboNameOrder", "type": "ComboBox", "items": ["歌名 - 歌手", "歌手 - 歌名"], "align": 3}
+          {"type": "VBox", "pad_x": 18, "pad_y": 4, "spacing": 0, "align": 3, "h": 216, "bg_color": "@bg_alt", "bg_radius": 16, "children": [
+            {"type": "HBox", "align": 3, "h": 52, "pad_x": 0, "pad_y": 0, "spacing": 0, "children": [
+              {"id": "ckLyric", "type": "CheckBox", "text": "保存歌词", "tip": "存成同名 .lrc 文件", "visible": false, "basis": 0, "grow": 0, "shrink": 0, "align": 3},
+              {"id": "ic_lyric_3", "type": "ImageView", "basis": 20, "grow": 0, "shrink": 0, "align": 1, "w": 20, "h": 20},
+              {"id": "ckLyric_sw", "type": "Canvas", "border": false, "focus_border": false, "border_w": 0, "pad": 0, "clip": false, "cursor": 11, "grow": 1, "shrink": 1, "align": 3, "h": 52}
+            ]},
+            {"type": "HBox", "align": 3, "h": 52, "pad_x": 0, "pad_y": 0, "spacing": 0, "children": [
+              {"id": "comboLyricMode", "type": "ComboBox", "items": ["双语", "原文", "译文"], "tip": "网易云、酷我有译文；其它平台没有译文时保存原文", "visible": false, "basis": 0, "grow": 0, "shrink": 0, "align": 3},
+              {"id": "ic_lang_4", "type": "ImageView", "basis": 20, "grow": 0, "shrink": 0, "align": 1, "w": 20, "h": 20},
+              {"type": "Label", "text": "", "basis": 14, "grow": 0, "shrink": 0, "h": 10},
+              {"type": "Label", "text": "歌词语言", "font_size": 14.5, "grow": 0, "shrink": 0, "align": 1, "text_align": 0, "h": 22},
+              {"type": "Label", "text": "", "basis": 12, "grow": 0, "shrink": 0, "h": 10},
+              {"type": "Label", "text": "", "grow": 1, "shrink": 1, "h": 10},
+              {"id": "comboLyricMode_seg", "type": "Canvas", "border": false, "focus_border": false, "border_w": 0, "pad": 0, "clip": false, "cursor": 11, "basis": 216, "grow": 0, "shrink": 0, "align": 1, "h": 36}
+            ]},
+            {"type": "HBox", "align": 3, "h": 52, "pad_x": 0, "pad_y": 0, "spacing": 0, "children": [
+              {"id": "ckCover", "type": "CheckBox", "text": "保存封面", "tip": "存成同名 .jpg 文件；取不到就跳过", "visible": false, "basis": 0, "grow": 0, "shrink": 0, "align": 3},
+              {"id": "ic_image_5", "type": "ImageView", "basis": 20, "grow": 0, "shrink": 0, "align": 1, "w": 20, "h": 20},
+              {"id": "ckCover_sw", "type": "Canvas", "border": false, "focus_border": false, "border_w": 0, "pad": 0, "clip": false, "cursor": 11, "grow": 1, "shrink": 1, "align": 3, "h": 52}
+            ]},
+            {"type": "HBox", "align": 3, "h": 52, "pad_x": 0, "pad_y": 0, "spacing": 0, "children": [
+              {"id": "ckEmbed", "type": "CheckBox", "text": "写进音频文件", "tip": "把封面和歌词写进 MP3 / FLAC，会改写音频文件本身", "visible": false, "basis": 0, "grow": 0, "shrink": 0, "align": 3},
+              {"id": "ic_embed_6", "type": "ImageView", "basis": 20, "grow": 0, "shrink": 0, "align": 1, "w": 20, "h": 20},
+              {"id": "ckEmbed_sw", "type": "Canvas", "border": false, "focus_border": false, "border_w": 0, "pad": 0, "clip": false, "cursor": 11, "grow": 1, "shrink": 1, "align": 3, "h": 52}
+            ]}
+          ]},
+          {"type": "VBox", "pad_x": 18, "pad_y": 4, "spacing": 0, "align": 3, "h": 112, "bg_color": "@bg_alt", "bg_radius": 16, "children": [
+            {"type": "HBox", "align": 3, "h": 52, "pad_x": 0, "pad_y": 0, "spacing": 0, "children": [
+              {"id": "ckInstant", "type": "CheckBox", "text": "边打字边搜", "tip": "停止输入 0.6 秒后自动搜；关闭时按回车或点「搜索」才搜", "visible": false, "basis": 0, "grow": 0, "shrink": 0, "align": 3},
+              {"id": "ic_bolt_7", "type": "ImageView", "basis": 20, "grow": 0, "shrink": 0, "align": 1, "w": 20, "h": 20},
+              {"id": "ckInstant_sw", "type": "Canvas", "border": false, "focus_border": false, "border_w": 0, "pad": 0, "clip": false, "cursor": 11, "grow": 1, "shrink": 1, "align": 3, "h": 52}
+            ]},
+            {"type": "HBox", "align": 3, "h": 52, "pad_x": 0, "pad_y": 0, "spacing": 0, "children": [
+              {"id": "comboNameOrder", "type": "ComboBox", "items": ["歌名 - 歌手", "歌手 - 歌名"], "tip": "只对新下载的生效", "visible": false, "basis": 0, "grow": 0, "shrink": 0, "align": 3},
+              {"id": "ic_file_8", "type": "ImageView", "basis": 20, "grow": 0, "shrink": 0, "align": 1, "w": 20, "h": 20},
+              {"type": "Label", "text": "", "basis": 14, "grow": 0, "shrink": 0, "h": 10},
+              {"type": "Label", "text": "文件名", "font_size": 14.5, "grow": 0, "shrink": 0, "align": 1, "text_align": 0, "h": 22},
+              {"type": "Label", "text": "", "basis": 12, "grow": 0, "shrink": 0, "h": 10},
+              {"type": "Label", "text": "", "grow": 1, "shrink": 1, "h": 10},
+              {"id": "comboNameOrder_seg", "type": "Canvas", "border": false, "focus_border": false, "border_w": 0, "pad": 0, "clip": false, "cursor": 11, "basis": 236, "grow": 0, "shrink": 0, "align": 1, "h": 36},
+              {"type": "Label", "text": "", "basis": 10, "grow": 0, "shrink": 0, "h": 10},
+              {"id": "btnRename", "type": "Button", "text": "批量改名", "bg_color": "@bg_hover", "text_color": "@txt", "hover_color": "@sep", "basis": 92, "grow": 0, "shrink": 0, "align": 1, "h": 34, "font_size": 13.5, "tip": "把下载历史里的旧文件也改成这个顺序"}
+            ]}
           ]}
         ]}
       ]}
     ]},
     {"type": "VBox", "pad_x": 0, "pad_y": 6, "spacing": 0, "children": [
       {"type": "ScrollView", "w": 520, "h": 292, "basis": 0, "grow": 1, "shrink": 1, "align": 3, "border": false, "bar_w": 8, "fit_w": true, "fit_h": true, "bg_color": "@bg", "children": [
-        {"type": "VBox", "pad_x": 2, "pad_y": 0, "spacing": 4, "children": [
-          {"type": "Label", "text": "配色", "font_size": 12, "text_color": "@txt_dim", "align": 3, "text_align": 0, "h": 26},
-          {"type": "VBox", "pad_x": 16, "pad_y": 6, "spacing": 0, "align": 3, "h": 172, "bg_color": "@bg_alt", "bg_radius": 14, "children": [
-            {"type": "Label", "text": "", "h": 6, "align": 3},
-            {"id": "skinRow", "type": "HBox", "align": 3, "h": 100, "pad_x": 0, "pad_y": 0, "spacing": 0, "children": []},
-            {"id": "ckDark_sw", "type": "Canvas", "border": false, "focus_border": false, "border_w": 0, "pad": 0, "clip": false, "bg_color": "#00000001", "cursor": 11, "align": 3, "h": 54}
-          ]},
-          {"type": "Label", "text": "显示", "font_size": 12, "text_color": "@txt_dim", "align": 3, "text_align": 0, "h": 26},
-          {"type": "VBox", "pad_x": 16, "pad_y": 6, "spacing": 0, "align": 3, "h": 66, "bg_color": "@bg_alt", "bg_radius": 14, "children": [
-            {"type": "HBox", "align": 3, "h": 54, "pad_x": 0, "pad_y": 0, "spacing": 10, "children": [
-              {"type": "VBox", "pad_x": 0, "pad_y": 0, "spacing": 2, "grow": 1, "shrink": 1, "align": 3, "h": 54, "justify": 1, "children": [
-                {"type": "Label", "text": "界面字号", "font_size": 13.5, "align": 3, "text_align": 0, "h": 20},
-                {"id": "lblSysScale", "type": "Label", "text": "", "font_size": 11.5, "text_color": "@txt_dim", "align": 3, "text_align": 0, "h": 17}
-              ]},
-              {"type": "HBox", "basis": 300, "grow": 0, "shrink": 0, "align": 1, "h": 34, "pad_x": 0, "pad_y": 0, "spacing": 0, "children": [
-                {"id": "comboFont_seg", "type": "Canvas", "border": false, "focus_border": false, "border_w": 0, "pad": 0, "clip": false, "bg_color": "#00000001", "cursor": 11, "basis": 300, "grow": 1, "shrink": 1, "align": 3, "h": 34}
-              ]}
+        {"type": "VBox", "pad_x": 2, "pad_y": 4, "spacing": 12, "children": [
+          {"type": "VBox", "pad_x": 18, "pad_y": 4, "spacing": 0, "align": 3, "h": 168, "bg_color": "@bg_alt", "bg_radius": 16, "children": [
+            {"type": "Label", "text": "", "h": 10, "align": 3},
+            {"id": "skinRow", "type": "HBox", "align": 3, "h": 98, "pad_x": 0, "pad_y": 0, "spacing": 0, "children": []},
+            {"type": "HBox", "align": 3, "h": 52, "pad_x": 0, "pad_y": 0, "spacing": 0, "children": [
+              {"id": "ckDark", "type": "CheckBox", "text": "黑夜模式", "tip": "保存后整个界面一起切换", "visible": false, "basis": 0, "grow": 0, "shrink": 0, "align": 3},
+              {"id": "ic_moon_9", "type": "ImageView", "basis": 20, "grow": 0, "shrink": 0, "align": 1, "w": 20, "h": 20},
+              {"id": "ckDark_sw", "type": "Canvas", "border": false, "focus_border": false, "border_w": 0, "pad": 0, "clip": false, "cursor": 11, "grow": 1, "shrink": 1, "align": 3, "h": 52}
             ]}
           ]},
-          {"type": "Label", "text": "后台", "font_size": 12, "text_color": "@txt_dim", "align": 3, "text_align": 0, "h": 26},
-          {"type": "VBox", "pad_x": 16, "pad_y": 6, "spacing": 0, "align": 3, "h": 120, "bg_color": "@bg_alt", "bg_radius": 14, "children": [
-            {"id": "ckTray_sw", "type": "Canvas", "border": false, "focus_border": false, "border_w": 0, "pad": 0, "clip": false, "bg_color": "#00000001", "cursor": 11, "align": 3, "h": 54},
-            {"id": "ckCloseTray_sw", "type": "Canvas", "border": false, "focus_border": false, "border_w": 0, "pad": 0, "clip": false, "bg_color": "#00000001", "cursor": 11, "align": 3, "h": 54}
+          {"type": "VBox", "pad_x": 18, "pad_y": 4, "spacing": 0, "align": 3, "h": 60, "bg_color": "@bg_alt", "bg_radius": 16, "children": [
+            {"type": "HBox", "align": 3, "h": 52, "pad_x": 0, "pad_y": 0, "spacing": 0, "children": [
+              {"id": "comboFont", "type": "ComboBox", "items": ["小", "标准", "大"], "tip": "重启后生效", "visible": false, "basis": 0, "grow": 0, "shrink": 0, "align": 3},
+              {"id": "ic_type_10", "type": "ImageView", "basis": 20, "grow": 0, "shrink": 0, "align": 1, "w": 20, "h": 20},
+              {"type": "Label", "text": "", "basis": 14, "grow": 0, "shrink": 0, "h": 10},
+              {"type": "Label", "text": "界面字号", "font_size": 14.5, "grow": 0, "shrink": 0, "align": 1, "text_align": 0, "h": 22},
+              {"type": "Label", "text": "", "basis": 12, "grow": 0, "shrink": 0, "h": 10},
+              {"id": "lblSysScale", "type": "Label", "text": "", "font_size": 13.5, "text_color": "@txt_dim", "truncate": 1, "grow": 1, "shrink": 1, "align": 1, "text_align": 2, "h": 20},
+              {"type": "Label", "text": "", "basis": 14, "grow": 0, "shrink": 0, "h": 10},
+              {"id": "comboFont_seg", "type": "Canvas", "border": false, "focus_border": false, "border_w": 0, "pad": 0, "clip": false, "cursor": 11, "basis": 196, "grow": 0, "shrink": 0, "align": 1, "h": 36}
+            ]}
           ]},
-          {"type": "HBox", "align": 3, "h": 0, "pad_x": 0, "pad_y": 0, "spacing": 0, "visible": false, "children": [
-            {"id": "ckDark", "type": "CheckBox", "text": "黑夜模式", "tip": "保存后整个界面一起切换", "align": 3},
-            {"id": "comboFont", "type": "ComboBox", "items": ["小（90%）", "标准（100%）", "大（115%）"], "tip": "改完重启应用生效", "align": 3},
-            {"id": "ckTray", "type": "CheckBox", "text": "启用系统托盘（图标 + 菜单）", "tip": "右键图标可以显示主窗口、打开下载、退出；重启后生效", "align": 3},
-            {"id": "ckCloseTray", "type": "CheckBox", "text": "关闭时最小化到托盘（而不退出）", "tip": "需要先启用托盘；重启后生效", "align": 3}
+          {"type": "VBox", "pad_x": 18, "pad_y": 4, "spacing": 0, "align": 3, "h": 112, "bg_color": "@bg_alt", "bg_radius": 16, "children": [
+            {"type": "HBox", "align": 3, "h": 52, "pad_x": 0, "pad_y": 0, "spacing": 0, "children": [
+              {"id": "ckTray", "type": "CheckBox", "text": "系统托盘图标", "tip": "右键可以显示主窗口、打开下载、退出；重启后生效", "visible": false, "basis": 0, "grow": 0, "shrink": 0, "align": 3},
+              {"id": "ic_tray_11", "type": "ImageView", "basis": 20, "grow": 0, "shrink": 0, "align": 1, "w": 20, "h": 20},
+              {"id": "ckTray_sw", "type": "Canvas", "border": false, "focus_border": false, "border_w": 0, "pad": 0, "clip": false, "cursor": 11, "grow": 1, "shrink": 1, "align": 3, "h": 52}
+            ]},
+            {"type": "HBox", "align": 3, "h": 52, "pad_x": 0, "pad_y": 0, "spacing": 0, "children": [
+              {"id": "ckCloseTray", "type": "CheckBox", "text": "关闭时收进托盘", "tip": "点关闭只收起窗口，不退出；需要先打开托盘图标", "visible": false, "basis": 0, "grow": 0, "shrink": 0, "align": 3},
+              {"id": "ic_dock_12", "type": "ImageView", "basis": 20, "grow": 0, "shrink": 0, "align": 1, "w": 20, "h": 20},
+              {"id": "ckCloseTray_sw", "type": "Canvas", "border": false, "focus_border": false, "border_w": 0, "pad": 0, "clip": false, "cursor": 11, "grow": 1, "shrink": 1, "align": 3, "h": 52}
+            ]}
           ]}
         ]}
       ]}
     ]},
     {"type": "VBox", "pad_x": 0, "pad_y": 6, "spacing": 0, "children": [
       {"type": "ScrollView", "w": 520, "h": 292, "basis": 0, "grow": 1, "shrink": 1, "align": 3, "border": false, "bar_w": 8, "fit_w": true, "fit_h": true, "bg_color": "@bg", "children": [
-        {"id": "pageCacheBody", "type": "VBox", "pad_x": 2, "pad_y": 0, "spacing": 4, "children": [
-          {"type": "Label", "text": "试听缓存", "font_size": 12, "text_color": "@txt_dim", "align": 3, "text_align": 0, "h": 26},
-          {"type": "VBox", "pad_x": 16, "pad_y": 6, "spacing": 0, "align": 3, "h": 154, "bg_color": "@bg_alt", "bg_radius": 14, "children": [
-            {"type": "HBox", "align": 3, "h": 54, "pad_x": 0, "pad_y": 0, "spacing": 10, "children": [
-              {"type": "VBox", "pad_x": 0, "pad_y": 0, "spacing": 2, "grow": 1, "shrink": 1, "align": 3, "h": 54, "justify": 1, "children": [
-                {"type": "Label", "text": "缓存位置", "font_size": 13.5, "align": 3, "text_align": 0, "h": 20},
-                {"type": "Label", "text": "边听边下的文件放在这里，和手动下载的分开", "font_size": 11.5, "text_color": "@txt_dim", "align": 3, "text_align": 0, "h": 17}
-              ]}
+        {"id": "pageCacheBody", "type": "VBox", "pad_x": 2, "pad_y": 4, "spacing": 12, "children": [
+          {"type": "VBox", "pad_x": 18, "pad_y": 4, "spacing": 0, "align": 3, "h": 112, "bg_color": "@bg_alt", "bg_radius": 16, "children": [
+            {"type": "HBox", "align": 3, "h": 52, "pad_x": 0, "pad_y": 0, "spacing": 0, "children": [
+              {"id": "ic_disk_13", "type": "ImageView", "basis": 20, "grow": 0, "shrink": 0, "align": 1, "w": 20, "h": 20},
+              {"type": "Label", "text": "", "basis": 14, "grow": 0, "shrink": 0, "h": 10},
+              {"type": "Label", "text": "试听缓存", "font_size": 14.5, "grow": 0, "shrink": 0, "align": 1, "text_align": 0, "h": 22},
+              {"type": "Label", "text": "", "basis": 12, "grow": 0, "shrink": 0, "h": 10},
+              {"id": "lblCacheInfo", "type": "Label", "text": "", "font_size": 15, "text_color": "@txt", "truncate": 1, "grow": 1, "shrink": 1, "align": 1, "text_align": 2, "h": 20},
+              {"type": "Label", "text": "", "basis": 14, "grow": 0, "shrink": 0, "h": 10},
+              {"id": "btnOpenCache", "type": "Button", "text": "打开", "bg_color": "@bg_hover", "text_color": "@txt", "hover_color": "@sep", "basis": 64, "grow": 0, "shrink": 0, "align": 1, "h": 34, "font_size": 13.5, "tip": "在文件管理器里打开"},
+              {"type": "Label", "text": "", "basis": 8, "grow": 0, "shrink": 0, "h": 10},
+              {"id": "btnClearCache", "type": "Button", "text": "清空", "bg_color": "@bg_hover", "text_color": "@txt", "hover_color": "@sep", "basis": 64, "grow": 0, "shrink": 0, "align": 1, "h": 34, "font_size": 13.5, "tip": "只清试听缓存，不动下载好的歌"}
             ]},
-            {"type": "HBox", "align": 3, "h": 34, "pad_x": 0, "pad_y": 0, "spacing": 8, "children": [
-              {"id": "editCache", "type": "Edit", "grow": 1, "shrink": 1, "align": 3, "h": 34, "font_size": 13, "radius": 10, "bg_color": "@bg", "tip": "留空 = 跟随输出目录下的 试听缓存"},
-              {"id": "btnPickCache", "type": "Button", "text": "选择…", "bg_color": "@bg_hover", "text_color": "@txt", "hover_color": "@sep", "basis": 76, "grow": 0, "shrink": 0, "align": 3, "h": 34, "font_size": 12.5},
-              {"id": "btnDefCache", "type": "Button", "text": "恢复默认", "bg_color": "@bg_hover", "text_color": "@txt", "hover_color": "@sep", "basis": 84, "grow": 0, "shrink": 0, "align": 3, "h": 34, "font_size": 12.5}
-            ]},
-            {"type": "HBox", "align": 3, "h": 54, "pad_x": 0, "pad_y": 10, "spacing": 8, "children": [
-              {"id": "lblCacheInfo", "type": "Label", "text": "", "font_size": 12, "text_color": "@txt_dim", "align": 1, "text_align": 0, "grow": 1, "shrink": 1, "h": 20},
-              {"id": "btnOpenCache", "type": "Button", "text": "打开", "bg_color": "@bg_hover", "text_color": "@txt", "hover_color": "@sep", "basis": 68, "grow": 0, "shrink": 0, "align": 3, "h": 34, "font_size": 12.5, "tip": "在文件管理器里打开当前缓存目录"},
-              {"id": "btnClearCache", "type": "Button", "text": "清空", "bg_color": "@bg_hover", "text_color": "@txt", "hover_color": "@sep", "basis": 68, "grow": 0, "shrink": 0, "align": 3, "h": 34, "font_size": 12.5, "tip": "删除缓存目录里的文件（不动手动下载目录）"}
+            {"type": "HBox", "align": 3, "h": 52, "pad_x": 0, "pad_y": 8, "spacing": 0, "children": [
+              {"id": "ic_folder_14", "type": "ImageView", "basis": 20, "grow": 0, "shrink": 0, "align": 1, "w": 20, "h": 20},
+              {"type": "Label", "text": "", "basis": 14, "grow": 0, "shrink": 0, "h": 10},
+              {"type": "Label", "text": "位置", "font_size": 14.5, "grow": 0, "shrink": 0, "align": 1, "text_align": 0, "h": 22},
+              {"type": "Label", "text": "", "basis": 12, "grow": 0, "shrink": 0, "h": 10},
+              {"id": "editCache", "type": "Edit", "grow": 1, "shrink": 1, "align": 1, "h": 36, "font_size": 13.5, "radius": 10, "pad_x": 12, "bg_color": "@bg", "tip": "边听边下的文件放在这里；留空就跟着下载目录走"},
+              {"type": "Label", "text": "", "basis": 10, "grow": 0, "shrink": 0, "h": 10},
+              {"id": "btnPickCache", "type": "Button", "text": "选择", "bg_color": "@bg_hover", "text_color": "@txt", "hover_color": "@sep", "basis": 64, "grow": 0, "shrink": 0, "align": 1, "h": 34, "font_size": 13.5},
+              {"type": "Label", "text": "", "basis": 8, "grow": 0, "shrink": 0, "h": 10},
+              {"id": "btnDefCache", "type": "Button", "text": "默认", "bg_color": "@bg_hover", "text_color": "@txt", "hover_color": "@sep", "basis": 64, "grow": 0, "shrink": 0, "align": 1, "h": 34, "font_size": 13.5, "tip": "改回默认位置"}
             ]}
           ]},
-          {"type": "Label", "text": "文件位置", "font_size": 12, "text_color": "@txt_dim", "align": 3, "text_align": 0, "h": 26},
-          {"type": "VBox", "pad_x": 16, "pad_y": 14, "spacing": 8, "align": 3, "h": 72, "bg_color": "@bg_alt", "bg_radius": 14, "children": [
-            {"id": "lblCacheDef", "type": "Label", "text": "", "font_size": 12, "text_color": "@txt_dim", "wrap": true, "align": 3, "h": 18},
-            {"id": "lblCacheCfg", "type": "Label", "text": "", "font_size": 12, "text_color": "@txt_dim", "wrap": true, "align": 3, "h": 18}
+          {"type": "VBox", "pad_x": 18, "pad_y": 4, "spacing": 0, "align": 3, "h": 60, "bg_color": "@bg_alt", "bg_radius": 16, "children": [
+            {"type": "HBox", "align": 3, "h": 52, "pad_x": 0, "pad_y": 0, "spacing": 0, "children": [
+              {"id": "ic_file_15", "type": "ImageView", "basis": 20, "grow": 0, "shrink": 0, "align": 1, "w": 20, "h": 20},
+              {"type": "Label", "text": "", "basis": 14, "grow": 0, "shrink": 0, "h": 10},
+              {"type": "Label", "text": "配置文件", "font_size": 14.5, "grow": 0, "shrink": 0, "align": 1, "text_align": 0, "h": 22},
+              {"type": "Label", "text": "", "basis": 12, "grow": 0, "shrink": 0, "h": 10},
+              {"id": "lblCacheCfg", "type": "Label", "text": "", "font_size": 13.5, "text_color": "@txt_dim", "truncate": 1, "grow": 1, "shrink": 1, "align": 1, "text_align": 2, "h": 20}
+            ]}
           ]},
-          {"type": "HBox", "align": 3, "h": 0, "pad_x": 0, "pad_y": 0, "spacing": 0, "visible": false, "children": []}
+          {"id": "lblCacheDef", "type": "Label", "text": "", "h": 1, "visible": false, "basis": 0, "grow": 0, "shrink": 0, "align": 3}
         ]}
       ]}
     ]},
     {"type": "VBox", "pad_x": 0, "pad_y": 6, "spacing": 0, "children": [
       {"type": "ScrollView", "w": 520, "h": 292, "basis": 0, "grow": 1, "shrink": 1, "align": 3, "border": false, "bar_w": 8, "fit_w": true, "fit_h": true, "bg_color": "@bg", "children": [
-        {"type": "VBox", "pad_x": 2, "pad_y": 0, "spacing": 4, "children": [
-          {"type": "Label", "text": "保存到哪里、叫什么（只影响新下载）", "font_size": 12, "text_color": "@txt_dim", "align": 3, "text_align": 0, "h": 26},
-          {"type": "VBox", "pad_x": 16, "pad_y": 6, "spacing": 0, "align": 3, "h": 136, "bg_color": "@bg_alt", "bg_radius": 14, "children": [
-            {"type": "HBox", "align": 3, "h": 46, "pad_x": 0, "pad_y": 6, "spacing": 10, "children": [
-              {"type": "Label", "text": "目录结构", "font_size": 13.5, "grow": 0, "shrink": 0, "align": 1, "text_align": 0, "h": 20, "basis": 88, "w": 88},
-              {"type": "AnchorBox", "basis": 290, "grow": 0, "shrink": 0, "align": 3, "h": 34, "pad_x": 0, "pad_y": 0, "children": [
-                {"id": "comboPathTpl", "type": "ComboBox", "font_size": 13, "item_h": 30, "radius": 10, "bg_color": "@bg_hover", "border_color": "#00000001", "tip": "平铺 = 所有歌曲直接放输出目录", "left": 0, "right": 0, "top": 0, "bottom": 0},
-                {"id": "comboPathTpl_arr", "type": "Canvas", "border": false, "focus_border": false, "border_w": 0, "pad": 0, "clip": false, "bg_color": "#00000001", "cursor": 11, "right": 1, "top": 0, "bottom": 0, "w": 28}
+        {"type": "VBox", "pad_x": 2, "pad_y": 4, "spacing": 12, "children": [
+          {"type": "VBox", "pad_x": 18, "pad_y": 4, "spacing": 0, "align": 3, "h": 164, "bg_color": "@bg_alt", "bg_radius": 16, "children": [
+            {"type": "HBox", "align": 3, "h": 52, "pad_x": 0, "pad_y": 8, "spacing": 0, "children": [
+              {"id": "ic_folder_16", "type": "ImageView", "basis": 20, "grow": 0, "shrink": 0, "align": 1, "w": 20, "h": 20},
+              {"type": "Label", "text": "", "basis": 14, "grow": 0, "shrink": 0, "h": 10},
+              {"type": "Label", "text": "文件夹", "font_size": 14.5, "grow": 0, "shrink": 0, "align": 1, "text_align": 0, "h": 22, "basis": 76},
+              {"type": "AnchorBox", "basis": 290, "grow": 0, "shrink": 0, "align": 1, "h": 36, "pad_x": 0, "pad_y": 0, "children": [
+                {"id": "comboPathTpl", "type": "ComboBox", "font_size": 13.5, "item_h": 32, "radius": 10, "border_color": "#00000001", "left": 0, "right": 0, "top": 0, "bottom": 0},
+                {"id": "comboPathTpl_arr", "type": "Canvas", "border": false, "focus_border": false, "border_w": 0, "pad": 0, "clip": false, "cursor": 11, "right": 1, "top": 0, "bottom": 0, "w": 30}
               ]},
-              {"id": "editPathTpl", "type": "Edit", "grow": 1, "shrink": 1, "align": 3, "h": 34, "font_size": 13, "radius": 10, "bg_color": "@bg", "placeholder": "自己写，例：{artist}/{album}", "tip": "可用变量：{artist} {album} {platform} {playlist} {quality}；用 / 分隔，最多 6 级"}
+              {"type": "Label", "text": "", "basis": 10, "grow": 0, "shrink": 0, "h": 10},
+              {"id": "editPathTpl", "type": "Edit", "grow": 1, "shrink": 1, "align": 1, "h": 36, "font_size": 13.5, "radius": 10, "pad_x": 12, "bg_color": "@bg", "placeholder": "自定义，例 {artist}/{album}", "tip": "可用变量：{artist} {album} {platform} {playlist} {quality}；用 / 分隔，最多 6 级"}
             ]},
-            {"type": "HBox", "align": 3, "h": 46, "pad_x": 0, "pad_y": 6, "spacing": 10, "children": [
-              {"type": "Label", "text": "文件名", "font_size": 13.5, "grow": 0, "shrink": 0, "align": 1, "text_align": 0, "h": 20, "basis": 88, "w": 88},
-              {"type": "AnchorBox", "basis": 290, "grow": 0, "shrink": 0, "align": 3, "h": 34, "pad_x": 0, "pad_y": 0, "children": [
-                {"id": "comboNameTpl", "type": "ComboBox", "font_size": 13, "item_h": 30, "radius": 10, "bg_color": "@bg_hover", "border_color": "#00000001", "tip": "默认 = 歌名 - 歌手", "left": 0, "right": 0, "top": 0, "bottom": 0},
-                {"id": "comboNameTpl_arr", "type": "Canvas", "border": false, "focus_border": false, "border_w": 0, "pad": 0, "clip": false, "bg_color": "#00000001", "cursor": 11, "right": 1, "top": 0, "bottom": 0, "w": 28}
+            {"type": "HBox", "align": 3, "h": 52, "pad_x": 0, "pad_y": 8, "spacing": 0, "children": [
+              {"id": "ic_file_17", "type": "ImageView", "basis": 20, "grow": 0, "shrink": 0, "align": 1, "w": 20, "h": 20},
+              {"type": "Label", "text": "", "basis": 14, "grow": 0, "shrink": 0, "h": 10},
+              {"type": "Label", "text": "文件名", "font_size": 14.5, "grow": 0, "shrink": 0, "align": 1, "text_align": 0, "h": 22, "basis": 76},
+              {"type": "AnchorBox", "basis": 290, "grow": 0, "shrink": 0, "align": 1, "h": 36, "pad_x": 0, "pad_y": 0, "children": [
+                {"id": "comboNameTpl", "type": "ComboBox", "font_size": 13.5, "item_h": 32, "radius": 10, "border_color": "#00000001", "left": 0, "right": 0, "top": 0, "bottom": 0},
+                {"id": "comboNameTpl_arr", "type": "Canvas", "border": false, "focus_border": false, "border_w": 0, "pad": 0, "clip": false, "cursor": 11, "right": 1, "top": 0, "bottom": 0, "w": 30}
               ]},
-              {"id": "editNameTpl", "type": "Edit", "grow": 1, "shrink": 1, "align": 3, "h": 34, "font_size": 13, "radius": 10, "bg_color": "@bg", "placeholder": "自己写，例：{artist} - {title}", "tip": "可用变量：{title} {artist} {artists} {album} {year} {platform} {quality} {playlist} {track:02}"}
+              {"type": "Label", "text": "", "basis": 10, "grow": 0, "shrink": 0, "h": 10},
+              {"id": "editNameTpl", "type": "Edit", "grow": 1, "shrink": 1, "align": 1, "h": 36, "font_size": 13.5, "radius": 10, "pad_x": 12, "bg_color": "@bg", "placeholder": "自定义，例 {artist} - {title}", "tip": "可用变量：{title} {artist} {artists} {album} {year} {platform} {quality} {playlist} {track:02}"}
             ]},
-            {"id": "lblPreview", "type": "Label", "text": "", "font_size": 12.5, "text_color": "@txt_dim", "align": 3, "text_align": 0, "h": 32}
-          ]},
-          {"type": "Label", "text": "文件重名时", "font_size": 12, "text_color": "@txt_dim", "align": 3, "text_align": 0, "h": 26},
-          {"type": "VBox", "pad_x": 16, "pad_y": 6, "spacing": 0, "align": 3, "h": 66, "bg_color": "@bg_alt", "bg_radius": 14, "children": [
-            {"type": "HBox", "align": 3, "h": 54, "pad_x": 0, "pad_y": 0, "spacing": 10, "children": [
-              {"type": "VBox", "pad_x": 0, "pad_y": 0, "spacing": 2, "grow": 1, "shrink": 1, "align": 3, "h": 54, "justify": 1, "children": [
-                {"type": "Label", "text": "遇到同名文件", "font_size": 13.5, "align": 3, "text_align": 0, "h": 20},
-                {"type": "Label", "text": "已有的文件怎么处理", "font_size": 11.5, "text_color": "@txt_dim", "align": 3, "text_align": 0, "h": 17}
-              ]},
-              {"type": "HBox", "basis": 430, "grow": 0, "shrink": 0, "align": 1, "h": 34, "pad_x": 0, "pad_y": 0, "spacing": 0, "children": [
-                {"id": "comboConflict_seg", "type": "Canvas", "border": false, "focus_border": false, "border_w": 0, "pad": 0, "clip": false, "bg_color": "#00000001", "cursor": 11, "basis": 430, "grow": 1, "shrink": 1, "align": 3, "h": 34}
-              ]}
+            {"type": "HBox", "align": 3, "h": 52, "pad_x": 0, "pad_y": 0, "spacing": 0, "children": [
+              {"id": "ic_embed_18", "type": "ImageView", "basis": 20, "grow": 0, "shrink": 0, "align": 1, "w": 20, "h": 20},
+              {"type": "Label", "text": "", "basis": 14, "grow": 0, "shrink": 0, "h": 10},
+              {"type": "Label", "text": "效果", "font_size": 14.5, "grow": 0, "shrink": 0, "align": 1, "text_align": 0, "h": 22},
+              {"type": "Label", "text": "", "basis": 12, "grow": 0, "shrink": 0, "h": 10},
+              {"id": "lblPreview", "type": "Label", "text": "", "font_size": 14.5, "text_color": "@txt", "truncate": 1, "grow": 1, "shrink": 1, "align": 1, "text_align": 2, "h": 20}
             ]}
           ]},
-          {"type": "Label", "text": "", "h": 4, "align": 3},
-          {"id": "lblVarHint", "type": "Label", "text": "变量：{title} 歌名   {artist} 主歌手   {album} 专辑   {platform} 平台   {quality} 音质   {playlist} 歌单名   {track:02} 序号", "font_size": 11.5, "text_color": "@txt_dim", "align": 3, "text_align": 0, "h": 18},
-          {"type": "Label", "text": "已经下载好的文件，到「音乐库 → 整理 / 迁移」里处理", "font_size": 11.5, "text_color": "@txt_dim", "align": 3, "text_align": 0, "h": 18},
-          {"type": "HBox", "align": 3, "h": 0, "pad_x": 0, "pad_y": 0, "spacing": 0, "visible": false, "children": [
-            {"id": "comboConflict", "type": "ComboBox", "items": ["跳过（默认，最安全）", "自动加序号 (2)", "覆盖（会替换已有文件）"], "align": 3}
+          {"type": "VBox", "pad_x": 18, "pad_y": 4, "spacing": 0, "align": 3, "h": 60, "bg_color": "@bg_alt", "bg_radius": 16, "children": [
+            {"type": "HBox", "align": 3, "h": 52, "pad_x": 0, "pad_y": 0, "spacing": 0, "children": [
+              {"id": "comboConflict", "type": "ComboBox", "items": ["跳过", "加序号", "覆盖"], "tip": "跳过最安全；覆盖会替换已有文件", "visible": false, "basis": 0, "grow": 0, "shrink": 0, "align": 3},
+              {"id": "ic_copy_19", "type": "ImageView", "basis": 20, "grow": 0, "shrink": 0, "align": 1, "w": 20, "h": 20},
+              {"type": "Label", "text": "", "basis": 14, "grow": 0, "shrink": 0, "h": 10},
+              {"type": "Label", "text": "文件重名", "font_size": 14.5, "grow": 0, "shrink": 0, "align": 1, "text_align": 0, "h": 22},
+              {"type": "Label", "text": "", "basis": 12, "grow": 0, "shrink": 0, "h": 10},
+              {"type": "Label", "text": "", "grow": 1, "shrink": 1, "h": 10},
+              {"id": "comboConflict_seg", "type": "Canvas", "border": false, "focus_border": false, "border_w": 0, "pad": 0, "clip": false, "cursor": 11, "basis": 228, "grow": 0, "shrink": 0, "align": 1, "h": 36}
+            ]}
+          ]},
+          {"id": "lblVarHint", "type": "Label", "text": "{title} 歌名    {artist} 歌手    {album} 专辑    {platform} 平台    {quality} 音质    {playlist} 歌单    {track:02} 序号", "font_size": 13, "text_color": "@txt_dim", "align": 3, "text_align": 0, "h": 24}
+        ]}
+      ]}
+    ]},
+    {"type": "VBox", "pad_x": 0, "pad_y": 6, "spacing": 0, "children": [
+      {"type": "ScrollView", "w": 520, "h": 292, "basis": 0, "grow": 1, "shrink": 1, "align": 3, "border": false, "bar_w": 8, "fit_w": true, "fit_h": true, "bg_color": "@bg", "children": [
+        {"type": "VBox", "pad_x": 2, "pad_y": 4, "spacing": 12, "children": [
+          {"type": "VBox", "pad_x": 18, "pad_y": 4, "spacing": 0, "align": 3, "h": 66, "bg_color": "@bg_alt", "bg_radius": 16, "children": [
+            {"type": "HBox", "align": 3, "h": 58, "pad_x": 0, "pad_y": 0, "spacing": 0, "children": [
+              {"id": "ic_search_20", "type": "ImageView", "basis": 20, "grow": 0, "shrink": 0, "align": 1, "w": 20, "h": 20},
+              {"type": "Label", "text": "", "basis": 14, "grow": 0, "shrink": 0, "h": 10},
+              {"type": "Label", "text": "匹配平台", "font_size": 14.5, "grow": 0, "shrink": 0, "align": 1, "text_align": 0, "h": 22},
+              {"type": "Label", "text": "", "grow": 1, "shrink": 1, "h": 10},
+              {"id": "ckSrc0", "type": "CheckBox", "text": "酷我", "visible": false, "basis": 0, "grow": 0, "shrink": 0, "align": 3},
+              {"id": "ckSrc0_chip", "type": "Canvas", "border": false, "focus_border": false, "border_w": 0, "pad": 0, "clip": false, "cursor": 11, "basis": 78, "grow": 0, "shrink": 0, "align": 1, "h": 34},
+              {"type": "Label", "text": "", "basis": 8, "grow": 0, "shrink": 0, "h": 10},
+              {"id": "ckSrc1", "type": "CheckBox", "text": "网易云", "visible": false, "basis": 0, "grow": 0, "shrink": 0, "align": 3},
+              {"id": "ckSrc1_chip", "type": "Canvas", "border": false, "focus_border": false, "border_w": 0, "pad": 0, "clip": false, "cursor": 11, "basis": 78, "grow": 0, "shrink": 0, "align": 1, "h": 34},
+              {"type": "Label", "text": "", "basis": 8, "grow": 0, "shrink": 0, "h": 10},
+              {"id": "ckSrc2", "type": "CheckBox", "text": "酷狗", "visible": false, "basis": 0, "grow": 0, "shrink": 0, "align": 3},
+              {"id": "ckSrc2_chip", "type": "Canvas", "border": false, "focus_border": false, "border_w": 0, "pad": 0, "clip": false, "cursor": 11, "basis": 78, "grow": 0, "shrink": 0, "align": 1, "h": 34},
+              {"type": "Label", "text": "", "basis": 8, "grow": 0, "shrink": 0, "h": 10},
+              {"id": "ckSrc3", "type": "CheckBox", "text": "QQ", "visible": false, "basis": 0, "grow": 0, "shrink": 0, "align": 3},
+              {"id": "ckSrc3_chip", "type": "Canvas", "border": false, "focus_border": false, "border_w": 0, "pad": 0, "clip": false, "cursor": 11, "basis": 92, "grow": 0, "shrink": 0, "align": 1, "h": 34},
+              {"type": "Label", "text": "", "basis": 8, "grow": 0, "shrink": 0, "h": 10},
+              {"id": "ckSrc4", "type": "CheckBox", "text": "音乐库", "visible": false, "basis": 0, "grow": 0, "shrink": 0, "align": 3},
+              {"id": "ckSrc4_chip", "type": "Canvas", "border": false, "focus_border": false, "border_w": 0, "pad": 0, "clip": false, "cursor": 11, "basis": 78, "grow": 0, "shrink": 0, "align": 1, "h": 34}
+            ]}
+          ]},
+          {"type": "VBox", "pad_x": 18, "pad_y": 4, "spacing": 0, "align": 3, "h": 164, "bg_color": "@bg_alt", "bg_radius": 16, "children": [
+            {"type": "HBox", "align": 3, "h": 52, "pad_x": 0, "pad_y": 0, "spacing": 0, "children": [
+              {"id": "spinImpDelay", "type": "SpinBox", "min": 0, "max": 10000, "step": 100, "int_mode": true, "tip": "越大越稳，不容易被限流", "visible": false, "basis": 0, "grow": 0, "shrink": 0, "align": 3},
+              {"id": "ic_clock_21", "type": "ImageView", "basis": 20, "grow": 0, "shrink": 0, "align": 1, "w": 20, "h": 20},
+              {"type": "Label", "text": "", "basis": 14, "grow": 0, "shrink": 0, "h": 10},
+              {"type": "Label", "text": "搜索间隔（毫秒）", "font_size": 14.5, "grow": 0, "shrink": 0, "align": 1, "text_align": 0, "h": 22},
+              {"type": "Label", "text": "", "basis": 12, "grow": 0, "shrink": 0, "h": 10},
+              {"type": "Label", "text": "", "grow": 1, "shrink": 1, "h": 10},
+              {"id": "spinImpDelay_step", "type": "Canvas", "border": false, "focus_border": false, "border_w": 0, "pad": 0, "clip": false, "cursor": 11, "basis": 132, "grow": 0, "shrink": 0, "align": 1, "h": 36}
+            ]},
+            {"type": "HBox", "align": 3, "h": 52, "pad_x": 0, "pad_y": 0, "spacing": 0, "children": [
+              {"id": "spinImpLimit", "type": "SpinBox", "min": 3, "max": 30, "step": 1, "int_mode": true, "tip": "3–30 条", "visible": false, "basis": 0, "grow": 0, "shrink": 0, "align": 3},
+              {"id": "ic_list_22", "type": "ImageView", "basis": 20, "grow": 0, "shrink": 0, "align": 1, "w": 20, "h": 20},
+              {"type": "Label", "text": "", "basis": 14, "grow": 0, "shrink": 0, "h": 10},
+              {"type": "Label", "text": "每个平台取几条", "font_size": 14.5, "grow": 0, "shrink": 0, "align": 1, "text_align": 0, "h": 22},
+              {"type": "Label", "text": "", "basis": 12, "grow": 0, "shrink": 0, "h": 10},
+              {"type": "Label", "text": "", "grow": 1, "shrink": 1, "h": 10},
+              {"id": "spinImpLimit_step", "type": "Canvas", "border": false, "focus_border": false, "border_w": 0, "pad": 0, "clip": false, "cursor": 11, "basis": 132, "grow": 0, "shrink": 0, "align": 1, "h": 36}
+            ]},
+            {"type": "HBox", "align": 3, "h": 52, "pad_x": 0, "pad_y": 0, "spacing": 0, "children": [
+              {"id": "spinImpWorkers", "type": "SpinBox", "min": 1, "max": 4, "step": 1, "int_mode": true, "tip": "1–4 首，越多请求越密", "visible": false, "basis": 0, "grow": 0, "shrink": 0, "align": 3},
+              {"id": "ic_layers_23", "type": "ImageView", "basis": 20, "grow": 0, "shrink": 0, "align": 1, "w": 20, "h": 20},
+              {"type": "Label", "text": "", "basis": 14, "grow": 0, "shrink": 0, "h": 10},
+              {"type": "Label", "text": "同时匹配", "font_size": 14.5, "grow": 0, "shrink": 0, "align": 1, "text_align": 0, "h": 22},
+              {"type": "Label", "text": "", "basis": 12, "grow": 0, "shrink": 0, "h": 10},
+              {"type": "Label", "text": "", "grow": 1, "shrink": 1, "h": 10},
+              {"id": "spinImpWorkers_step", "type": "Canvas", "border": false, "focus_border": false, "border_w": 0, "pad": 0, "clip": false, "cursor": 11, "basis": 132, "grow": 0, "shrink": 0, "align": 1, "h": 36}
+            ]}
+          ]},
+          {"id": "lblImpHint", "type": "Label", "text": "", "h": 1, "visible": false, "basis": 0, "grow": 0, "shrink": 0, "align": 3}
+        ]}
+      ]}
+    ]},
+    {"type": "VBox", "pad_x": 0, "pad_y": 6, "spacing": 0, "children": [
+      {"type": "ScrollView", "w": 520, "h": 292, "basis": 0, "grow": 1, "shrink": 1, "align": 3, "border": false, "bar_w": 8, "fit_w": true, "fit_h": true, "bg_color": "@bg", "children": [
+        {"type": "VBox", "pad_x": 2, "pad_y": 4, "spacing": 12, "children": [
+          {"type": "VBox", "pad_x": 18, "pad_y": 4, "spacing": 0, "align": 3, "h": 112, "bg_color": "@bg_alt", "bg_radius": 16, "children": [
+            {"type": "HBox", "align": 3, "h": 52, "pad_x": 0, "pad_y": 0, "spacing": 0, "children": [
+              {"id": "ckScrape", "type": "CheckBox", "text": "自动找封面", "tip": "平台没给封面时去别的平台找；歌名和歌手都对得上才用", "visible": false, "basis": 0, "grow": 0, "shrink": 0, "align": 3},
+              {"id": "ic_image_24", "type": "ImageView", "basis": 20, "grow": 0, "shrink": 0, "align": 1, "w": 20, "h": 20},
+              {"id": "ckScrape_sw", "type": "Canvas", "border": false, "focus_border": false, "border_w": 0, "pad": 0, "clip": false, "cursor": 11, "grow": 1, "shrink": 1, "align": 3, "h": 52}
+            ]},
+            {"type": "HBox", "align": 3, "h": 52, "pad_x": 0, "pad_y": 0, "spacing": 0, "children": [
+              {"id": "ic_disk_25", "type": "ImageView", "basis": 20, "grow": 0, "shrink": 0, "align": 1, "w": 20, "h": 20},
+              {"type": "Label", "text": "", "basis": 14, "grow": 0, "shrink": 0, "h": 10},
+              {"type": "Label", "text": "封面缓存", "font_size": 14.5, "grow": 0, "shrink": 0, "align": 1, "text_align": 0, "h": 22},
+              {"type": "Label", "text": "", "basis": 12, "grow": 0, "shrink": 0, "h": 10},
+              {"id": "lblCoverCache", "type": "Label", "text": "", "font_size": 13.5, "text_color": "@txt_dim", "truncate": 1, "grow": 1, "shrink": 1, "align": 1, "text_align": 2, "h": 20},
+              {"type": "Label", "text": "", "basis": 14, "grow": 0, "shrink": 0, "h": 10},
+              {"id": "btnClearCover", "type": "Button", "text": "清空", "bg_color": "@bg_hover", "text_color": "@txt", "hover_color": "@sep", "basis": 64, "grow": 0, "shrink": 0, "align": 1, "h": 34, "font_size": 13.5, "tip": "不影响你自己换过的封面"}
+            ]}
+          ]},
+          {"type": "VBox", "pad_x": 18, "pad_y": 4, "spacing": 0, "align": 3, "h": 268, "bg_color": "@bg_alt", "bg_radius": 16, "children": [
+            {"type": "HBox", "align": 3, "h": 52, "pad_x": 0, "pad_y": 0, "spacing": 0, "children": [
+              {"id": "ic_spark_26", "type": "ImageView", "basis": 20, "grow": 0, "shrink": 0, "align": 1, "w": 20, "h": 20},
+              {"type": "Label", "text": "", "basis": 14, "grow": 0, "shrink": 0, "h": 10},
+              {"type": "Label", "text": "AI 画封面", "font_size": 14.5, "grow": 0, "shrink": 0, "align": 1, "text_align": 0, "h": 22},
+              {"type": "Label", "text": "", "basis": 12, "grow": 0, "shrink": 0, "h": 10},
+              {"id": "lblAiHint", "type": "Label", "text": "点生成才会调用，费用由服务商收取", "font_size": 13.5, "text_color": "@txt_dim", "truncate": 1, "grow": 1, "shrink": 1, "align": 1, "text_align": 2, "h": 20, "tip": "兼容 OpenAI 生图接口的服务都能用；会发送歌名、专辑名和风格描述"}
+            ]},
+            {"type": "HBox", "align": 3, "h": 52, "pad_x": 0, "pad_y": 8, "spacing": 0, "children": [
+              {"id": "ic_link_27", "type": "ImageView", "basis": 20, "grow": 0, "shrink": 0, "align": 1, "w": 20, "h": 20},
+              {"type": "Label", "text": "", "basis": 14, "grow": 0, "shrink": 0, "h": 10},
+              {"type": "Label", "text": "接口地址", "font_size": 14.5, "grow": 0, "shrink": 0, "align": 1, "text_align": 0, "h": 22, "basis": 76},
+              {"id": "editAiUrl", "type": "Edit", "grow": 1, "shrink": 1, "align": 1, "h": 36, "font_size": 13.5, "radius": 10, "pad_x": 12, "bg_color": "@bg", "placeholder": "https://api.openai.com/v1", "tip": "不用写 /images/generations；除本机地址外必须是 https"}
+            ]},
+            {"type": "HBox", "align": 3, "h": 52, "pad_x": 0, "pad_y": 8, "spacing": 0, "children": [
+              {"id": "ic_chip_28", "type": "ImageView", "basis": 20, "grow": 0, "shrink": 0, "align": 1, "w": 20, "h": 20},
+              {"type": "Label", "text": "", "basis": 14, "grow": 0, "shrink": 0, "h": 10},
+              {"type": "Label", "text": "模型", "font_size": 14.5, "grow": 0, "shrink": 0, "align": 1, "text_align": 0, "h": 22, "basis": 76},
+              {"id": "editAiModel", "type": "Edit", "grow": 1, "shrink": 1, "align": 1, "h": 36, "font_size": 13.5, "radius": 10, "pad_x": 12, "bg_color": "@bg", "placeholder": "服务商给的生图模型名", "tip": "照服务商文档填写"}
+            ]},
+            {"type": "HBox", "align": 3, "h": 52, "pad_x": 0, "pad_y": 8, "spacing": 0, "children": [
+              {"id": "ic_key_29", "type": "ImageView", "basis": 20, "grow": 0, "shrink": 0, "align": 1, "w": 20, "h": 20},
+              {"type": "Label", "text": "", "basis": 14, "grow": 0, "shrink": 0, "h": 10},
+              {"type": "Label", "text": "密钥", "font_size": 14.5, "grow": 0, "shrink": 0, "align": 1, "text_align": 0, "h": 22, "basis": 76},
+              {"id": "editAiKey", "type": "Edit", "grow": 1, "shrink": 1, "align": 1, "h": 36, "font_size": 13.5, "radius": 10, "pad_x": 12, "bg_color": "@bg", "placeholder": "只存在本机", "tip": "单独存放，不会写进 settings.json；也可以用环境变量 LENOMUSIC_AI_KEY 提供"}
+            ]},
+            {"type": "HBox", "align": 3, "h": 52, "pad_x": 0, "pad_y": 8, "spacing": 0, "children": [
+              {"id": "ic_brush_30", "type": "ImageView", "basis": 20, "grow": 0, "shrink": 0, "align": 1, "w": 20, "h": 20},
+              {"type": "Label", "text": "", "basis": 14, "grow": 0, "shrink": 0, "h": 10},
+              {"type": "Label", "text": "风格", "font_size": 14.5, "grow": 0, "shrink": 0, "align": 1, "text_align": 0, "h": 22, "basis": 76},
+              {"id": "editAiStyle", "type": "Edit", "grow": 1, "shrink": 1, "align": 1, "h": 36, "font_size": 13.5, "radius": 10, "pad_x": 12, "bg_color": "@bg", "placeholder": "水彩、低饱和、大面积留白", "tip": "会拼进每次生成的描述里；留空用默认"}
+            ]}
           ]}
         ]}
       ]}
     ]},
     {"type": "VBox", "pad_x": 0, "pad_y": 6, "spacing": 0, "children": [
       {"type": "ScrollView", "w": 520, "h": 292, "basis": 0, "grow": 1, "shrink": 1, "align": 3, "border": false, "bar_w": 8, "fit_w": true, "fit_h": true, "bg_color": "@bg", "children": [
-        {"type": "VBox", "pad_x": 2, "pad_y": 0, "spacing": 4, "children": [
-          {"type": "Label", "text": "导入歌单时去哪些平台找", "font_size": 12, "text_color": "@txt_dim", "align": 3, "text_align": 0, "h": 26},
-          {"type": "VBox", "pad_x": 16, "pad_y": 14, "spacing": 0, "align": 3, "h": 60, "bg_color": "@bg_alt", "bg_radius": 14, "children": [
-            {"type": "HBox", "align": 3, "h": 32, "pad_x": 0, "pad_y": 0, "spacing": 8, "children": [
-              {"id": "ckSrc0_chip", "type": "Canvas", "border": false, "focus_border": false, "border_w": 0, "pad": 0, "clip": false, "bg_color": "#00000001", "cursor": 11, "basis": 76, "grow": 0, "shrink": 0, "align": 3, "h": 32},
-              {"id": "ckSrc1_chip", "type": "Canvas", "border": false, "focus_border": false, "border_w": 0, "pad": 0, "clip": false, "bg_color": "#00000001", "cursor": 11, "basis": 76, "grow": 0, "shrink": 0, "align": 3, "h": 32},
-              {"id": "ckSrc2_chip", "type": "Canvas", "border": false, "focus_border": false, "border_w": 0, "pad": 0, "clip": false, "bg_color": "#00000001", "cursor": 11, "basis": 76, "grow": 0, "shrink": 0, "align": 3, "h": 32},
-              {"id": "ckSrc3_chip", "type": "Canvas", "border": false, "focus_border": false, "border_w": 0, "pad": 0, "clip": false, "bg_color": "#00000001", "cursor": 11, "basis": 84, "grow": 0, "shrink": 0, "align": 3, "h": 32},
-              {"id": "ckSrc4_chip", "type": "Canvas", "border": false, "focus_border": false, "border_w": 0, "pad": 0, "clip": false, "bg_color": "#00000001", "cursor": 11, "basis": 76, "grow": 0, "shrink": 0, "align": 3, "h": 32},
-              {"type": "Label", "text": "音乐库较慢，默认不勾", "font_size": 12, "grow": 1, "shrink": 1, "align": 1, "text_align": 0, "h": 20, "text_color": "@txt_dim"}
+        {"type": "VBox", "pad_x": 2, "pad_y": 4, "spacing": 12, "children": [
+          {"type": "VBox", "pad_x": 18, "pad_y": 4, "spacing": 0, "align": 3, "h": 164, "bg_color": "@bg_alt", "bg_radius": 16, "children": [
+            {"type": "HBox", "align": 3, "h": 52, "pad_x": 0, "pad_y": 0, "spacing": 0, "children": [
+              {"id": "ic_box_31", "type": "ImageView", "basis": 20, "grow": 0, "shrink": 0, "align": 1, "w": 20, "h": 20},
+              {"type": "Label", "text": "", "basis": 14, "grow": 0, "shrink": 0, "h": 10},
+              {"type": "Label", "text": "当前音源", "font_size": 14.5, "grow": 0, "shrink": 0, "align": 1, "text_align": 0, "h": 22},
+              {"type": "Label", "text": "", "basis": 12, "grow": 0, "shrink": 0, "h": 10},
+              {"id": "lblSrcCur", "type": "Label", "text": "", "font_size": 15, "text_color": "@txt", "truncate": 1, "grow": 1, "shrink": 1, "align": 1, "text_align": 2, "h": 20},
+              {"type": "Label", "text": "", "basis": 14, "grow": 0, "shrink": 0, "h": 10},
+              {"id": "btnSrcCheck", "type": "Button", "text": "检查更新", "bg_color": "@bg_hover", "text_color": "@txt", "hover_color": "@sep", "basis": 92, "grow": 0, "shrink": 0, "align": 1, "h": 34, "font_size": 13.5, "tip": "看看有没有新版；「跟随最新」时会直接下载"}
+            ]},
+            {"type": "HBox", "align": 3, "h": 52, "pad_x": 0, "pad_y": 0, "spacing": 0, "children": [
+              {"id": "ic_branch_32", "type": "ImageView", "basis": 20, "grow": 0, "shrink": 0, "align": 1, "w": 20, "h": 20},
+              {"type": "Label", "text": "", "basis": 14, "grow": 0, "shrink": 0, "h": 10},
+              {"type": "Label", "text": "使用版本", "font_size": 14.5, "grow": 0, "shrink": 0, "align": 1, "text_align": 0, "h": 22},
+              {"type": "Label", "text": "", "basis": 12, "grow": 0, "shrink": 0, "h": 10},
+              {"type": "Label", "text": "", "grow": 1, "shrink": 1, "h": 10},
+              {"type": "AnchorBox", "basis": 220, "grow": 0, "shrink": 0, "align": 1, "h": 36, "pad_x": 0, "pad_y": 0, "children": [
+                {"id": "comboSrcVer", "type": "ComboBox", "font_size": 13.5, "item_h": 32, "radius": 10, "border_color": "#00000001", "tip": "跟随最新：启动时自动更新；固定版本：一直用它。下次启动生效", "left": 0, "right": 0, "top": 0, "bottom": 0},
+                {"id": "comboSrcVer_arr", "type": "Canvas", "border": false, "focus_border": false, "border_w": 0, "pad": 0, "clip": false, "cursor": 11, "right": 1, "top": 0, "bottom": 0, "w": 30}
+              ]},
+              {"type": "Label", "text": "", "basis": 10, "grow": 0, "shrink": 0, "h": 10},
+              {"id": "btnSrcApply", "type": "Button", "text": "切换", "bg_color": "@bg_hover", "text_color": "@txt", "hover_color": "@sep", "basis": 92, "grow": 0, "shrink": 0, "align": 1, "h": 34, "font_size": 13.5, "tip": "约 300 KB，下次启动生效"}
+            ]},
+            {"type": "HBox", "align": 3, "h": 52, "pad_x": 0, "pad_y": 0, "spacing": 0, "children": [
+              {"id": "ic_import_33", "type": "ImageView", "basis": 20, "grow": 0, "shrink": 0, "align": 1, "w": 20, "h": 20},
+              {"type": "Label", "text": "", "basis": 14, "grow": 0, "shrink": 0, "h": 10},
+              {"type": "Label", "text": "外部音源包", "font_size": 14.5, "grow": 0, "shrink": 0, "align": 1, "text_align": 0, "h": 22},
+              {"type": "Label", "text": "", "basis": 12, "grow": 0, "shrink": 0, "h": 10},
+              {"type": "Label", "text": "", "grow": 1, "shrink": 1, "h": 10},
+              {"id": "btnSrcImport", "type": "Button", "text": "导入", "bg_color": "@bg_hover", "text_color": "@txt", "hover_color": "@sep", "basis": 92, "grow": 0, "shrink": 0, "align": 1, "h": 34, "font_size": 13.5, "tip": "选择别人提供的 sources.bin，校验通过后立即启用，并暂停自动更新"},
+              {"type": "Label", "text": "", "basis": 10, "grow": 0, "shrink": 0, "h": 10},
+              {"id": "btnSrcReset", "type": "Button", "text": "恢复内置", "bg_color": "@bg_hover", "text_color": "@txt", "hover_color": "@sep", "basis": 92, "grow": 0, "shrink": 0, "align": 1, "h": 34, "font_size": 13.5, "tip": "删掉导入的音源包，改回官方音源"}
             ]}
           ]},
-          {"type": "Label", "text": "匹配速度", "font_size": 12, "text_color": "@txt_dim", "align": 3, "text_align": 0, "h": 26},
-          {"type": "VBox", "pad_x": 16, "pad_y": 6, "spacing": 0, "align": 3, "h": 174, "bg_color": "@bg_alt", "bg_radius": 14, "children": [
-            {"type": "HBox", "align": 3, "h": 54, "pad_x": 0, "pad_y": 0, "spacing": 10, "children": [
-              {"type": "VBox", "pad_x": 0, "pad_y": 0, "spacing": 2, "grow": 1, "shrink": 1, "align": 3, "h": 54, "justify": 1, "children": [
-                {"type": "Label", "text": "每次搜索的间隔（毫秒）", "font_size": 13.5, "align": 3, "text_align": 0, "h": 20},
-                {"type": "Label", "text": "越大越稳，不容易被限流", "font_size": 11.5, "text_color": "@txt_dim", "align": 3, "text_align": 0, "h": 17}
-              ]},
-              {"type": "HBox", "basis": 124, "grow": 0, "shrink": 0, "align": 1, "h": 34, "pad_x": 0, "pad_y": 0, "spacing": 0, "children": [
-                {"id": "spinImpDelay_step", "type": "Canvas", "border": false, "focus_border": false, "border_w": 0, "pad": 0, "clip": false, "bg_color": "#00000001", "cursor": 11, "basis": 124, "grow": 1, "shrink": 1, "align": 3, "h": 34}
-              ]}
-            ]},
-            {"type": "HBox", "align": 3, "h": 54, "pad_x": 0, "pad_y": 0, "spacing": 10, "children": [
-              {"type": "VBox", "pad_x": 0, "pad_y": 0, "spacing": 2, "grow": 1, "shrink": 1, "align": 3, "h": 54, "justify": 1, "children": [
-                {"type": "Label", "text": "每个平台看前几条结果", "font_size": 13.5, "align": 3, "text_align": 0, "h": 20},
-                {"type": "Label", "text": "3–30 条", "font_size": 11.5, "text_color": "@txt_dim", "align": 3, "text_align": 0, "h": 17}
-              ]},
-              {"type": "HBox", "basis": 124, "grow": 0, "shrink": 0, "align": 1, "h": 34, "pad_x": 0, "pad_y": 0, "spacing": 0, "children": [
-                {"id": "spinImpLimit_step", "type": "Canvas", "border": false, "focus_border": false, "border_w": 0, "pad": 0, "clip": false, "bg_color": "#00000001", "cursor": 11, "basis": 124, "grow": 1, "shrink": 1, "align": 3, "h": 34}
-              ]}
-            ]},
-            {"type": "HBox", "align": 3, "h": 54, "pad_x": 0, "pad_y": 0, "spacing": 10, "children": [
-              {"type": "VBox", "pad_x": 0, "pad_y": 0, "spacing": 2, "grow": 1, "shrink": 1, "align": 3, "h": 54, "justify": 1, "children": [
-                {"type": "Label", "text": "同时匹配几首", "font_size": 13.5, "align": 3, "text_align": 0, "h": 20},
-                {"type": "Label", "text": "1–4 首，越多请求越密", "font_size": 11.5, "text_color": "@txt_dim", "align": 3, "text_align": 0, "h": 17}
-              ]},
-              {"type": "HBox", "basis": 124, "grow": 0, "shrink": 0, "align": 1, "h": 34, "pad_x": 0, "pad_y": 0, "spacing": 0, "children": [
-                {"id": "spinImpWorkers_step", "type": "Canvas", "border": false, "focus_border": false, "border_w": 0, "pad": 0, "clip": false, "bg_color": "#00000001", "cursor": 11, "basis": 124, "grow": 1, "shrink": 1, "align": 3, "h": 34}
-              ]}
-            ]}
-          ]},
-          {"type": "Label", "text": "", "h": 4, "align": 3},
-          {"id": "lblImpHint", "type": "Label", "text": "默认偏保守，适合放着慢慢跑；导入页底部可以随时暂停或停止。", "font_size": 11.5, "text_color": "@txt_dim", "align": 3, "text_align": 0, "h": 18},
-          {"type": "HBox", "align": 3, "h": 0, "pad_x": 0, "pad_y": 0, "spacing": 0, "visible": false, "children": [
-            {"id": "ckSrc0", "type": "CheckBox", "text": "酷我", "align": 3},
-            {"id": "ckSrc1", "type": "CheckBox", "text": "网易云", "align": 3},
-            {"id": "ckSrc2", "type": "CheckBox", "text": "酷狗", "align": 3},
-            {"id": "ckSrc3", "type": "CheckBox", "text": "QQ", "align": 3},
-            {"id": "ckSrc4", "type": "CheckBox", "text": "音乐库", "align": 3},
-            {"id": "spinImpDelay", "type": "SpinBox", "min": 0, "max": 10000, "step": 100, "int_mode": true, "align": 3},
-            {"id": "spinImpLimit", "type": "SpinBox", "min": 3, "max": 30, "step": 1, "int_mode": true, "align": 3},
-            {"id": "spinImpWorkers", "type": "SpinBox", "min": 1, "max": 4, "step": 1, "int_mode": true, "align": 3}
-          ]}
-        ]}
-      ]}
-    ]},
-    {"type": "VBox", "pad_x": 0, "pad_y": 6, "spacing": 0, "children": [
-      {"type": "ScrollView", "w": 520, "h": 292, "basis": 0, "grow": 1, "shrink": 1, "align": 3, "border": false, "bar_w": 8, "fit_w": true, "fit_h": true, "bg_color": "@bg", "children": [
-        {"type": "VBox", "pad_x": 2, "pad_y": 0, "spacing": 4, "children": [
-          {"type": "Label", "text": "自动找封面", "font_size": 12, "text_color": "@txt_dim", "align": 3, "text_align": 0, "h": 26},
-          {"type": "VBox", "pad_x": 16, "pad_y": 6, "spacing": 0, "align": 3, "h": 112, "bg_color": "@bg_alt", "bg_radius": 14, "children": [
-            {"id": "ckScrape_sw", "type": "Canvas", "border": false, "focus_border": false, "border_w": 0, "pad": 0, "clip": false, "bg_color": "#00000001", "cursor": 11, "align": 3, "h": 54},
-            {"type": "HBox", "align": 3, "h": 46, "pad_x": 0, "pad_y": 6, "spacing": 8, "children": [
-              {"id": "lblCoverCache", "type": "Label", "text": "", "font_size": 12, "text_color": "@txt_dim", "align": 1, "text_align": 0, "grow": 1, "shrink": 1, "h": 20},
-              {"id": "btnClearCover", "type": "Button", "text": "清空封面缓存", "bg_color": "@bg_hover", "text_color": "@txt", "hover_color": "@sep", "basis": 116, "grow": 0, "shrink": 0, "align": 3, "h": 34, "font_size": 12.5}
-            ]}
-          ]},
-          {"type": "Label", "text": "用 AI 画封面（可以不填）", "font_size": 12, "text_color": "@txt_dim", "align": 3, "text_align": 0, "h": 26},
-          {"type": "VBox", "pad_x": 16, "pad_y": 6, "spacing": 0, "align": 3, "h": 196, "bg_color": "@bg_alt", "bg_radius": 14, "children": [
-            {"type": "HBox", "align": 3, "h": 46, "pad_x": 0, "pad_y": 6, "spacing": 10, "children": [
-              {"type": "Label", "text": "接口地址", "font_size": 13.5, "grow": 0, "shrink": 0, "align": 1, "text_align": 0, "h": 20, "basis": 88, "w": 88},
-              {"id": "editAiUrl", "type": "Edit", "grow": 1, "shrink": 1, "align": 3, "h": 34, "font_size": 13, "radius": 10, "bg_color": "@bg", "placeholder": "https://api.openai.com/v1", "tip": "不用写 /images/generations；除本机地址外必须是 https"}
-            ]},
-            {"type": "HBox", "align": 3, "h": 46, "pad_x": 0, "pad_y": 6, "spacing": 10, "children": [
-              {"type": "Label", "text": "模型名", "font_size": 13.5, "grow": 0, "shrink": 0, "align": 1, "text_align": 0, "h": 20, "basis": 88, "w": 88},
-              {"id": "editAiModel", "type": "Edit", "grow": 1, "shrink": 1, "align": 3, "h": 34, "font_size": 13, "radius": 10, "bg_color": "@bg", "placeholder": "服务商给的生图模型名", "tip": "照服务商文档填写"}
-            ]},
-            {"type": "HBox", "align": 3, "h": 46, "pad_x": 0, "pad_y": 6, "spacing": 10, "children": [
-              {"type": "Label", "text": "密钥", "font_size": 13.5, "grow": 0, "shrink": 0, "align": 1, "text_align": 0, "h": 20, "basis": 88, "w": 88},
-              {"id": "editAiKey", "type": "Edit", "grow": 1, "shrink": 1, "align": 3, "h": 34, "font_size": 13, "radius": 10, "bg_color": "@bg", "placeholder": "只存在本机，不会写进 settings.json", "tip": "也可以用环境变量 LENOMUSIC_AI_KEY 提供，那样不落盘"}
-            ]},
-            {"type": "HBox", "align": 3, "h": 46, "pad_x": 0, "pad_y": 6, "spacing": 10, "children": [
-              {"type": "Label", "text": "风格描述", "font_size": 13.5, "grow": 0, "shrink": 0, "align": 1, "text_align": 0, "h": 20, "basis": 88, "w": 88},
-              {"id": "editAiStyle", "type": "Edit", "grow": 1, "shrink": 1, "align": 3, "h": 34, "font_size": 13, "radius": 10, "bg_color": "@bg", "placeholder": "留空用默认；例：水彩、低饱和、大面积留白", "tip": "会拼进每次生成的描述里"}
-            ]}
-          ]},
-          {"type": "Label", "text": "", "h": 4, "align": 3},
-          {"id": "lblAiHint", "type": "Label", "text": "兼容 OpenAI 生图接口的服务都能用。只有在「换封面」里点了生成才会调用，会发送歌名、专辑名和风格描述，费用由服务商收取。", "font_size": 11.5, "text_color": "@txt_dim", "align": 3, "text_align": 0, "h": 18},
-          {"type": "HBox", "align": 3, "h": 0, "pad_x": 0, "pad_y": 0, "spacing": 0, "visible": false, "children": [
-            {"id": "ckScrape", "type": "CheckBox", "text": "平台没给封面时，自动去其它音源找一张", "tip": "歌名和歌手都对得上才用，对不上就留空", "align": 3}
-          ]}
-        ]}
-      ]}
-    ]},
-    {"type": "VBox", "pad_x": 0, "pad_y": 6, "spacing": 0, "children": [
-      {"type": "ScrollView", "w": 520, "h": 292, "basis": 0, "grow": 1, "shrink": 1, "align": 3, "border": false, "bar_w": 8, "fit_w": true, "fit_h": true, "bg_color": "@bg", "children": [
-        {"type": "VBox", "pad_x": 2, "pad_y": 0, "spacing": 4, "children": [
-          {"type": "Label", "text": "官方音源", "font_size": 12, "text_color": "@txt_dim", "align": 3, "text_align": 0, "h": 26},
-          {"type": "VBox", "pad_x": 16, "pad_y": 6, "spacing": 0, "align": 3, "h": 132, "bg_color": "@bg_alt", "bg_radius": 14, "children": [
-            {"type": "HBox", "align": 3, "h": 46, "pad_x": 0, "pad_y": 6, "spacing": 8, "children": [
-              {"id": "lblSrcCur", "type": "Label", "text": "", "font_size": 13.5, "grow": 1, "shrink": 1, "align": 1, "text_align": 0, "h": 20},
-              {"id": "btnSrcCheck", "type": "Button", "text": "检查更新", "bg_color": "@bg_hover", "text_color": "@txt", "hover_color": "@sep", "basis": 92, "grow": 0, "shrink": 0, "align": 3, "h": 34, "font_size": 12.5, "tip": "拉取远程版本列表；当前是「跟随最新」时，发现新版会立即下载"}
-            ]},
-            {"type": "HBox", "align": 3, "h": 46, "pad_x": 0, "pad_y": 6, "spacing": 8, "children": [
-              {"type": "Label", "text": "使用版本", "font_size": 13.5, "grow": 1, "shrink": 1, "align": 1, "text_align": 0, "h": 20},
-              {"type": "AnchorBox", "basis": 230, "grow": 0, "shrink": 0, "align": 3, "h": 34, "pad_x": 0, "pad_y": 0, "children": [
-                {"id": "comboSrcVer", "type": "ComboBox", "font_size": 13, "item_h": 30, "radius": 10, "bg_color": "@bg_hover", "border_color": "#00000001", "tip": "跟随最新（自动更新）= 启动时自动升级；指定版本 = 固定使用该版本", "left": 0, "right": 0, "top": 0, "bottom": 0},
-                {"id": "comboSrcVer_arr", "type": "Canvas", "border": false, "focus_border": false, "border_w": 0, "pad": 0, "clip": false, "bg_color": "#00000001", "cursor": 11, "right": 1, "top": 0, "bottom": 0, "w": 28}
-              ]},
-              {"id": "btnSrcApply", "type": "Button", "text": "切换", "bg_color": "@bg_hover", "text_color": "@txt", "hover_color": "@sep", "basis": 92, "grow": 0, "shrink": 0, "align": 3, "h": 34, "font_size": 12.5, "tip": "下载并切换到选中的音源版本（下次启动生效）"}
-            ]},
-            {"id": "lblSrcNote", "type": "Label", "text": "可先点「检查更新」获取可用版本列表", "font_size": 11.5, "text_color": "@txt_dim", "align": 3, "text_align": 0, "h": 28}
-          ]},
-          {"type": "Label", "text": "使用别人提供的音源包", "font_size": 12, "text_color": "@txt_dim", "align": 3, "text_align": 0, "h": 26},
-          {"type": "VBox", "pad_x": 16, "pad_y": 6, "spacing": 0, "align": 3, "h": 66, "bg_color": "@bg_alt", "bg_radius": 14, "children": [
-            {"type": "HBox", "align": 3, "h": 54, "pad_x": 0, "pad_y": 0, "spacing": 10, "children": [
-              {"type": "VBox", "pad_x": 0, "pad_y": 0, "spacing": 2, "grow": 1, "shrink": 1, "align": 3, "h": 54, "justify": 1, "children": [
-                {"type": "Label", "text": "导入 sources.bin", "font_size": 13.5, "align": 3, "text_align": 0, "h": 20},
-                {"type": "Label", "text": "校验通过后立即启用，同时暂停自动更新；随时可以恢复", "font_size": 11.5, "text_color": "@txt_dim", "align": 3, "text_align": 0, "h": 17}
-              ]},
-              {"type": "HBox", "basis": 92, "grow": 0, "shrink": 0, "align": 1, "h": 34, "pad_x": 0, "pad_y": 0, "spacing": 0, "children": [
-                {"id": "btnSrcImport", "type": "Button", "text": "导入…", "bg_color": "@bg_hover", "text_color": "@txt", "hover_color": "@sep", "basis": 92, "grow": 1, "shrink": 1, "align": 3, "h": 34, "font_size": 12.5, "tip": "选择别人提供的 sources.bin 音源包"}
-              ]},
-              {"type": "HBox", "basis": 92, "grow": 0, "shrink": 0, "align": 1, "h": 34, "pad_x": 0, "pad_y": 0, "spacing": 0, "children": [
-                {"id": "btnSrcReset", "type": "Button", "text": "恢复内置", "bg_color": "@bg_hover", "text_color": "@txt", "hover_color": "@sep", "basis": 92, "grow": 1, "shrink": 1, "align": 3, "h": 34, "font_size": 12.5, "tip": "删除导入的音源包，恢复官方音源并重新启用自动更新"}
-              ]}
-            ]}
-          ]},
-          {"type": "Label", "text": "", "h": 4, "align": 3},
-          {"type": "Label", "text": "音源独立于主程序更新，每次约 300 KB，只写进用户数据目录。选了固定版本就不再自动更新；切换后的版本下次启动生效。", "font_size": 11.5, "text_color": "@txt_dim", "align": 3, "text_align": 0, "h": 18},
-          {"type": "HBox", "align": 3, "h": 0, "pad_x": 0, "pad_y": 0, "spacing": 0, "visible": false, "children": []}
+          {"id": "lblSrcNote", "type": "Label", "text": "", "font_size": 13.5, "text_color": "@txt_dim", "align": 3, "text_align": 0, "h": 24}
         ]}
       ]}
     ]}
   ]},
-  {"id": "settingsBtnRow", "type": "HBox", "align": 3, "h": 36, "pad_x": 0, "pad_y": 0, "spacing": 10, "children": [
-    {"id": "lblSettingsNote", "type": "Label", "text": "", "font_size": 12, "text_color": "@txt_dim", "align": 1, "text_align": 0, "grow": 1, "shrink": 1, "h": 20},
-    {"id": "btnSetReset", "type": "Button", "text": "恢复默认", "bg_color": "@bg_hover", "text_color": "@txt", "hover_color": "@sep", "basis": 100, "grow": 0, "shrink": 0, "align": 3, "h": 36, "font_size": 13},
-    {"id": "btnSetCancel", "type": "Button", "text": "取消", "bg_color": "@bg_hover", "text_color": "@txt", "hover_color": "@sep", "basis": 84, "grow": 0, "shrink": 0, "align": 3, "h": 36, "font_size": 13},
-    {"id": "btnSetSave", "type": "Button", "text": "保存", "style": "primary", "basis": 96, "grow": 0, "shrink": 0, "align": 3, "h": 36, "font_size": 13}
+  {"id": "settingsBtnRow", "type": "HBox", "align": 3, "h": 38, "pad_x": 0, "pad_y": 0, "spacing": 10, "children": [
+    {"id": "lblSettingsNote", "type": "Label", "text": "", "font_size": 13.5, "text_color": "@txt_dim", "truncate": 1, "align": 1, "text_align": 0, "grow": 1, "shrink": 1, "h": 20},
+    {"id": "btnSetReset", "type": "Button", "text": "恢复默认", "bg_color": "@bg_alt", "text_color": "@txt", "hover_color": "@sep", "basis": 100, "grow": 0, "shrink": 0, "align": 1, "h": 38, "font_size": 14},
+    {"id": "btnSetCancel", "type": "Button", "text": "取消", "bg_color": "@bg_alt", "text_color": "@txt", "hover_color": "@sep", "basis": 84, "grow": 0, "shrink": 0, "align": 1, "h": 38, "font_size": 14},
+    {"id": "btnSetSave", "type": "Button", "text": "保存", "style": "primary", "basis": 100, "grow": 0, "shrink": 0, "align": 1, "h": 38, "font_size": 14}
   ]}
 ]}

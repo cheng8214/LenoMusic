@@ -22,7 +22,7 @@ export struct CoverPage {
         int total = 0
         Array[string] fs = ca.cache_files()
         for fs to p { var st = dirs.stat(p); if st.exists { total = total + _int(st.size) } }
-        info.set_text("封面缓存：" + _str(fs.len()) + " 张，" + strings.fmt_size(total) + "（清空不影响你自己换过的封面）")
+        info.set_text(_str(fs.len()) + " 张 · " + strings.fmt_size(total))
     }
 
     func reset() { scrape.set_checked(new DlSettings().scrape) }

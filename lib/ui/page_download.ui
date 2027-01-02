@@ -1,105 +1,46 @@
-{
-  "id": "dlRoot",
-  "type": "VBox",
-  "pad_x": 16,
-  "pad_y": 12,
-  "spacing": 8,
-  "children": [
-    {
-      "id": "dlTabs",
-      "type": "TabControl",
-      "basis": 0,
-      "grow": 1,
-      "shrink": 1,
-      "align": 3,
-      "tabs": ["下载", "历史", "已下载"],
-      "active": 0,
-      "show_header": true,
-      "border": false,
-      "bg_color": "@bg",
-      "children": [
-        {
-          "type": "VBox",
-          "pad_x": 0,
-          "pad_y": 10,
-          "spacing": 10,
-          "children": [
-            {"id": "dlTableHost", "type": "Panel", "basis": 0, "grow": 1, "shrink": 1, "align": 3, "bg_color": "#00000000", "border": false, "radius": 0, "clip": false},
-            {"id": "dlBar", "type": "ProgressBar", "basis": 16, "grow": 0, "shrink": 0, "align": 3, "h": 16, "min": 0, "max": 100, "value": 0, "show_text": true, "font_size": 12},
-            {"id": "lblDlInfo", "type": "Label", "text": "", "font_size": 12, "text_color": "@txt_dim", "align": 3, "h": 18},
-            {"id": "lblDlStat", "type": "Label", "text": "", "font_size": 12, "text_color": "@txt_dim", "align": 3, "h": 18},
-            {
-              "type": "HBox",
-              "align": 3,
-              "h": 36,
-              "pad_x": 0,
-              "pad_y": 0,
-              "spacing": 8,
-              "children": [
-                {"type": "Label", "text": "", "grow": 1, "shrink": 1, "h": 10, "w": 10},
-                {"id": "btnDlStart", "type": "Button", "text": "开始下载", "style": "primary", "basis": 130, "grow": 0, "shrink": 0, "align": 3, "h": 32, "font_size": 13},
-                {"id": "btnDlPause", "type": "Button", "text": "暂停", "bg_color": "@bg_hover", "text_color": "@txt", "hover_color": "@sep", "basis": 90, "grow": 0, "shrink": 0, "align": 3, "h": 32, "font_size": 13},
-                {"id": "btnDlCancel", "type": "Button", "text": "取消", "bg_color": "@bg_hover", "text_color": "@txt", "hover_color": "@sep", "basis": 90, "grow": 0, "shrink": 0, "align": 3, "h": 32, "font_size": 13},
-                {"id": "btnDlClear", "type": "Button", "text": "清空", "bg_color": "@bg_hover", "text_color": "@txt", "hover_color": "@sep", "basis": 96, "grow": 0, "shrink": 0, "align": 3, "h": 32, "font_size": 13, "tip": "清空任务列表（含正在下载的 —— 会先取消它们；**不动**已下载的文件）"},
-                {"id": "btnDlAlt", "type": "Button", "text": "换平台重试", "bg_color": "@bg_hover", "text_color": "@txt", "hover_color": "@sep", "basis": 110, "grow": 0, "shrink": 0, "align": 3, "h": 32, "font_size": 13, "tip": "下载失败的歌曲自动到其它音源找同版本再试一次"},
-                {"id": "btnDlOpen", "type": "Button", "text": "打开目录", "bg_color": "@bg_hover", "text_color": "@txt", "hover_color": "@sep", "basis": 110, "grow": 0, "shrink": 0, "align": 3, "h": 32, "font_size": 13},
-                {"type": "Label", "text": "", "grow": 1, "shrink": 1, "h": 10, "w": 10}
-              ]
-            }
-          ]
-        },
-        {
-          "type": "VBox",
-          "pad_x": 0,
-          "pad_y": 10,
-          "spacing": 10,
-          "children": [
-            {
-              "type": "HBox",
-              "align": 3,
-              "h": 32,
-              "pad_x": 0,
-              "pad_y": 0,
-              "spacing": 10,
-              "children": [
-                {"id": "btnHistRefresh", "type": "Button", "text": "刷新", "bg_color": "@bg_hover", "text_color": "@txt", "hover_color": "@sep", "basis": 96, "grow": 0, "shrink": 0, "align": 3, "h": 32, "font_size": 13, "tip": "重新从磁盘读一遍历史（在别处改过文件时用）"},
-                {"id": "btnHistClear", "type": "Button", "text": "清空历史", "bg_color": "@bg_hover", "text_color": "@txt", "hover_color": "@sep", "basis": 116, "grow": 0, "shrink": 0, "align": 3, "h": 32, "font_size": 13, "tip": "删掉全部历史记录（**不动**已经下载好的文件）"},
-                {"id": "btnHistOpen", "type": "Button", "text": "打开目录", "bg_color": "@bg_hover", "text_color": "@txt", "hover_color": "@sep", "basis": 116, "grow": 0, "shrink": 0, "align": 3, "h": 32, "font_size": 13, "tip": "打开下载目录（历史里的文件都在那儿）"},
-                {"id": "btnHistRetry", "type": "Button", "text": "重下失败项", "bg_color": "@bg_hover", "text_color": "@txt", "hover_color": "@sep", "basis": 110, "grow": 0, "shrink": 0, "align": 3, "h": 32, "font_size": 13, "tip": "把历史里状态为「失败」的歌曲重新加入下载（右键单条也可重下）"},
-                {"type": "Label", "text": "筛选：", "font_size": 13, "grow": 0, "shrink": 0, "align": 1, "text_align": 0, "h": 22},
-                {"id": "comboHistFilter", "type": "ComboBox", "basis": 110, "grow": 0, "shrink": 0, "align": 3, "h": 30, "font_size": 13, "item_h": 26, "items": ["全部", "成功", "失败", "已取消"], "selected": 0, "tip": "按下载结果筛选历史"},
-                {"type": "Label", "text": "", "grow": 1, "shrink": 0, "h": 10, "w": 10}
-              ]
-            },
-            {"id": "histTableHost", "type": "Panel", "basis": 0, "grow": 1, "shrink": 1, "align": 3, "bg_color": "#00000000", "border": false, "radius": 0, "clip": false},
-            {"id": "lblHistCount", "type": "Label", "text": "正在读历史…", "font_size": 12, "text_color": "@txt_dim", "align": 1, "text_align": 1, "h": 18}
-          ]
-        },
-        {
-          "type": "VBox",
-          "pad_x": 0,
-          "pad_y": 10,
-          "spacing": 10,
-          "children": [
-            {
-              "type": "HBox",
-              "align": 3,
-              "h": 32,
-              "pad_x": 0,
-              "pad_y": 0,
-              "spacing": 10,
-              "children": [
-                {"id": "btnFilesRefresh", "type": "Button", "text": "刷新", "bg_color": "@bg_hover", "text_color": "@txt", "hover_color": "@sep", "basis": 96, "grow": 0, "shrink": 0, "align": 3, "h": 32, "font_size": 13, "tip": "重新扫一遍下载目录（在别处增删过文件时用）"},
-                {"id": "btnFilesOpen", "type": "Button", "text": "打开目录", "bg_color": "@bg_hover", "text_color": "@txt", "hover_color": "@sep", "basis": 116, "grow": 0, "shrink": 0, "align": 3, "h": 32, "font_size": 13, "tip": "打开下载目录"},
-                {"id": "btnFilesClean", "type": "Button", "text": "整理歌词", "bg_color": "@bg_hover", "text_color": "@txt", "hover_color": "@sep", "basis": 116, "grow": 0, "shrink": 0, "align": 3, "h": 32, "font_size": 13, "tip": "把旧 .lrc 里的 <mm,dd> 逐字标签去掉；逐字数据另存 .lrcx，本应用照样跟唱"},
-                {"type": "Label", "text": "", "grow": 1, "shrink": 0, "h": 10, "w": 10}
-              ]
-            },
-            {"id": "filesTableHost", "type": "Panel", "basis": 0, "grow": 1, "shrink": 1, "align": 3, "bg_color": "#00000000", "border": false, "radius": 0, "clip": false},
-            {"id": "lblFilesCount", "type": "Label", "text": "正在扫描下载目录…", "font_size": 12, "text_color": "@txt_dim", "align": 1, "text_align": 1, "h": 18}
-          ]
-        }
-      ]
-    }
-  ]
-}
+{"id": "dlRoot", "type": "VBox", "pad_x": 16, "pad_y": 12, "spacing": 8, "children": [
+  {"id": "dlTabs", "type": "TabControl", "basis": 0, "grow": 1, "shrink": 1, "align": 3, "tabs": ["下载", "历史", "已下载"], "active": 0, "show_header": true, "border": false, "bg_color": "@bg", "children": [
+    {"type": "VBox", "pad_x": 0, "pad_y": 8, "spacing": 10, "children": [
+      {"id": "dlTableHost", "type": "Panel", "basis": 0, "grow": 1, "shrink": 1, "align": 3, "bg_color": "@bg", "border": false, "radius": 0, "clip": false},
+      {"id": "dlBar", "type": "ProgressBar", "basis": 6, "grow": 0, "shrink": 0, "align": 3, "h": 6, "min": 0, "max": 100, "value": 0, "show_text": false},
+      {"type": "HBox", "align": 3, "h": 22, "pad_x": 0, "pad_y": 0, "spacing": 16, "children": [
+        {"id": "lblDlInfo", "type": "Label", "text": "", "font_size": 14, "text_color": "@txt", "truncate": 1, "align": 1, "text_align": 0, "grow": 1, "shrink": 1, "h": 20},
+        {"id": "lblDlStat", "type": "Label", "text": "", "font_size": 13.5, "text_color": "@txt_dim", "truncate": 1, "align": 1, "text_align": 2, "grow": 1, "shrink": 1, "h": 20}
+      ]},
+      {"type": "HBox", "align": 3, "h": 36, "pad_x": 0, "pad_y": 0, "spacing": 8, "children": [
+        {"id": "btnDlStart", "type": "Button", "text": "开始下载", "style": "primary", "basis": 104, "grow": 0, "shrink": 0, "align": 1, "h": 36, "font_size": 13.5},
+        {"id": "btnDlPause", "type": "Button", "text": "暂停", "bg_color": "@bg_hover", "text_color": "@txt", "hover_color": "@sep", "basis": 76, "grow": 0, "shrink": 0, "align": 1, "h": 36, "font_size": 13.5},
+        {"id": "btnDlCancel", "type": "Button", "text": "取消", "bg_color": "@bg_hover", "text_color": "@txt", "hover_color": "@sep", "basis": 76, "grow": 0, "shrink": 0, "align": 1, "h": 36, "font_size": 13.5},
+        {"type": "Label", "text": "", "grow": 1, "shrink": 1, "h": 10},
+        {"id": "btnDlClear", "type": "Button", "text": "清空", "bg_color": "@bg_hover", "text_color": "@txt", "hover_color": "@sep", "basis": 76, "grow": 0, "shrink": 0, "align": 1, "h": 36, "font_size": 13.5, "tip": "清空任务列表（含正在下载的，会先取消它们）；不动已下载的文件"},
+        {"id": "btnDlAlt", "type": "Button", "text": "换平台重试", "bg_color": "@bg_hover", "text_color": "@txt", "hover_color": "@sep", "basis": 104, "grow": 0, "shrink": 0, "align": 1, "h": 36, "font_size": 13.5, "tip": "下载失败的歌曲自动到其它音源找同版本再试一次"},
+        {"id": "btnDlOpen", "type": "Button", "text": "打开目录", "bg_color": "@bg_hover", "text_color": "@txt", "hover_color": "@sep", "basis": 92, "grow": 0, "shrink": 0, "align": 1, "h": 36, "font_size": 13.5}
+      ]}
+    ]},
+    {"type": "VBox", "pad_x": 0, "pad_y": 8, "spacing": 10, "children": [
+      {"type": "HBox", "align": 3, "h": 36, "pad_x": 0, "pad_y": 0, "spacing": 0, "children": [
+        {"id": "comboHistFilter", "type": "ComboBox", "items": ["全部", "成功", "失败", "已取消"], "tip": "按下载结果筛选历史", "selected": 0, "visible": false, "basis": 0, "grow": 0, "shrink": 0, "align": 3},
+        {"id": "comboHistFilter_seg", "type": "Canvas", "border": false, "focus_border": false, "border_w": 0, "pad": 0, "clip": false, "cursor": 11, "basis": 268, "grow": 0, "shrink": 0, "align": 1, "h": 36},
+        {"type": "Label", "text": "", "grow": 1, "shrink": 1, "h": 10},
+        {"id": "btnHistRetry", "type": "Button", "text": "重下失败的", "bg_color": "@bg_alt", "text_color": "@txt", "hover_color": "@sep", "basis": 104, "grow": 0, "shrink": 0, "align": 1, "h": 36, "font_size": 13.5, "tip": "把历史里状态为「失败」的歌曲重新加入下载（右键单条也可重下）"},
+        {"type": "Label", "text": "", "basis": 8, "grow": 0, "shrink": 0, "h": 10},
+        {"id": "btnHistRefresh", "type": "Button", "text": "刷新", "bg_color": "@bg_alt", "text_color": "@txt", "hover_color": "@sep", "basis": 68, "grow": 0, "shrink": 0, "align": 1, "h": 36, "font_size": 13.5, "tip": "重新从磁盘读一遍历史（在别处改过文件时用）"},
+        {"type": "Label", "text": "", "basis": 8, "grow": 0, "shrink": 0, "h": 10},
+        {"id": "btnHistOpen", "type": "Button", "text": "打开目录", "bg_color": "@bg_alt", "text_color": "@txt", "hover_color": "@sep", "basis": 92, "grow": 0, "shrink": 0, "align": 1, "h": 36, "font_size": 13.5, "tip": "打开下载目录"},
+        {"type": "Label", "text": "", "basis": 8, "grow": 0, "shrink": 0, "h": 10},
+        {"id": "btnHistClear", "type": "Button", "text": "清空历史", "bg_color": "@bg_alt", "text_color": "@txt", "hover_color": "@sep", "basis": 92, "grow": 0, "shrink": 0, "align": 1, "h": 36, "font_size": 13.5, "tip": "删掉全部历史记录；不动已经下载好的文件"}
+      ]},
+      {"id": "histTableHost", "type": "Panel", "basis": 0, "grow": 1, "shrink": 1, "align": 3, "bg_color": "@bg", "border": false, "radius": 0, "clip": false},
+      {"id": "lblHistCount", "type": "Label", "text": "正在读历史…", "font_size": 13.5, "text_color": "@txt_dim", "truncate": 1, "align": 3, "text_align": 0, "grow": 0, "shrink": 1, "h": 20}
+    ]},
+    {"type": "VBox", "pad_x": 0, "pad_y": 8, "spacing": 10, "children": [
+      {"type": "HBox", "align": 3, "h": 36, "pad_x": 0, "pad_y": 0, "spacing": 8, "children": [
+        {"id": "lblFilesCount", "type": "Label", "text": "正在扫描下载目录…", "font_size": 13.5, "text_color": "@txt_dim", "truncate": 1, "align": 1, "text_align": 0, "grow": 1, "shrink": 1, "h": 20},
+        {"id": "btnFilesClean", "type": "Button", "text": "整理歌词", "bg_color": "@bg_alt", "text_color": "@txt", "hover_color": "@sep", "basis": 92, "grow": 0, "shrink": 0, "align": 1, "h": 36, "font_size": 13.5, "tip": "把旧 .lrc 里的逐字标签去掉；逐字数据另存 .lrcx，照样能跟唱"},
+        {"id": "btnFilesRefresh", "type": "Button", "text": "刷新", "bg_color": "@bg_alt", "text_color": "@txt", "hover_color": "@sep", "basis": 68, "grow": 0, "shrink": 0, "align": 1, "h": 36, "font_size": 13.5, "tip": "重新扫一遍下载目录（在别处增删过文件时用）"},
+        {"id": "btnFilesOpen", "type": "Button", "text": "打开目录", "bg_color": "@bg_alt", "text_color": "@txt", "hover_color": "@sep", "basis": 92, "grow": 0, "shrink": 0, "align": 1, "h": 36, "font_size": 13.5, "tip": "打开下载目录"}
+      ]},
+      {"id": "filesTableHost", "type": "Panel", "basis": 0, "grow": 1, "shrink": 1, "align": 3, "bg_color": "@bg", "border": false, "radius": 0, "clip": false}
+    ]}
+  ]}
+]}

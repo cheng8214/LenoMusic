@@ -8,6 +8,7 @@
 //   其它说明行（第一组之前）     归到「运行环境与数据来源」
 import SDL3
 import "./skin.leno" as skin
+import "./skin_controls.leno" as sc
 use SDL3.(Renderer, Canvas, Font, Theme, Color)
 
 const float GAP = 10.0
@@ -146,11 +147,11 @@ export struct CreditsView {
                     p.y = y
                     p.w = cw
                     if b.kind == 1 {
-                        p.lines = wrap(small, p.note, cw - PAD * 2.0 - 48.0)
-                        p.h = PAD * 2.0 + 22.0 + 18.0 * _float(p.lines.len())
+                        p.lines = wrap(small, p.note, cw - PAD * 2.0 - 60.0)
+                        p.h = PAD * 2.0 + 22.0 + 19.0 * _float(p.lines.len())
                     } else {
                         p.lines = wrap(small, words(p), cw - PAD * 2.0 - 14.0)   // 收尾标点会多占一两格
-                        p.h = PAD * 2.0 + 46.0 + 18.0 * _float(p.lines.len())
+                        p.h = PAD * 2.0 + 46.0 + 19.0 * _float(p.lines.len())
                     }
                     if p.h < 64.0 { p.h = 64.0 }
                     if p.h > rowH { rowH = p.h }
@@ -220,24 +221,24 @@ export struct CreditsView {
                     r.fillRoundedRect(x + PAD, y + PAD, 36.0, 36.0, 18.0)
                     r.drawTextCentered(name, p.name.slice(0, 0).to_upper(), x + PAD, 36.0, y + PAD + 8.0, #FFFFFFFF)
                     r.drawText(name, p.name, x + PAD + 48.0, y + PAD - 1.0, t.txt)
-                    for p.lines.len() to i { r.drawText(small, p.lines[i], x + PAD + 48.0, y + PAD + 21.0 + 18.0 * _float(i), t.txtDim) }
+                    for p.lines.len() to i { r.drawText(small, p.lines[i], x + PAD + 48.0, y + PAD + 21.0 + 19.0 * _float(i), t.txtDim) }
                     continue
                 }
                 r.drawText(big, amount(p), x + PAD, y + PAD - 3.0, t.txt)
                 r.drawText(small, p.name, x + PAD, y + PAD + 24.0, t.txtDim)
-                for p.lines.len() to i { r.drawText(small, p.lines[i], x + PAD, y + PAD + 44.0 + 18.0 * _float(i), t.txt) }
+                for p.lines.len() to i { r.drawText(small, p.lines[i], x + PAD, y + PAD + 44.0 + 19.0 * _float(i), t.txt) }
             }
         }
     }
 
     func build(Array[string] src) {
         big = skin.strong_font(19.0)
-        name = skin.strong_font(14.0)
-        text = SDL3.acquireFontAuto(13.0)
-        small = SDL3.acquireFontAuto(12.0)
+        name = skin.strong_font(15.0)
+        text = SDL3.acquireFontAuto(13.5)
+        small = SDL3.acquireFontAuto(13.0)
         blocks = parse(src)
         view = SDL3.createCanvas({w: 600, h: 100, pad: 0, border: false, border_w: 0, focus_border: false, clip: false, cursor: -1})
-        view.set_bg_color(#00000000)
+        sc.keep_clear("credits", view)
         view.on_draw(func(Renderer r, float ox, float oy, float cw, float ch) { draw(r, ox, oy, cw) })
     }
 }

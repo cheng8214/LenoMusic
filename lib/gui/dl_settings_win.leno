@@ -124,6 +124,10 @@ export func show_settings_page() {
     SDL3.markFrameRedraw()
 }
 
+// 标题栏直接换了明暗 / 配色 ⇒ 开着的设置页跟着改，否则再点「保存」会把它改回去 ✗
+func(string, bool):void gSyncTheme = null
+export func sync_theme(string id, bool dark) { if gSyncTheme != null { gSyncTheme(id, dark) } }
+
 // 导入/恢复/自动更新音源后回调宿主刷新搜索页音源勾选行
 export func set_sources_change_handler(func():void cb) { gOnSourcesChanged = cb }
 export func notify_sources_changed() { if gOnSourcesChanged != null { gOnSourcesChanged() } }
@@ -211,7 +215,7 @@ func bind_source_page(UiWindow f, Window parent, Label note) {
         string st0 = plug.plugin_status()
         string show = if plug.custom_active() then "外部导入：" + plug.custom_name()
                       else if lv0 != "" then "v" + lv0 else "未知"
-        srcCur.set_text("当前音源：" + show + "（" + st0 + "）")
+        srcCur.set_text(if st0.starts_with("ready") then show else show + " · " + st0)
         SDL3.markFrameRedraw()
     }
     refresh_src_label()
@@ -402,7 +406,7 @@ func build_body(UiWindow f, VBox body, Window parent, string defaultCache,
     DlSettings cur = cfg.load()
     // 提示行（全局可见 —— 保存失败/批量改名结果别藏进某个页里看不到 ✗）
     Label note = need_label(f, "lblSettingsNote")
-    note.set_text("改完点「保存」生效；线程数从下一次下载开始用")
+    note.set_text("改动保存后生效")
 
     // ==================== 页 0：下载 ====================
     SpinBox spin = need_spin(f, "spinWorkers")
@@ -432,21 +436,22 @@ func build_body(UiWindow f, VBox body, Window parent, string defaultCache,
     var skinRow = f.find("skinRow")
     if skinRow is HBox => sr { sr.add(strip.view, {grow: 0, shrink: 0, align: 1}) }
     ckDark.on_change(func(bool on) { strip.set_dark(on) })
+    gSyncTheme = func(string id, bool on) { ckDark.set_checked(on); strip.set_dark(on); strip.pick(id) }
     ComboBox fontBox = need_combo(f, "comboFont")
     int fsel = 1
     if cur.fontscale <= 95 { fsel = 0 } eif cur.fontscale >= 108 { fsel = 2 }
     fontBox.set_selected(fsel)
     int sysPct = _int(SDL3.getUIScale() * SDL3.getSystemFontScale() * 100.0 + 0.5)
-    need_label(f, "lblSysScale").set_text("系统缩放：" + _str(sysPct) + "%（自动跟随；这里选的是相对系统的倍数）")
+    need_label(f, "lblSysScale").set_text("系统缩放 " + _str(sysPct) + "%")
     CheckBox ckTray = need_check(f, "ckTray")
     ckTray.set_checked(cur.trayEnabled)
     CheckBox ckCloseTray = need_check(f, "ckCloseTray")
     ckCloseTray.set_checked(cur.closeToTray)
     if _os() == "macos" {
-        ckTray.set_text("启用菜单栏图标（显示 / 下载 / 退出）")
-        ckTray.set_tip("启动时在菜单栏创建图标：点开可选显示主窗口 / 打开下载窗口 / 退出；改动重启后生效")
-        ckCloseTray.set_text("关闭窗口时保留在程序坞（不勾选 = 直接退出）")
-        ckCloseTray.set_tip("勾选：点红色关闭按钮窗口最小化保留在程序坞，点程序坞图标或菜单栏图标唤回；不勾选：点关闭直接退出程序。需启用菜单栏图标")
+        ckTray.set_text("菜单栏图标")
+        ckTray.set_tip("点开可以显示主窗口、打开下载、退出；重启后生效")
+        ckCloseTray.set_text("关闭后留在程序坞")
+        ckCloseTray.set_tip("点红色按钮只收起窗口，不退出；需要先打开菜单栏图标")
     }
 
     // ==================== 页 2：缓存 ====================
@@ -458,13 +463,13 @@ func build_body(UiWindow f, VBox body, Window parent, string defaultCache,
     Button openBtn = need_button(f, "btnOpenCache")
     Button clearBtn = need_button(f, "btnClearCache")
     Label cacheInfo = need_label(f, "lblCacheInfo")
-    cacheInfo.set_text("当前缓存占用：" + strings.fmt_size(cache_size(shown)))
+    cacheInfo.set_text(strings.fmt_size(cache_size(shown)))
     Label lcd = need_label(f, "lblCacheDef")
     lcd.set_wrap_w(wrapW)
-    lcd.set_text("默认缓存目录：" + defaultCache)
+    lcd.set_text(defaultCache)
     Label lcc = need_label(f, "lblCacheCfg")
     lcc.set_wrap_w(wrapW)
-    lcc.set_text("配置文件：" + cfg.store_path())
+    lcc.set_text(cfg.store_path())
     var cbody = f.find("pageCacheBody")
     if cbody is VBox => cvb { cvb.remeasure() }
 
@@ -548,7 +553,7 @@ func build_body(UiWindow f, VBox body, Window parent, string defaultCache,
         string fn = ntpl.filename(nt, pctx, "晴天 - 周杰伦")
         string r = fn + ".flac"
         if sub != "" { r = sub + "/" + r }
-        previewLbl.set_text("预览：" + r)
+        previewLbl.set_text(r)
         SDL3.markFrameRedraw()
     }
     pathBox.on_change(func(int idx) {
@@ -580,7 +585,7 @@ func build_body(UiWindow f, VBox body, Window parent, string defaultCache,
     })
     defBtn.on_click(func() {
         cacheEdit.set_text(defaultCache)
-        cacheInfo.set_text("当前缓存占用：" + strings.fmt_size(cache_size(defaultCache)))
+        cacheInfo.set_text(strings.fmt_size(cache_size(defaultCache)))
         note.set_text("已填回默认缓存目录（点「保存」才写盘）")
         SDL3.markFrameRedraw()
     })
@@ -602,7 +607,7 @@ func build_body(UiWindow f, VBox body, Window parent, string defaultCache,
             "当前占用：" + strings.fmt_size(sz)
         ], "清空", "取消", true, func() {
             int n = clear_cache(d)
-            cacheInfo.set_text("当前缓存占用：" + strings.fmt_size(cache_size(d)))
+            cacheInfo.set_text(strings.fmt_size(cache_size(d)))
             note.set_text("已清空 " + _str(n) + " 个缓存文件")
             SDL3.markFrameRedraw()
         })

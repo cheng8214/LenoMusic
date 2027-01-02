@@ -7,7 +7,7 @@
 import SDL3
 import "sdl_font" as fnt
 import "./skin_controls.leno" as sc
-use SDL3.(Theme, Color, UiWindow, Button, TabControl, Edit, Table, Font)
+use SDL3.(Theme, Color, UiWindow, Button, TabControl, Edit, Table, ComboBox, ImageView, Font)
 
 export const string DEFAULT_ID = "ink"
 
@@ -45,23 +45,23 @@ func palette(string id, bool dark): SkinPalette {
     switch id {
         case "mist" {
             if dark { return new SkinPalette(bg = #12171DFF, alt = #1A2129FF, input = #161C23FF, hover = #26303BFF, sel = #21364AFF, line = #2C3743FF, txt = #E6ECF2FF, dim = #93A4B5FF, accent = #8FB6DBFF, on = #0F1A25FF, pop = #E9A583FF, popOn = #2A1409FF) }
-            return new SkinPalette(bg = #F8FAFCFF, alt = #EDF1F6FF, input = #FFFFFFFF, hover = #DFE6EEFF, sel = #DAE6F2FF, line = #D3DCE6FF, txt = #1A2430FF, dim = #5C6B7CFF, accent = #33597FFF, on = #FFFFFFFF, pop = #E9A583FF, popOn = #2A1409FF)
+            return new SkinPalette(bg = #EFF3F7FF, alt = #FFFFFFFF, input = #FFFFFFFF, hover = #E1E8F0FF, sel = #DAE6F2FF, line = #D3DCE6FF, txt = #1A2430FF, dim = #5C6B7CFF, accent = #33597FFF, on = #FFFFFFFF, pop = #E9A583FF, popOn = #2A1409FF)
         }
         case "pine" {
             if dark { return new SkinPalette(bg = #131816FF, alt = #1B2320FF, input = #171E1BFF, hover = #27332EFF, sel = #20392FFF, line = #2C3A34FF, txt = #E6EEE9FF, dim = #93A69CFF, accent = #84C4AAFF, on = #0B211AFF, pop = #DDBF70FF, popOn = #261C06FF) }
-            return new SkinPalette(bg = #F8FAF8FF, alt = #EBF0ECFF, input = #FFFFFFFF, hover = #DCE5DEFF, sel = #D6E7DDFF, line = #D1DCD4FF, txt = #18231DFF, dim = #58685EFF, accent = #2C6350FF, on = #FFFFFFFF, pop = #D9B965FF, popOn = #261C06FF)
+            return new SkinPalette(bg = #EFF3F0FF, alt = #FFFFFFFF, input = #FFFFFFFF, hover = #E0E9E3FF, sel = #D6E7DDFF, line = #D1DCD4FF, txt = #18231DFF, dim = #58685EFF, accent = #2C6350FF, on = #FFFFFFFF, pop = #D9B965FF, popOn = #261C06FF)
         }
         case "rose" {
             if dark { return new SkinPalette(bg = #1A1416FF, alt = #241B1EFF, input = #1F1719FF, hover = #35282CFF, sel = #452730FF, line = #3D2E33FF, txt = #F3EAECFF, dim = #B09BA1FF, accent = #D995A5FF, on = #331019FF, pop = #E7B7A0FF, popOn = #32180CFF) }
-            return new SkinPalette(bg = #FCF9F9FF, alt = #F5EDEEFF, input = #FFFFFFFF, hover = #EBDFE1FF, sel = #F3DDE2FF, line = #E4D6D9FF, txt = #2A1C20FF, dim = #715C64FF, accent = #8E3F55FF, on = #FFFFFFFF, pop = #E7B7A0FF, popOn = #32180CFF)
+            return new SkinPalette(bg = #F7F1F2FF, alt = #FFFFFFFF, input = #FFFFFFFF, hover = #EFE3E6FF, sel = #F3DDE2FF, line = #E4D6D9FF, txt = #2A1C20FF, dim = #715C64FF, accent = #8E3F55FF, on = #FFFFFFFF, pop = #E7B7A0FF, popOn = #32180CFF)
         }
         case "plum" {
             if dark { return new SkinPalette(bg = #16141CFF, alt = #1F1C28FF, input = #1A1822FF, hover = #2E2A3BFF, sel = #342C4FFF, line = #373246FF, txt = #ECE9F4FF, dim = #A29BB5FF, accent = #B9A9ECFF, on = #1D1438FF, pop = #9FCFB9FF, popOn = #0E241AFF) }
-            return new SkinPalette(bg = #FAF9FCFF, alt = #F0EEF6FF, input = #FFFFFFFF, hover = #E4E0EEFF, sel = #E3DDF4FF, line = #DAD5E6FF, txt = #1F1B2BFF, dim = #645D76FF, accent = #574590FF, on = #FFFFFFFF, pop = #9FCFB9FF, popOn = #0E241AFF)
+            return new SkinPalette(bg = #F3F1F8FF, alt = #FFFFFFFF, input = #FFFFFFFF, hover = #E7E3F1FF, sel = #E3DDF4FF, line = #DAD5E6FF, txt = #1F1B2BFF, dim = #645D76FF, accent = #574590FF, on = #FFFFFFFF, pop = #9FCFB9FF, popOn = #0E241AFF)
         }
     }
     if dark { return new SkinPalette(bg = #161615FF, alt = #20201EFF, input = #1B1B1AFF, hover = #2D2D2AFF, sel = #39361FFF, line = #353530FF, txt = #EFEEE9FF, dim = #A09F97FF, accent = #EFECE0FF, on = #1A1A18FF, pop = #E0C95AFF, popOn = #1D1A08FF) }
-    return new SkinPalette(bg = #FAFAF9FF, alt = #F0F0EEFF, input = #FFFFFFFF, hover = #E5E5E1FF, sel = #ECE8D2FF, line = #DCDCD7FF, txt = #1D1D1BFF, dim = #67675FFF, accent = #1F1F1DFF, on = #FFFFFFFF, pop = #E3C94AFF, popOn = #1D1A08FF)
+    return new SkinPalette(bg = #F3F3F1FF, alt = #FFFFFFFF, input = #FFFFFFFF, hover = #E8E8E4FF, sel = #ECE8D2FF, line = #DCDCD7FF, txt = #1D1D1BFF, dim = #67675FFF, accent = #1F1F1DFF, on = #FFFFFFFF, pop = #E3C94AFF, popOn = #1D1A08FF)
 }
 
 // 经典蓝 = 改版前的配色，一个值都没动（给习惯老样子的用户）
@@ -182,6 +182,14 @@ export func tick() {
     SDL3.markFrameRedraw()
 }
 
+// 下拉框底色取"悬停色"：它没有改底色的接口，同样给一份改过的主题
+func soften_combo(ComboBox c, Theme th) {
+    Theme t = build(g_id, th.name == "dark")
+    t.bg = t.bgHover
+    t.border = NO_LINE
+    c.applyTheme(t)
+}
+
 // 表格去掉网格线：分隔线、表头底色都取页面底色。控件没有改线色的接口，但换主题时会整套重取
 //   ⇒ 给它一份改过的主题即可；换主题后要再来一次，所以登记下来 ✓
 Array[Table] g_tables = []
@@ -205,6 +213,8 @@ func dress(UiWindow f, Theme t) {
         if w is Button => b { soften(b); if not b.is_enabled() { fade(b) } }
         if w is TabControl => tc { soften_tabs(tc, t) }
         if w is Edit => e { e.set_border_color(NO_LINE) }
+        if w is ComboBox => c { soften_combo(c, t) }
+        if w is ImageView => im { if _str(k).starts_with("ic_") { sc.paint_icon(im, _str(k), t) } }
     }
 }
 
@@ -218,7 +228,9 @@ export func refresh(Theme t) {
     for g_frags.keys() to k {
         UiWindow f = g_frags[_str(k)]
         f.applyTheme(t)
+        sc.clear(f)
         dress(f, t)
     }
     for g_tables to tb { soften_table(tb, t) }
+    sc.clear_loose()
 }

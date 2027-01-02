@@ -103,6 +103,12 @@ change(
     }
 """,
 )
+# 正文用苹方中等：这套渲染没有系统那层字形平滑，常规体显得过细。粗体仍是半粗，层次还在。
+change(
+    font,
+    "int faceIdx = if wantBold then 11 else (if wantMedium then 7 else 3)",
+    "int faceIdx = if wantBold then 11 else 7",
+)
 # 标题文字原来整体上移 6，配 32 高的标题栏会比系统的红黄绿按钮高一截。
 change(
     m / "LenoSDL3/lib/sdl_titlebar.leno",

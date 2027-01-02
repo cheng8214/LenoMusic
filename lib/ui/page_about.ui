@@ -1,30 +1,36 @@
 {"id": "aboutRoot", "type": "VBox", "pad_x": 14, "pad_y": 10, "spacing": 0, "children": [
   {"id": "aboutScroll", "type": "ScrollView", "basis": 0, "grow": 1, "shrink": 1, "align": 3, "bg_color": "@bg", "border": false, "bar_w": 8, "fit_h": true, "fit_w": true, "children": [
     {"id": "aboutBody", "type": "VBox", "pad_x": 2, "pad_y": 0, "spacing": 4, "children": [
-      {"type": "HBox", "align": 3, "h": 92, "pad_x": 18, "pad_y": 0, "spacing": 16, "bg_color": "@bg_alt", "bg_radius": 16, "id": "aboutHero", "children": [
-        {"id": "imgAbout", "type": "ImageView", "basis": 60, "grow": 0, "shrink": 0, "align": 1, "w": 60, "h": 60},
-        {"type": "VBox", "pad_x": 0, "pad_y": 0, "spacing": 4, "grow": 1, "shrink": 1, "align": 3, "h": 92, "justify": 1, "children": [
-          {"id": "lblAboutTitle", "type": "Label", "text": "关于 Leno 音乐下载器", "font_size": 19, "font_style": 1, "text_color": "@txt", "align": 3, "text_align": 0, "h": 28},
-          {"id": "lblAboutVer", "type": "Label", "text": "", "font_size": 12.5, "text_color": "@txt_dim", "align": 3, "text_align": 0, "h": 18}
+      {"type": "HBox", "align": 3, "h": 100, "pad_x": 20, "pad_y": 0, "spacing": 16, "bg_color": "@bg_alt", "bg_radius": 18, "id": "aboutHero", "children": [
+        {"id": "imgAbout", "type": "ImageView", "basis": 64, "grow": 0, "shrink": 0, "align": 1, "w": 64, "h": 64},
+        {"type": "VBox", "pad_x": 0, "pad_y": 0, "spacing": 4, "grow": 1, "shrink": 1, "align": 3, "h": 100, "justify": 1, "children": [
+          {"id": "lblAboutTitle", "type": "Label", "text": "Leno 音乐下载器", "font_size": 21, "font_style": 1, "text_color": "@txt", "align": 3, "text_align": 0, "h": 30},
+          {"id": "lblAboutVer", "type": "Label", "text": "", "font_size": 13.5, "text_color": "@txt_dim", "align": 3, "text_align": 0, "h": 20}
         ]}
       ]},
-      {"type": "Label", "text": "", "h": 6, "align": 3},
-      {"id": "lblCreditsTitle", "type": "Label", "text": "这份工具的每一块都不是凭空来的，谢谢每一位", "font_size": 12.5, "text_color": "@txt_dim", "align": 3, "text_align": 0, "h": 24},
+      {"type": "Label", "text": "", "h": 10, "align": 3},
+      {"id": "lblCreditsTitle", "type": "Label", "text": "致谢", "h": 1, "visible": false, "basis": 0, "grow": 0, "shrink": 0, "align": 3},
       {"id": "creditsBox", "type": "VBox", "pad_x": 0, "pad_y": 0, "spacing": 0, "align": 3, "children": []},
-      {"id": "lblDiscTitle", "type": "Label", "text": "免责声明", "font_size": 14, "font_style": 1, "text_color": "@txt", "align": 3, "text_align": 0, "h": 32},
-      {"type": "VBox", "pad_x": 16, "pad_y": 14, "spacing": 10, "id": "cardDisc", "align": 3, "h": 40, "bg_color": "@bg_alt", "bg_radius": 14, "children": [
-        {"id": "lblDisclaimer", "type": "Label", "text": "", "font_size": 13, "text_color": "@txt_dim", "wrap": true, "align": 3}
+      {"type": "HBox", "align": 3, "h": 34, "pad_x": 0, "pad_y": 0, "spacing": 10, "children": [
+        {"id": "ic_shield_41", "type": "ImageView", "basis": 20, "grow": 0, "shrink": 0, "align": 1, "w": 20, "h": 20},
+        {"id": "lblDiscTitle", "type": "Label", "text": "免责声明", "font_size": 15, "font_style": 1, "text_color": "@txt", "grow": 1, "shrink": 1, "align": 1, "text_align": 0, "h": 22}
       ]},
-      {"type": "Label", "text": "", "h": 8, "align": 3},
-      {"id": "lblLangTitle", "type": "Label", "text": "开发环境 · LenoLang", "font_size": 14, "font_style": 1, "text_color": "@txt", "align": 3, "text_align": 0, "h": 32},
-      {"type": "VBox", "pad_x": 16, "pad_y": 14, "spacing": 10, "id": "cardLang", "align": 3, "h": 40, "bg_color": "@bg_alt", "bg_radius": 14, "children": [
-        {"id": "lblLangNotes", "type": "Label", "text": "", "font_size": 13, "text_color": "@txt_dim", "wrap": true, "align": 3},
-        {"type": "HBox", "align": 3, "h": 34, "pad_x": 0, "pad_y": 0, "spacing": 8, "children": [
-          {"id": "lnkSite", "type": "Button", "text": "官网下载页", "bg_color": "@bg_hover", "text_color": "@txt", "hover_color": "@sep", "basis": 100, "grow": 0, "shrink": 0, "align": 3, "h": 34, "font_size": 12.5, "tip": "在浏览器中打开", "on": {"click": "on_link_site"}},
-          {"id": "lnkZip", "type": "Button", "text": "Windows x64 直链", "bg_color": "@bg_hover", "text_color": "@txt", "hover_color": "@sep", "basis": 136, "grow": 0, "shrink": 0, "align": 3, "h": 34, "font_size": 12.5, "tip": "在浏览器中打开", "on": {"click": "on_link_zip"}},
-          {"id": "lnkGitee", "type": "Button", "text": "Gitee 发行页", "bg_color": "@bg_hover", "text_color": "@txt", "hover_color": "@sep", "basis": 106, "grow": 0, "shrink": 0, "align": 3, "h": 34, "font_size": 12.5, "tip": "在浏览器中打开", "on": {"click": "on_link_gitee"}},
-          {"id": "lnkGithub", "type": "Button", "text": "GitHub 发行页", "bg_color": "@bg_hover", "text_color": "@txt", "hover_color": "@sep", "basis": 112, "grow": 0, "shrink": 0, "align": 3, "h": 34, "font_size": 12.5, "tip": "在浏览器中打开", "on": {"click": "on_link_github"}},
-          {"type": "Label", "text": "", "grow": 1, "shrink": 1, "h": 10, "w": 10}
+      {"type": "VBox", "pad_x": 18, "pad_y": 16, "spacing": 12, "id": "cardDisc", "align": 3, "h": 40, "bg_color": "@bg_alt", "bg_radius": 16, "children": [
+        {"id": "lblDisclaimer", "type": "Label", "text": "", "font_size": 13.5, "text_color": "@txt_dim", "wrap": true, "align": 3}
+      ]},
+      {"type": "Label", "text": "", "h": 10, "align": 3},
+      {"type": "HBox", "align": 3, "h": 34, "pad_x": 0, "pad_y": 0, "spacing": 10, "children": [
+        {"id": "ic_code_42", "type": "ImageView", "basis": 20, "grow": 0, "shrink": 0, "align": 1, "w": 20, "h": 20},
+        {"id": "lblLangTitle", "type": "Label", "text": "LenoLang", "font_size": 15, "font_style": 1, "text_color": "@txt", "grow": 1, "shrink": 1, "align": 1, "text_align": 0, "h": 22}
+      ]},
+      {"type": "VBox", "pad_x": 18, "pad_y": 16, "spacing": 12, "id": "cardLang", "align": 3, "h": 40, "bg_color": "@bg_alt", "bg_radius": 16, "children": [
+        {"id": "lblLangNotes", "type": "Label", "text": "", "font_size": 13.5, "text_color": "@txt_dim", "wrap": true, "align": 3},
+        {"type": "HBox", "align": 3, "h": 36, "pad_x": 0, "pad_y": 0, "spacing": 8, "children": [
+          {"id": "lnkSite", "type": "Button", "text": "官网下载", "bg_color": "@bg_hover", "text_color": "@txt", "hover_color": "@sep", "basis": 92, "grow": 0, "shrink": 0, "align": 1, "h": 36, "font_size": 13.5, "tip": "在浏览器中打开", "on": {"click": "on_link_site"}},
+          {"id": "lnkZip", "type": "Button", "text": "Windows 版", "bg_color": "@bg_hover", "text_color": "@txt", "hover_color": "@sep", "basis": 100, "grow": 0, "shrink": 0, "align": 1, "h": 36, "font_size": 13.5, "tip": "在浏览器中打开", "on": {"click": "on_link_zip"}},
+          {"id": "lnkGitee", "type": "Button", "text": "Gitee", "bg_color": "@bg_hover", "text_color": "@txt", "hover_color": "@sep", "basis": 76, "grow": 0, "shrink": 0, "align": 1, "h": 36, "font_size": 13.5, "tip": "在浏览器中打开", "on": {"click": "on_link_gitee"}},
+          {"id": "lnkGithub", "type": "Button", "text": "GitHub", "bg_color": "@bg_hover", "text_color": "@txt", "hover_color": "@sep", "basis": 84, "grow": 0, "shrink": 0, "align": 1, "h": 36, "font_size": 13.5, "tip": "在浏览器中打开", "on": {"click": "on_link_github"}},
+          {"type": "Label", "text": "", "grow": 1, "shrink": 1, "h": 10}
         ]}
       ]},
       {"type": "Label", "text": "", "h": 8, "align": 3}

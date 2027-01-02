@@ -1,6 +1,7 @@
 // skin_strip.leno — 设置页里的配色色卡：每张是一个缩小的界面示意，点一下选中
 import SDL3
 import "./skin.leno" as skin
+import "./skin_controls.leno" as sc
 use SDL3.(Renderer, Canvas, Font, Theme, Color)
 
 const float CARD_W = 104.0
@@ -62,7 +63,7 @@ export struct SkinStrip {
     func build() {
         font = SDL3.acquireFontAuto(12.0)
         view = SDL3.createCanvas({w: (CARD_W + GAP) * 6.0, h: TOTAL_H, pad: 0, border: false, border_w: 0, focus_border: false, cursor: -1})
-        view.set_bg_color(#00000000)
+        sc.keep_clear("skin_strip", view)
         view.on_draw(func(Renderer r, float ox, float oy, float cw, float ch) { draw(r, ox, oy) })
         view.on_mouse_move(func(float lx, float ly) {
             int h = hit(lx)

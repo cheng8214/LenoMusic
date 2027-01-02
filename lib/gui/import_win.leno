@@ -170,7 +170,7 @@ export struct ImportWindow {
                 if srcinfo != "" { srcinfo = srcinfo + " / " }
                 srcinfo = srcinfo + eng.srcname(_str(s0))
             }
-            need_label(f, "lblImpSrc").set_text("匹配音源：" + srcinfo + "（可在设置里调整）")
+            need_label(f, "lblImpSrc").set_text("匹配 " + srcinfo)
 
             // ---- 筛选 / 排序行 ----
             filterBox = need_combo(f, "comboImpFilter")
@@ -194,7 +194,7 @@ export struct ImportWindow {
                 check_col: 0,
                 zebra: false, border: false, row_radius: 8.0, item_h: 34, header_h: 34, font_size: 13,
                 sortable: false, col_reorder: false, resizable: true,
-                empty_text: "还没有清单 —— 在上面粘贴歌单链接，或选择 CSV / M3U / TXT 文件"
+                empty_text: "还没有清单"
             })
             skin.track_table(table)
             table.on_check(func(int col, Array[int] checkedRows) { sync_checked() })
@@ -818,7 +818,7 @@ export struct ImportWindow {
             aligns: [1, 0, 1, 1], header_aligns: [1, 0, 1, 1],
             zebra: false, border: false, row_radius: 8.0, item_h: 34, header_h: 34, font_size: 13,
             sortable: false, col_reorder: false, resizable: true,
-            empty_text: "还没有导入记录 —— 导入一次歌单（链接或文件）就会记在这儿"
+            empty_text: "还没有导入记录"
         })
         skin.track_table(histTable)
         var hh = f.find("impHistTableHost")
@@ -850,7 +850,7 @@ export struct ImportWindow {
             aligns: [1, 0, 0, 1, 1, 2], header_aligns: [1, 0, 0, 1, 1, 2],
             zebra: false, border: false, row_radius: 8.0, item_h: 34, header_h: 34, font_size: 13,
             sortable: false, col_reorder: false, resizable: true,
-            empty_text: "点「搜索」列出候选（不默认选第一条）"
+            empty_text: "点「搜索」列出候选"
         })
         skin.track_table(manualTable)
         var mh = f.find("manualTableHost")

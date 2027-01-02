@@ -342,7 +342,7 @@ export struct DlWindow {
     // 说明行口径（build 与 reset_batch 共用）
     pri func info_line(): string {
         if jobs.len() == 0 {
-            return "还没有任务 —— 去「搜索」页勾几首，再点右下角的下载按钮"
+            return ""
         }
         int nw = eng.dl_workers(jobs.len(), maxw)
         string s = "共 " + _str(jobs.len()) + " 首"
@@ -388,7 +388,7 @@ export struct DlWindow {
         setRunningUi(false)
         info.set_text(info_line())
         if js.len() == 0 {
-            stat.set_text("任务列表已清空 —— 去「搜索」页勾几首，再点右下角的下载按钮")
+            stat.set_text("任务列表已清空")
         } else {
             stat.set_text("开始下载 " + _str(js.len()) + " 首…")
             auto_start()
@@ -452,7 +452,7 @@ export struct DlWindow {
                 header_aligns: [0, 1, 2, 1, 1],
                 zebra: false, border: false, row_radius: 8.0, item_h: 34, header_h: 34, font_size: 13,
                 sortable: false, col_reorder: false, resizable: true,
-                empty_text: "还没有任务 —— 去「搜索」页勾几首，再点右下角的下载按钮",
+                empty_text: "还没有下载任务",
                 cell_types: ["", "", "", "progress", ""],
                 image_col: 0, image_size: 16, image_gap: 6,
                 image_path: dirs.join(dirs.join(dirs.res_dir(), "images"), "music.png")
@@ -470,9 +470,9 @@ export struct DlWindow {
             if bv is ProgressBar => b2 { bar = b2; bar.set_value(0.0) }
 
             string infotext = info_line()
-            string stattext = "下载中会实时显示每一首的进度；暂停/取消随时可用"
+            string stattext = ""
             if jobs.len() == 0 {
-                stattext = "「历史」页签里是以前下载过的记录（可复制文件名 / 定位文件 / 删记录 / 清空）"
+                stattext = ""
             }
             info = need_label(f, "lblDlInfo")
             info.set_text(infotext)
@@ -833,7 +833,7 @@ export struct DlWindow {
             header_aligns: [0, 1, 2, 1, 1],
             zebra: false, border: false, row_radius: 8.0, item_h: 34, header_h: 34, font_size: 13,
             sortable: false, col_reorder: false, resizable: true,
-            empty_text: "还没有下载记录 —— 下完一首就会自动记在这儿"
+            empty_text: "还没有下载记录"
         })
         skin.track_table(histTable)
         histTable.on_context_will_open(func(int r) { buildHistMenu(r) })
@@ -875,7 +875,7 @@ export struct DlWindow {
         }
         histTable.set_rows(rows)
         histLbl.set_text("显示 " + _str(histView.len()) + " / 共 " + _str(histItems.len())
-                         + " 条记录（新的在前；右键某行可重下 / 复制 / 定位 / 删这一条）")
+                         + " 条")
     }
 
     // ==================== ★ 「已下载」页签（2026-12-02）====================
@@ -962,7 +962,7 @@ export struct DlWindow {
             fileRows.add([n, strings.fmt_size(sz), t])
         }
         filesTable.set_rows(fileRows)
-        filesLbl.set_text("共 " + _str(fileRows.len()) + " 个音频（右键可复制文件名 / 定位 / 删除）")
+        filesLbl.set_text("共 " + _str(fileRows.len()) + " 个音频文件")
     }
 
     func buildFilesMenu(int r) {
@@ -1442,7 +1442,7 @@ export struct DlWindow {
         } else {
             info.set_text("已清空任务列表（已下载的文件保留在 " + outdir + "）")
         }
-        stat.set_text("任务列表已清空 —— 「历史」页签里仍能查到以前的记录")
+        stat.set_text("任务列表已清空")
         SDL3.markFrameRedraw()
     }
 

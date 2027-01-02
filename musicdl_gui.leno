@@ -1064,6 +1064,7 @@ struct MusicDlApp {
     func onToggleTheme() {
         cfg.dark = not cfg.dark
         apply_theme_all()
+        dlswin.sync_theme(cfg.theme, cfg.dark)
         persist_all()
         stateLbl.set_text(if cfg.dark then "已切换到黑夜模式" else "已切换到浅色模式（白昼）")
         SDL3.markFrameRedraw()
@@ -1084,6 +1085,7 @@ struct MusicDlApp {
         int i = (skin.index_of(cfg.theme) + 1) % ids.len()
         cfg.theme = ids[i]
         apply_theme_all()
+        dlswin.sync_theme(cfg.theme, cfg.dark)
         persist_all()
         SDL3.toast("配色：" + skin.names()[i])
         SDL3.markFrameRedraw()

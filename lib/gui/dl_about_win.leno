@@ -128,17 +128,17 @@ export func ensure_about_page(Panel panel, float wrapW, func():void onClose): bo
     }
     // 动态文案（常量在文件顶部，改字不用动 .ui ✓）
     var t0 = f.label("lblAboutTitle")
-    if t0 != null { t0.set_text("关于 Leno 音乐下载器") }
+    if t0 != null { t0.set_text("Leno 音乐下载器") }
     var v0 = f.label("lblAboutVer")
     if v0 != null {
-        v0.set_text("v" + APP_VERSION + " · Apache-2.0 许可 · 搜索 / 试听 / 下载 / 播放（GUI 与 CLI 共用同一套引擎）")
+        v0.set_text("v" + APP_VERSION + "   Apache-2.0")
     }
     var im = f.find("imgAbout")
     if im is ImageView => iv { iv.set_image(dirs.join(dirs.join(dirs.res_dir(), "images"), "app_large.png")) }
     var dc0 = f.label("lblDisclaimer")
     if dc0 != null { dc0.set_text(joinlines(DISCLAIMER)) }
     var lt0 = f.label("lblLangTitle")
-    if lt0 != null { lt0.set_text("开发环境 · LenoLang v" + LANG_VERSION + " 已发布") }
+    if lt0 != null { lt0.set_text("开发环境 · LenoLang v" + LANG_VERSION + "") }
     var ln0 = f.label("lblLangNotes")
     if ln0 != null { ln0.set_text(joinlines(LANG_NOTES)) }
     f.bind({

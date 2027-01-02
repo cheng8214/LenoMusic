@@ -137,7 +137,7 @@ export struct LibraryWindow {
                 check_col: 0,
                 zebra: false, border: false, row_radius: 8.0, item_h: 34, header_h: 34, font_size: 13,
                 sortable: false, col_reorder: false, resizable: true,
-                empty_text: "点「扫描」开始（只读，不会改动文件）"
+                empty_text: "点「扫描」开始"
             })
             skin.track_table(table)
         var host = f.find("libTableHost")
@@ -304,7 +304,7 @@ export struct LibraryWindow {
             status.set_text(scanDoneMsg)
             scanDoneMsg = ""
         } else {
-            status.set_text("扫描完成：共 " + _str(rows.len()) + " 个音频文件（只读，未改动任何文件）")
+            status.set_text("共 " + _str(rows.len()) + " 个音频文件")
         }
         SDL3.markFrameRedraw()
     }
@@ -639,7 +639,7 @@ export struct LibraryWindow {
         string r = fn + ".flac"
         if sub != "" { r = sub + "/" + r }
         if root0 != "" { r = root0 + "/" + r }
-        orgPrevLbl.set_text("预览：" + r)
+        orgPrevLbl.set_text(r)
         SDL3.markFrameRedraw()
     }
 
@@ -656,7 +656,7 @@ export struct LibraryWindow {
             aligns: [0, 1, 0, 0, 0], header_aligns: [0, 1, 0, 0, 0],
             zebra: false, border: false, row_radius: 8.0, item_h: 34, header_h: 34, font_size: 13,
             sortable: false, col_reorder: false, resizable: true,
-            empty_text: "没有发现问题 —— 音乐库很健康"
+            empty_text: "没有发现问题"
         })
         skin.track_table(healthTable)
         var hh = f.find("libHealthTableHost")
