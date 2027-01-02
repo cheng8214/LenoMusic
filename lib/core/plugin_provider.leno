@@ -16,6 +16,7 @@ import "Sys" as Sys
 import "WebNet" as net
 import "./songrow.leno" as srow
 import "./source_provider.leno" as sprov
+import "./dl_version.leno" as dlv
 
 use net.(Response, HttpClient)
 use sprov.(SourceInfo, SourceProvider)
@@ -65,6 +66,18 @@ func decrypt_raw(string raw): string {
     return plain
 }
 
+// 读取 manifest 里的 version（读不了/没有 ⇒ "" ✓）
+func manifest_ver_of(string path): string {
+    if not files.exists(path) { return "" }
+    try {
+        var d = jsons.decode(files.read(path))
+        if d is Dict => m { return _str(m.get("version", "")) }
+    } catch e {
+        print("[sources] 读 manifest 失败：" + path + "\n")
+    }
+    return ""
+}
+
 // 读取 + 解密 sources.bin → 明文 .lenm 字节（失败返回 "" 并写 g_err）
 func decrypt_bin(): string {
     string localUpdated = dirs.join(plugin_dir(), "sources.bin")
@@ -72,9 +85,49 @@ func decrypt_bin(): string {
     // 从源码子目录（如 build/_probe.leno）跑测试时 res_dir 是子目录 ⇒ 再往上一级找仓库内嵌包 ✓
     string parentBundled = dirs.join(dirs.res_dir(), "..", "plugins", "sources.bin")
     string bin = ""
-    if g_binOverride != "" { bin = g_binOverride }
-    eif files.exists(localUpdated) { bin = localUpdated }
-    eif files.exists(bundled) { bin = bundled }
+    if g_binOverride != "" {
+        bin = g_binOverride
+    } eif files.exists(localUpdated) {
+        // ★ 2027-01-02：自动更新写盘的本地包可能比**这版程序内嵌**的还旧 ——
+        //   （用户装了新 exe / 新仓库代码，本地却压着上次从旧源拉下来的包；
+        //     原来只判"本地存在"⇒ 永远加载旧音源，咪咕/汽水这类新音源出不来 ✗）
+        //   ⇒ 比版本：内嵌更新就用内嵌，并把它**同步写回本地**（sources.bin / manifest /
+        //     sources.version 一并对齐 ⇒ 之后的自动更新比较、设置页显示都用同一版本 ✓）
+        string lv = ""
+        string vf = dirs.join(plugin_dir(), "sources.version")
+        if files.exists(vf) { lv = files.read(vf).trim() }
+        if lv == "" { lv = manifest_ver_of(dirs.join(plugin_dir(), "sources-manifest.json")) }
+        string bman = dirs.join(dirs.res_dir(), "plugins", "sources-manifest.json")
+        if not files.exists(bman) { bman = dirs.join(dirs.res_dir(), "..", "plugins", "sources-manifest.json") }
+        string bv = manifest_ver_of(bman)
+        string useBin = bundled
+        if not files.exists(useBin) { useBin = parentBundled }
+        bool useEmbedded = false
+        if files.exists(useBin) and bv != "" {
+            if lv == "" or dlv.isnewer(bv, lv) {
+                useEmbedded = true
+            } eif bv == lv {
+                // 版本号相同但内容不同 ⇒ 以**程序内嵌**为准（内嵌包跟程序一起发布；
+                // 本地包只在自动更新拉到**更新版本**时才该压过内嵌 ✗）
+                try {
+                    useEmbedded = files.read(useBin) != files.read(localUpdated)
+                } catch e {
+                    print("[sources] 比对音源包内容失败：" + $"{e}" + "\n")
+                }
+            }
+        }
+        if useEmbedded {
+            bin = useBin
+            try {
+                write_installed(files.read(useBin), files.read(bman), bv)
+                print("[sources] 已同步内嵌音源包 v" + bv + " 到本地（本地原 v" + lv + "）\n")
+            } catch e {
+                print("[sources] 同步内嵌音源包到本地失败：" + $"{e}" + "\n")
+            }
+        } else {
+            bin = localUpdated
+        }
+    } eif files.exists(bundled) { bin = bundled }
     eif files.exists(parentBundled) { bin = parentBundled }
     else { bin = bundled }
     if not files.exists(bin) {

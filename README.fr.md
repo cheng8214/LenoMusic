@@ -4,7 +4,9 @@
 
 Outil multi-sources de recherche musicale, d'**écoute pendant le téléchargement** et de téléchargement. Windows et Linux sont en **fichier unique** : double-clic et ça marche, aucun runtime à installer.
 
-> ✨ **v0.2.16 est publiée !** Modules de sources indépendants et importables (`sources.bin`), téléchargement silencieux intégré à la liste, option « ne pas basculer vers la page Téléchargements », vérification TLS optionnelle et création LenoLang v0.5.6.
+> ✨ **v0.2.17 est publiée !** Nouvelle interface (mur de pochettes / six palettes / navigation flottante / paroles en surbrillance mot à mot), pochettes auto-complétées et génération IA (désactivée par défaut), bibliothèque chargée à l'ouverture, site web du projet (GitHub Pages) ; paquet de sources 0.3.4 avec **Migu** et **Qishui** (runtime LenoLang v0.5.6).
+>
+> 🍎 macOS : pas de nouveau paquet Mac cette fois (build macOS maintenu par la communauté, sans mise à jour ici) ; voir [skywong-55/LenoMusic-for-Mac](https://github.com/skywong-55/LenoMusic-for-Mac).
 
 ![Capture LenoMusic](docs/screenshot.png)
 

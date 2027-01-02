@@ -1,5 +1,5 @@
 {
-  "version": "0.2.16",
+  "version": "0.2.17",
   "url": "https://github.com/cheng8214/LenoMusic/releases",
-  "note": "音源模块包独立更新与外部 bin 导入、静默下载并入任务表、下载不跳转页开关、可选 TLS 校验与路径安全、LenoLang v0.5.6 运行时（.lenm v3 校验和）"
+  "note": "全新界面：封面墙 / 六套配色 / 悬浮导航 / 歌词逐字扫光；封面自动补全与 AI 生成（默认关）；音乐库打开即加载；官网 docs；音源包 0.3.4（新增咪咕、汽水）；LenoLang v0.5.6 运行时（.lenm v3 校验和）"
 }

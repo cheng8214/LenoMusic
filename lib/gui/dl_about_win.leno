@@ -46,6 +46,7 @@ const Array[string] CREDITS = [
     "!· gengjunfang —— Apple Silicon 原生构建（PR #52）",
     "!· skywong-55 —— 社区原生 macOS 客户端（Intel / Apple Silicon，v0.2.15.1-mac.1）、macOS 托盘与 IME（PR #58）、静默单曲下载（PR #59）、LenoLang PR #10/#11/#12/#17/#18",
     "!· Juste012 —— 法语 README（PR #63）、TLS 证书验证 opt-in 与 shell 路径安全（PR #65）、安全建议（Issue #62）",
+    "!· fade2373 —— 新界面与封面墙：六套配色 / 悬浮导航 / 播放条重排（PR #71）、macOS 韩文缺字与构建打包（PR #73）、项目官网（PR #77）、macOS 构建跟上新版框架与子线程下载修复（PR #78）",
     "!· dadada98hu —— LenoLang macOS 原生模块 Universal 构建与 ARM64 FFI 修复（PR #8/#9）",
     "· 问题反馈与建议（GitHub Issues / 二创反馈）：",
     "!· MirrorDraw —— 封面 / 歌词内嵌问题反馈（Issue #37）",

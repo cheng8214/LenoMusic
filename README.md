@@ -4,7 +4,9 @@
 
 多音源的音乐搜索、**边下边播**与下载工具。Windows / Linux 都是**单文件**，双击即用，不需要安装运行时。
 
-> ✨ **v0.2.16 已发布**：音源模块包独立更新与外部 `sources.bin` 导入、静默下载并入任务表、下载不跳转页开关、可选 TLS 证书校验与更多界面/安全细节打磨（底层 LenoLang v0.5.6）。
+> ✨ **v0.2.17 已发布**：全新界面（封面墙 / 六套配色 / 悬浮导航 / 歌词页大封面）、封面自动补全与 AI 生成（默认关）、歌词逐字扫光与平滑滚动、音乐库打开即自动加载、项目官网（GitHub Pages）；音源包 0.3.4 新增**咪咕、汽水**（底层 LenoLang v0.5.6）。
+>
+> 🍎 macOS：本次未发布新的 Mac 包（macOS 构建由社区维护、本次无更新）；需要 Mac 版请下载上一版 [skywong-55/LenoMusic-for-Mac](https://github.com/skywong-55/LenoMusic-for-Mac)。
 
 ![LenoMusic 截图](docs/screenshot.png)
 
@@ -90,6 +92,7 @@ LenoMusic 的成长离不开社区贡献者（不分先后，按 GitHub PR 编�
 - [@gengjunfang](https://github.com/gengjunfang) — PR #52：Apple Silicon 原生构建
 - [@skywong-55](https://github.com/skywong-55) — PR #58 / #59：macOS 原生托盘队列、IME 输入法组合文本、全屏与首窗尺寸；搜索结果静默单曲下载
 - [@Juste012](https://github.com/Juste012) — PR #63 / #65：法语 README（`README.fr.md`）、TLS 证书验证 opt-in 与 shell 路径安全加固
+- [@fade2373](https://github.com/fade2373) — PR #71 / #73 / #77 / #78：新界面与封面墙（六套配色 / 悬浮导航 / 播放条重排）、macOS 韩文缺字与构建打包修复、项目官网（GitHub Pages）、macOS 构建跟上新版框架与子线程下载修复
 - 以及所有提交 issue、参与讨论与测试的社区朋友；macOS 原生源码致谢另见 [macOS 构建说明](macos/README.md)
 - **爱发电赞助支持**：爱发电用户_A37b2、爱发电用户_d205c、爱发电用户_Be0fa、爱发电用户_DxJY、爱发电用户_519a、爱发电用户_dea9b、爱发电用户_d3a08、爱发电用户_9e672 —— 感谢你们的鼓励与支持！
 

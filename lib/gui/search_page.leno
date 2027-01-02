@@ -112,6 +112,9 @@ export func search_headers(): Array[string] {
     return ["", "歌名", "歌手", "专辑", "时长", "格式", "大小", "来源", "下载"]
 }
 
+// ★ 2027-01-02：勾选多少个音源时提醒"容易被限流 / 慢源拖整体"（全部可用源现在 7 个 ⇒ 5 个就算多 ✓）
+const int SRC_HINT_AT = 5
+
 // ★ 线程入口（2026-10-12 TH2 起）：模块函数、闭包都能直接作 `threads.start` 入口 ✓
 //   （唯一要求：所属模块已初始化 ⇒ 出现在入口脚本的 import 链上）
 //   本页仍由宿主经 `set_workers` 传入 worker 函数值 —— **组织方式选择**，不是语言限制 ✓
@@ -159,6 +162,10 @@ export struct SearchPage {
     Array[string] srcIds
     Array[string] srcNames            // 中文显示名（表格「来源」列用 ✓ 取自 dl_engine.sources()，不硬编码）
     Array[bool] srcAvail
+    // ★ 2027-01-02：勾选过多的**非阻断**提醒（用户提议）——
+    //   搜索是两阶段并行（阶段 A 每源一条线程），源多不是线性变慢，而是更容易被平台限流、
+    //   且最慢的源拖整体（短板）⇒ 文案按这个写。用勾选行末尾的小字，不用弹窗（勾选是高频小动作 ✗）
+    Label? srcHint = null             // 提示 Label（在 lib/ui/search_sources_row.ui；离线测试场景没有 ⇒ null 跳过 ✓）
 
     // ===== 数据 =====
     Array[Array[string]] songs        // 当前**展示**的行（= allRows 或 keptRows，见 showHidden ✓）
@@ -1301,6 +1308,9 @@ export struct SearchPage {
                 hb0.set_size(tw, 32.0)
                 row.remeasure()
             }
+            // ★ 2027-01-02：勾选过多提醒的小字（勾到阈值出现 / 勾回变少自动消失 ✓）
+            var hvHint = f.find("lblSrcHint")
+            if hvHint is Label => hl { srcHint = hl; update_src_hint() }
             btnView = need_button(f, "btnView")
             btnView.on_click(func() {
                 set_cover_view(not coverView)
@@ -1343,6 +1353,7 @@ export struct SearchPage {
                 }
                 srcOn[at] = not srcOn[at]
                 paint_sources()
+                update_src_hint()               // ★ 勾多了给一句非阻断提醒（见字段注释 ✓）
                 stateLbl.set_text("已记住要搜的平台（下次启动照旧）")
                 notify_dirty()                  // ★ 改了记下来（攒批落盘 ✓ 见宿主 mark_dirty）
             })
@@ -1355,6 +1366,19 @@ export struct SearchPage {
         }
         fit_sources()
         paint_sources()
+    }
+
+    // 勾选过多的提醒（≥ SRC_HINT_AT 个时出现；勾回变少自动消失 ✓ 非阻断、不弹窗）
+    func update_src_hint() {
+        if srcHint == null { return }
+        int on = 0
+        for srcOn to o { if o { on = on + 1 } }
+        if on >= SRC_HINT_AT {
+            srcHint.set_text("已勾 " + _str(on) + " 个音源：越多越容易被限流，慢源会拖慢整体 —— 建议 3~4 个")
+        } else {
+            srcHint.set_text("")
+        }
+        SDL3.markFrameRedraw()
     }
 
     // 胶囊宽度跟着文字走（中文名 2~4 个字，写死宽度不是挤就是空）
