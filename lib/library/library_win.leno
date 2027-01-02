@@ -7,6 +7,7 @@ import jsons
 import threads
 import "sdl_filedialog" as fdlg
 import "../core/dl_settings.leno" as cfg
+use cfg.DlSettings
 import "../core/dl_engine.leno" as eng
 import "../gui/skin.leno" as skin
 import "./library.leno" as lib
@@ -211,6 +212,10 @@ export struct LibraryWindow {
             // ★ 2026-12-31：挂进主窗口占位 Panel（不建窗口、不挂标题栏、不进 dlg.run）
             if gPanel is Panel => gp { gp.setLayoutPadded(rootBox, 0.0) }
             open = true
+            // ★ 2027-01-02（issue #20）：打开即自动加载上次目录 ——
+            //   有扫描缓存秒开（"目录未变化"），没有缓存就自动开扫；
+            //   不再每次重启都要手动点一遍「扫描」✓
+            if root != "" { load_dir(root) }
             if gOnShow != null { gOnShow() }
             SDL3.markFrameRedraw()
         }
@@ -341,6 +346,16 @@ export struct LibraryWindow {
         rebuild()
         // ★ 2026-12-31：扫完写缓存（下次目录没变就秒开 ✓）
         if root != "" { save_scan_cache(root, cacheSig) }
+        // ★ 2027-01-02（issue #20）：记住这次扫描的目录 ⇒ 重启后音乐库自动按它加载 ✓
+        //   读-改-写（只动 libDir 一项，别把别的设置抹成默认 ✓）
+        if root != "" {
+            try {
+                DlSettings s2 = cfg.load()
+                if s2.libDir != root { s2.libDir = root; cfg.save(s2) }
+            } catch e {
+                print("[library] 记住目录失败：" + $"{e}" + "\n")
+            }
+        }
         if scanDoneMsg != "" {
             status.set_text(scanDoneMsg)
             scanDoneMsg = ""

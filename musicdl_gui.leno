@@ -1042,7 +1042,11 @@ struct MusicDlApp {
         if libWin is LibraryWindow => w {
             if w.open { w.bringToFront(); return }
         }
-        libWin = lw.create_library_window(outdir)
+        // ★ 2027-01-02（issue #20）：优先用**记住的音乐库目录**（扫过一次就记住 ✓）；
+        //   没记过 / 目录没了 ⇒ 退回下载目录。窗口打开即自动加载（缓存秒开 / 自动开扫 ✓）
+        string ld = dlset.load().libDir
+        if ld == "" or not dirs.exists(ld) { ld = outdir }
+        libWin = lw.create_library_window(ld)
         stateLbl.set_text("音乐库：扫描目录 → 查重 / 音质升级 / 整理迁移（只读扫描，确认后才动文件）")
         SDL3.markFrameRedraw()
     }
