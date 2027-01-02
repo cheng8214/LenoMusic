@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import com.lenomusic.android.LenoMusicApplication
 import com.lenomusic.android.data.DownloadManager
 import com.lenomusic.android.data.PluginSourceRepository
+import com.lenomusic.android.data.SearchSourceUpdate
 import com.lenomusic.android.data.SettingsRepository
 import com.lenomusic.android.domain.MatchScoreEngine
 import com.lenomusic.android.model.AppSettings
@@ -63,8 +64,9 @@ class MainViewModel(
     private val _showNowPlaying = MutableStateFlow(false)
     val showNowPlaying: StateFlow<Boolean> = _showNowPlaying.asStateFlow()
 
-    private val _snackbarMessage = MutableStateFlow<String?>(null)
-    val snackbarMessage: StateFlow<String?> = _snackbarMessage.asStateFlow()
+    /** Inline, dismissible error text rendered inside the page; never a toast or overlay. */
+    private val _noticeMessage = MutableStateFlow<String?>(null)
+    val noticeMessage: StateFlow<String?> = _noticeMessage.asStateFlow()
 
     private var searchJob: Job? = null
     private var searchGeneration = 0L
@@ -82,36 +84,35 @@ class MainViewModel(
         _searchQuery.value = query
         searchJob?.cancel()
         val generation = ++searchGeneration
+        var latestRevision = -1L
+        fun applyUpdate(update: SearchSourceUpdate) {
+            if (generation != searchGeneration || update.revision <= latestRevision) return
+            latestRevision = update.revision
+            _searchResults.value = update.results
+            _isSearching.value = update.pendingSources > 0
+        }
         searchJob = viewModelScope.launch {
             _isSearching.value = true
             try {
                 val enabledIds = plugins.value.filter { it.enabled }.map { it.id }.toSet()
-                val (results, warning) = pluginRepository.search(
+                val initial = pluginRepository.search(
                     query = query,
                     enabledSourceIds = enabledIds,
                     enableDedupe = settings.value.enableDedupe,
                     preferredQuality = settings.value.preferredQuality,
-                    onLateUpdate = { late ->
-                        viewModelScope.launch {
-                            if (generation == searchGeneration) {
-                                _searchResults.value = late.first
-                                late.second?.takeIf { it.isNotBlank() }?.let(::showMessage)
-                            }
-                        }
+                    onUpdate = { update ->
+                        // Each source publishes independently; dispatch ordered UI snapshots on Main.
+                        viewModelScope.launch { applyUpdate(update) }
                     },
                 )
-                // Never let a slow response for an older query overwrite newer search results.
-                if (generation != searchGeneration) return@launch
-                _searchResults.value = results
-                if (!warning.isNullOrBlank()) showMessage(warning)
+                applyUpdate(initial)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
                 if (generation == searchGeneration) {
-                    showMessage("搜索遇到问题：${e.message ?: "请稍后重试"}")
+                    _isSearching.value = false
+                    showNotice("搜索遇到问题：${e.message ?: "请稍后重试"}")
                 }
-            } finally {
-                if (generation == searchGeneration) _isSearching.value = false
             }
         }
     }
@@ -124,18 +125,18 @@ class MainViewModel(
     fun importPluginManifest(url: String) {
         val trimmed = url.trim()
         if (trimmed.isBlank()) {
-            showMessage("请输入有效的 .lmp 音源插件地址")
+            showNotice("请输入有效的 .lmp 音源插件地址")
             return
         }
         viewModelScope.launch {
             pluginRepository.installPluginFromUrl(trimmed)
-                .onSuccess { pluginId ->
+                .onSuccess {
                     settingsRepository.update { it.copy(customPluginManifestUrl = trimmed) }
-                    showMessage("已安装并启用音源：$pluginId")
+                    clearNotice()
                     performSearch(_searchQuery.value)
                 }
                 .onFailure { err ->
-                    showMessage("插件安装失败：${err.message ?: "请检查网络或插件包格式"}")
+                    showNotice("插件安装失败：${err.message ?: "请检查网络或插件包格式"}")
                 }
         }
     }
@@ -143,12 +144,12 @@ class MainViewModel(
     fun installPluginFromUri(uri: Uri) {
         viewModelScope.launch {
             pluginRepository.installPluginFromUri(uri)
-                .onSuccess { pluginId ->
-                    showMessage("已从本地安装音源：$pluginId")
+                .onSuccess {
+                    clearNotice()
                     performSearch(_searchQuery.value)
                 }
                 .onFailure { err ->
-                    showMessage("插件安装失败：${err.message ?: "文件不是有效的 .lmp 插件包"}")
+                    showNotice("插件安装失败：${err.message ?: "文件不是有效的 .lmp 插件包"}")
                 }
         }
     }
@@ -162,7 +163,7 @@ class MainViewModel(
         return pluginRepository.resolveStream(song, wanted).fold(
             onSuccess = { stream -> pluginRepository.materialize(song, stream, wanted) },
             onFailure = { err ->
-                showMessage("「${song.title}」暂时无法播放：${err.message ?: "音源未返回可用地址"}")
+                showNotice("「${song.title}」暂时无法播放：${err.message ?: "音源未返回可用地址"}")
                 null
             }
         )
@@ -170,9 +171,6 @@ class MainViewModel(
 
     fun playSong(song: Song, queue: List<Song> = _searchResults.value) {
         viewModelScope.launch {
-            if (song.streamUrl.isBlank() && song.localPath == null) {
-                showMessage("正在获取「${song.title}」播放地址…")
-            }
             val resolved = prepareSong(song, settings.value.preferredQuality) ?: return@launch
             val playableQueue = if (song.pluginId.isNotBlank()) {
                 // Plugin links expire and are resolved on demand; only already-ready items join the
@@ -194,7 +192,6 @@ class MainViewModel(
 
     fun downloadSong(song: Song, quality: AudioQuality = settings.value.preferredQuality) {
         viewModelScope.launch {
-            if (song.pluginId.isNotBlank()) showMessage("正在解析「${song.title}」下载地址…")
             var ready = prepareSong(song, quality) ?: return@launch
             if (ready.lrcContent.isBlank() || ready.lrcxContent.isBlank()) {
                 val lyrics = pluginRepository.fetchLyrics(ready)
@@ -204,7 +201,6 @@ class MainViewModel(
                 )
             }
             downloadManager.enqueue(ready, ready.selectedQuality, settings.value)
-            showMessage("已加入下载队列：${ready.title} (${ready.selectedQuality.label})")
         }
     }
 
@@ -234,7 +230,7 @@ class MainViewModel(
             .toList()
 
         if (lines.isEmpty()) {
-            showMessage("请先粘贴歌单链接或「歌名 - 歌手」文本列表")
+            showNotice("请先粘贴歌单链接或「歌名 - 歌手」文本列表")
             return
         }
 
@@ -253,12 +249,12 @@ class MainViewModel(
         viewModelScope.launch {
             val enabledIds = plugins.value.filter { it.enabled }.map { it.id }.toSet()
             val updated = initial.map { item ->
-                val (candidates, _) = pluginRepository.search(
+                val candidates = pluginRepository.search(
                     query = "${item.parsedTitle} ${item.parsedArtist}".trim(),
                     enabledSourceIds = enabledIds,
                     enableDedupe = true,
                     preferredQuality = settings.value.preferredQuality,
-                )
+                ).results
                 val best = candidates.maxByOrNull {
                     MatchScoreEngine.score(item.parsedTitle, item.parsedArtist, it)
                 }
@@ -274,19 +270,16 @@ class MainViewModel(
                 )
             }
             _importItems.value = updated
-            val matchedCount = updated.count { it.matchedSong != null }
-            showMessage("匹配完成：共 ${updated.size} 首，成功匹配 $matchedCount 首")
         }
     }
 
     fun batchDownloadMatchedImports() {
         val matched = _importItems.value.mapNotNull { it.matchedSong }
         if (matched.isEmpty()) {
-            showMessage("没有可下载的已匹配曲目")
+            showNotice("没有可下载的已匹配曲目")
             return
         }
         viewModelScope.launch {
-            var queued = 0
             for (song in matched) {
                 var ready = prepareSong(song, settings.value.preferredQuality) ?: continue
                 if (ready.pluginId.isNotBlank() && (ready.lrcContent.isBlank() || ready.lrcxContent.isBlank())) {
@@ -297,9 +290,7 @@ class MainViewModel(
                     )
                 }
                 downloadManager.enqueue(ready, ready.selectedQuality, settings.value)
-                queued++
             }
-            showMessage("已批量加入 $queued 首歌曲至下载队列")
         }
     }
 
@@ -316,16 +307,16 @@ class MainViewModel(
     fun openEqualizer(activity: Activity?) {
         val opened = playerController.openSystemEqualizer(activity)
         if (!opened) {
-            showMessage("当前设备没有独立音效面板，可在系统设置的「声音与触感」中调整音效")
+            showNotice("当前设备没有独立音效面板，可在系统设置的「声音与触感」中调整音效")
         }
     }
 
-    fun showMessage(msg: String) {
-        _snackbarMessage.value = msg
+    fun showNotice(msg: String) {
+        _noticeMessage.value = msg
     }
 
-    fun clearMessage() {
-        _snackbarMessage.value = null
+    fun clearNotice() {
+        _noticeMessage.value = null
     }
 
     class Factory(private val app: LenoMusicApplication) : ViewModelProvider.Factory {

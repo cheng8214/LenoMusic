@@ -15,20 +15,15 @@ import com.lenomusic.plugin.api.LyricsPayload
 import com.lenomusic.plugin.api.ResolvedStream
 import com.lenomusic.plugin.api.SourceTrack
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -39,6 +34,8 @@ import java.io.InputStream
 import java.net.URLEncoder
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 
 @Serializable
 private data class ItunesSearchResponseDto(
@@ -80,9 +77,17 @@ private data class SourceCacheKey(val query: String, val sourceId: String)
 
 private data class CachedSource(val outcome: SourceOutcome, val createdAtMs: Long)
 
-private data class SourceTask(val done: CompletableDeferred<SourceOutcome>, val startedAtNs: Long)
+private data class SourceTask(val done: CompletableDeferred<SourceOutcome>)
 
-private data class SearchComputation(val outcome: Pair<List<Song>, String?>, val allSourcesSettled: Boolean)
+private data class SearchComputation(val outcome: Pair<List<Song>, String?>, val pending: Int)
+
+/** One progressively updated search snapshot. revision increases for each late source arrival. */
+data class SearchSourceUpdate(
+    val revision: Long,
+    val results: List<Song>,
+    val warning: String?,
+    val pendingSources: Int,
+)
 
 /**
  * One host for every music source shown to the user.
@@ -255,8 +260,8 @@ class PluginSourceRepository(private val context: Context) {
         enabledSourceIds: Set<String>,
         enableDedupe: Boolean,
         preferredQuality: AudioQuality = AudioQuality.FLAC,
-        onLateUpdate: ((Pair<List<Song>, String?>) -> Unit)? = null,
-    ): Pair<List<Song>, String?> = withContext(Dispatchers.IO) {
+        onUpdate: ((SearchSourceUpdate) -> Unit)? = null,
+    ): SearchSourceUpdate = withContext(Dispatchers.IO) {
         val trimmed = query.trim()
         val key = SearchCacheKey(trimmed.lowercase(), enabledSourceIds.sorted(), enableDedupe)
         val now = System.currentTimeMillis()
@@ -266,41 +271,34 @@ class PluginSourceRepository(private val context: Context) {
         if (cached != null) {
             schedulePrefetch(cached.first, preferredQuality)
             Log.i(PERF_TAG, "search cache=HIT elapsedMs=0 rows=${cached.first.size} queryChars=${trimmed.length}")
-            return@withContext cached
+            return@withContext SearchSourceUpdate(0L, cached.first, cached.second, 0)
         }
 
         val startedNs = System.nanoTime()
-        val computation = performSearch(trimmed, enabledSourceIds, enableDedupe, preferredQuality, onLateUpdate)
+        val revision = AtomicLong(0)
+        val computation = performSearch(
+            trimmed, enabledSourceIds, enableDedupe, preferredQuality, key, revision, onUpdate,
+        )
         val outcome = computation.outcome
         val elapsedMs = (System.nanoTime() - startedNs) / 1_000_000L
-        if (computation.allSourcesSettled && (outcome.first.isNotEmpty() || outcome.second.isNullOrBlank())) {
-            synchronized(cacheLock) {
-                searchCache[key] = CachedSearch(outcome, System.currentTimeMillis())
-                while (searchCache.size > SEARCH_CACHE_MAX) {
-                    val iterator = searchCache.entries.iterator()
-                    if (iterator.hasNext()) {
-                        iterator.next()
-                        iterator.remove()
-                    }
-                }
-            }
-        }
-        Log.i(PERF_TAG, "search cache=MISS elapsedMs=$elapsedMs rows=${outcome.first.size} queryChars=${trimmed.length} pending=${!computation.allSourcesSettled}")
+        if (computation.pending == 0) cacheSearchOutcome(key, outcome)
+        Log.i(PERF_TAG, "search cache=MISS elapsedMs=$elapsedMs rows=${outcome.first.size} queryChars=${trimmed.length} pending=${computation.pending}")
         schedulePrefetch(outcome.first, preferredQuality)
-        outcome
+        SearchSourceUpdate(0L, outcome.first, outcome.second, computation.pending)
     }
 
     /**
-     * Remote sources are started concurrently in repository-owned tasks. Fast sources are returned
-     * after a short soft budget; slower sources keep running, populate their own cache and call
-     * onLateUpdate so the UI can append them without ever blocking on the slowest provider.
+     * Every remote source runs in its own repository-owned task. This method returns immediately
+     * with local/cached data; each remote completion publishes a fresh merged snapshot.
      */
     private suspend fun performSearch(
         trimmed: String,
         enabledSourceIds: Set<String>,
         enableDedupe: Boolean,
         preferredQuality: AudioQuality,
-        onLateUpdate: ((Pair<List<Song>, String?>) -> Unit)?,
+        aggregateKey: SearchCacheKey,
+        revision: AtomicLong,
+        onUpdate: ((SearchSourceUpdate) -> Unit)?,
     ): SearchComputation {
         val normalized = trimmed.lowercase()
         val snapshot = _plugins.value
@@ -365,18 +363,8 @@ class PluginSourceRepository(private val context: Context) {
         } else null
 
         val pending = LinkedHashMap<SourceCacheKey, SourceTask>()
-        val softDeadlineNs = System.nanoTime() + PROGRESSIVE_SOFT_BUDGET_MS * 1_000_000L
         for ((key, task) in startedTasks) {
-            val received = if (task.done.isCompleted) {
-                task.done.await()
-            } else {
-                val taskRemaining = PROGRESSIVE_SOFT_BUDGET_MS -
-                    ((System.nanoTime() - task.startedAtNs) / 1_000_000L)
-                val overallRemaining = (softDeadlineNs - System.nanoTime()) / 1_000_000L
-                val waitMs = minOf(taskRemaining, overallRemaining)
-                if (waitMs > MIN_WAIT_WINDOW_MS) withTimeoutOrNull(waitMs) { task.done.await() } else null
-            }
-            if (received != null) known[key.sourceId] = received else pending[key] = task
+            if (task.done.isCompleted) known[key.sourceId] = task.done.await() else pending[key] = task
         }
 
         fun outcomesNow(): List<SourceOutcome> = buildList {
@@ -386,26 +374,50 @@ class PluginSourceRepository(private val context: Context) {
         }
         val initial = combineOutcomes(trimmed, outcomesNow(), enableDedupe)
 
-        if (pending.isNotEmpty() && onLateUpdate != null) {
+        if (pending.isNotEmpty() && onUpdate != null) {
+            val remaining = AtomicInteger(pending.size)
+            val emitLock = Any()
             for ((key, task) in pending) {
                 maintenanceScope.launch {
                     val outcome = task.done.await()
-                    known[key.sourceId] = outcome
-                    val merged = combineOutcomes(trimmed, outcomesNow(), enableDedupe)
+                    var finalOutcome: Pair<List<Song>, String?>? = null
+                    val snapshot = synchronized(emitLock) {
+                        known[key.sourceId] = outcome
+                        val merged = combineOutcomes(trimmed, outcomesNow(), enableDedupe)
+                        val left = remaining.decrementAndGet()
+                        if (left == 0) finalOutcome = merged
+                        SearchSourceUpdate(revision.incrementAndGet(), merged.first, merged.second, left)
+                    }
+                    finalOutcome?.let { cacheSearchOutcome(aggregateKey, it) }
+                    val merged = snapshot.results to snapshot.warning
                     schedulePrefetch(merged.first, preferredQuality)
-                    Log.i(PERF_TAG, "search late source=${key.sourceId} rows=${outcome.songs.size} totalRows=${merged.first.size}")
-                    runCatching { onLateUpdate(merged) }
+                    Log.i(PERF_TAG, "search arrival source=${key.sourceId} rows=${outcome.songs.size} totalRows=${merged.first.size} pending=${snapshot.pendingSources}")
+                    runCatching { onUpdate(snapshot) }
                 }
             }
         }
-        return SearchComputation(initial, pending.isEmpty())
+        return SearchComputation(initial, pending.size)
+    }
+
+    private fun cacheSearchOutcome(key: SearchCacheKey, outcome: Pair<List<Song>, String?>) {
+        if (outcome.first.isEmpty() && !outcome.second.isNullOrBlank()) return
+        synchronized(cacheLock) {
+            searchCache[key] = CachedSearch(outcome, System.currentTimeMillis())
+            while (searchCache.size > SEARCH_CACHE_MAX) {
+                val iterator = searchCache.entries.iterator()
+                if (iterator.hasNext()) {
+                    iterator.next()
+                    iterator.remove()
+                }
+            }
+        }
     }
 
     private fun sourceTask(key: SourceCacheKey, producer: () -> SourceOutcome): SourceTask {
         while (true) {
             sourceTasks[key]?.let { return it }
             val done = CompletableDeferred<SourceOutcome>()
-            val task = SourceTask(done, System.nanoTime())
+            val task = SourceTask(done)
             if (sourceTasks.putIfAbsent(key, task) != null) continue
             maintenanceScope.launch {
                 val started = System.nanoTime()
@@ -811,8 +823,6 @@ class PluginSourceRepository(private val context: Context) {
         private const val SEARCH_CACHE_MAX = 32
         private const val SOURCE_CACHE_MAX = 128
         private const val PLUGIN_SEARCH_LIMIT = 20
-        private const val PROGRESSIVE_SOFT_BUDGET_MS = 3_500L
-        private const val MIN_WAIT_WINDOW_MS = 20L
         private const val PREFETCH_RESULT_LIMIT = 3
         private const val RESOLVE_CACHE_TTL_MS = 10 * 60 * 1000L
         private const val LOCAL_LIBRARY_TTL_MS = 30 * 1000L
