@@ -48,6 +48,7 @@ import files
 import maths
 import times
 import SDL3
+import "sdl_core" as core
 import "./player.leno" as pl
 use pl.Player
 import "../core/songrow.leno" as srow
@@ -238,7 +239,7 @@ export struct PlayerBar {
             //     ⇒ 挪到"歌名之后"那段空白里 ✓：省掉一整行高度、中间也不再空 ✗✓
             //     只读：拖拽定位是二期（要先看护"正在读的文件被换掉" ✓）
             var row = SDL3.createHBox({h: BAR_H, pad_x: 20, pad_y: 0, spacing: 12})
-            seekBar = SDL3.createCanvas({w: 300, h: BAR_H, pad: 0, border: false, border_w: 0, focus_border: false})
+            seekBar = SDL3.createCanvas({w: 300, h: BAR_H, pad: 0, border: false, border_w: 0, focus_border: false, cursor: 11})
             seekBar.set_bg_color(#00000000)
             // ★ 2026-12-31：进度条改成**顶部通栏细条**（参考 Aria 底栏）—— 横向吃满整条、不再挤在主行中间 ✓
             seekBar.on_draw(func(Renderer r, float ox, float oy, float cw, float ch) {
@@ -306,15 +307,12 @@ export struct PlayerBar {
 
             // 左①：转动的唱片（44 见方 ✓）
             //   ⚠ `align: 1` = **垂直居中**；在 HBox 里 `align: 3` 是"撑满交叉轴"⇒ 控件会被抻高 ✗
-            disc = SDL3.createCanvas({w: COVER_S, h: COVER_S, pad: 0, border: false, border_w: 0, focus_border: false, clip: false})
+            disc = SDL3.createCanvas({w: COVER_S, h: COVER_S, pad: 0, border: false, border_w: 0, focus_border: false, clip: false, cursor: 11})
             disc.set_bg_color(#00000000)     // 转盘画布同理：透明底（否则圆外的四个角是一块实心底 ✗）
             disc.on_draw(func(Renderer r, float ox, float oy, float cw, float ch) {
                 draw_cover(r, ox, oy, cw)
             })
-            disc.on_click(func(float cx, float cy, int btn) {
-                if btn == 1 { if p is Player => w { w.toggle() } }
-                SDL3.markFrameRedraw()
-            })
+            disc.on_click(func(float cx, float cy, int btn) { if btn == 1 { toggle_lrc() } })   // 点封面 ⇒ 开 / 收歌词页 ✓
 
             // 左②：歌名 / 歌手（固定宽度块 ⇒ 右边腾出地方给进度条 ✓）
             //   ⚠ 两行**都要 truncate**：不然长名字会压到邻居上 ✗（实测踩过）
@@ -387,7 +385,7 @@ export struct PlayerBar {
             btnScan = icon_btn("rescan", "重新扫描输出目录（下完新歌后不用重启）", 28.0, 28.0)
             btnScan.on_click(func() { rescan() })
 
-            btnLrc = icon_btn("lrc", "歌词（点开/收起；与播放列表互斥）", 28.0, 26.0)
+            btnLrc = icon_btn("lrc", "歌词（点左边的封面也能开；与播放列表互斥）", 28.0, 26.0)
             btnLrc.on_click(func() { toggle_lrc() })
 
             btnList = icon_btn("list", "播放列表（点开/收起）", 28.0, 26.0)
@@ -412,7 +410,7 @@ export struct PlayerBar {
             //   为什么是"每帧登记"：框架每帧渲染前会 clear（sdl_window:1611 ✓ 见 SDL3.leno 的说明 ✓）
             //   ⚠ 画布默认有**不透明底** ⇒ 必须显式透明（速查 ④.5 ✓）
             //   ⚠ 必须排在 `lb` **之前** add：AnchorBox 按插入顺序渲染 ⇒ 它在浮层下面（不遮字 ✓）
-            capSink = SDL3.createCanvas({w: LIST_W, h: LIST_H, pad: 0, border: false, border_w: 0})
+            capSink = SDL3.createCanvas({w: LIST_W, h: LIST_H, pad: 0, border: false, border_w: 0, cursor: -1})
             capSink.set_bg_color(#00000000)
             capSink.on_draw(func(Renderer r, float ox, float oy, float cw, float ch) {
                 // 登记**当前展开的那个**浮层（歌单 / 歌词 二选一 ✓ 同时只开一个 ⇒ 不会打架 ✓）
@@ -455,7 +453,7 @@ export struct PlayerBar {
             lrcHBig = mh1
             lrcHMid = mh2
             lrcHSmall = mh3
-            lrcView = SDL3.createCanvas({w: 900, h: 500, pad: 0, border: false, border_w: 0})
+            lrcView = SDL3.createCanvas({w: 900, h: 500, pad: 0, border: false, border_w: 0, cursor: -1})
             lrcView.set_bg_color(#00000000)      // 底由我自己画（圆角白底 ✓ 见 draw_lyrics）
             lrcView.on_draw(func(Renderer r, float ox, float oy, float cw, float ch) {
                 draw_lrc_page(r, ox, oy, cw, ch)
@@ -615,10 +613,21 @@ export struct PlayerBar {
         return mx >= rx and mx <= rx + rw and my >= ry and my <= ry + rh
     }
 
+    // 封面上沿探出播放条一截，而父容器只把条内的事件派下来 ⇒ 那一截由这里代收（同样是开歌词页 ✓）
+    pri func tap_cover_top(Event ev): bool {
+        if not (ev.isMouseMotion() or ev.isMouseButtonDown()) { return false }
+        var[float, float](mx, my) = ev.mousePos()
+        if not in_rect(disc.get_x(), disc.get_y(), disc.get_w(), strip.get_y() - disc.get_y(), mx, my) { return false }
+        core.requestCursor(11)
+        if not ev.isMouseButtonDown() or ev.mouseButton() != 1 { return false }
+        toggle_lrc()
+        return true
+    }
+
     // ==================== 窗口事件（宿主转交 ✓）：浮层"失去焦点即收" ====================
     //   返回 true = 这一击被浮层吃掉了（宿主别再往下发 ✓）
     func on_event(Event ev): bool {
-        if not (popOpen or lrcOpen) { return false }
+        if not (popOpen or lrcOpen) { return tap_cover_top(ev) }
         if ev.isKeyDown() and ev.scancode() == Scancode.ESCAPE {
             close_pop()
             return true
@@ -686,6 +695,7 @@ export struct PlayerBar {
         // ⚠ 两个入口按钮都要放行：它们自己会 toggle ⇒ 否则先被这里关掉、再被按钮打开 = 永远关不掉 ✗
         if in_rect(btnList.get_x(), btnList.get_y(), btnList.get_w(), btnList.get_h(), mx, my) { return false }
         if in_rect(btnLrc.get_x(), btnLrc.get_y(), btnLrc.get_w(), btnLrc.get_h(), mx, my) { return false }
+        if in_rect(disc.get_x(), disc.get_y(), disc.get_w(), disc.get_h(), mx, my) { return false }   // 封面同样是歌词入口 ✓
         // ★ ⑬ 钉住（2026-10-08）：歌词开着且钉住 ⇒ 点别处**不收** ✓
         //   （看歌词时顺手点一下搜索框/表格就消失 ✗ 很烦 ✓；要收就再点「词」按钮 ✓）
         if lrcOpen and lrcPinned { return false }
