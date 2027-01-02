@@ -76,7 +76,7 @@ import "./macos/native/desktop.leno" as macdesk       // macOS Dock 重开 / 输
 import "./lib/gui/skin.leno" as skin                  // 界面主题（几套配色 × 明暗）
 import "./lib/core/cover_art.leno" as coverart
 import "./lib/gui/cover_store.leno" as covers         // 封面异步加载
-import "./lib/gui/nav_island.leno" as navi
+import "sdl_nav_island" as navi
 import "./lib/gui/cover_picker.leno" as picker        // 「换封面」：刮削候选 / 本地图片 / AI 生成
 use navi.NavIsland
 use SDL3.(Event, Renderer, Window, TitleBar, Label, Button, CheckBox, Table, ProgressBar, HBox, VBox, Edit, SpinBox, Separator, Scancode, ComboBox, ImageView, Theme, UiWindow, Card)
@@ -316,7 +316,6 @@ struct MusicDlApp {
             }
         }
         picker.tick()
-        skin.tick()
         // ★ 边下边播（2026-09 起）：播放器要歌 ⇒ 起**单任务**下载 + 排空回信通道（编排搬去 dl_flow.leno ✓）
         if flow is DlFlow => f { f.tick_playback() }
         if impWin is ImportWindow => iw0 { iw0.tick() }
@@ -476,7 +475,7 @@ struct MusicDlApp {
                 }
                 if rem != dlNavRem {
                     dlNavRem = rem
-                    if nav is NavIsland => nv9 { nv9.set_badge(rem) }
+                    if nav is NavIsland => nv9 { nv9.set_badge("download", rem) }
                 }
             }
             // ★ 2026-12-31：标题栏下载图标已去掉（下载入口在侧栏「下载」）⇒ 不再刷标题栏动作
@@ -1067,7 +1066,7 @@ struct MusicDlApp {
         // 片段页（ui/page_about.ui 等）没有自己的 Window ⇒ 主窗口换肤后补刷它们的 token 绑定 ✓
         dlabout.refresh_about_theme(t)
         skin.refresh(t)
-        if nav is NavIsland => nv { nv.refresh_theme() }
+        if nav is NavIsland => nv { nv.set_badge_colors(skin.pop(), skin.pop_on()); nv.refresh_theme() }
         if page is SearchPage => spt { spt.refresh_theme() }
         restyle_titlebar()
         if pbar is PlayerBar => b { b.refresh_theme() }
@@ -1236,8 +1235,15 @@ struct MusicDlApp {
             if id == "skin" { onNextSkin() }
         })
         restyle_titlebar()
-        // ★ 2027-01-02：左侧导航换成悬浮圆角条（自绘，见 gui/nav_island.leno）；版本号在「关于」里 ✓
-        NavIsland nv0 = navi.create(imgDir)
+        // ★ 2027-01-02：左侧导航换成悬浮圆角条（框架 sdl_nav_island，反哺自本仓库）；版本号在「关于」里 ✓
+        NavIsland nv0 = navi.create({
+            pages: ["search", "download", "library", "import", "settings", "about"],
+            labels: ["搜索", "下载", "音乐库", "导入", "设置", "关于"],
+            icons: [dirs.join(imgDir, "nav_search.png"), dirs.join(imgDir, "nav_download.png"),
+                    dirs.join(imgDir, "nav_library.png"), dirs.join(imgDir, "nav_import.png"),
+                    dirs.join(imgDir, "nav_settings.png"), dirs.join(imgDir, "nav_about.png")]
+        })
+        nv0.set_badge_colors(skin.pop(), skin.pop_on())
         nav = nv0
         var navHost = ui0.panel("navHost")
         if navHost != null { navHost.setLayoutPadded(nv0.view, 0.0) }

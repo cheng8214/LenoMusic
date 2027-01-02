@@ -1,7 +1,7 @@
 // skin_strip.leno — 设置页里的配色色卡：每张是一个缩小的界面示意，点一下选中
 import SDL3
 import "./skin.leno" as skin
-import "./skin_controls.leno" as sc
+import "sdl_skin_controls" as sc
 use SDL3.(Renderer, Canvas, Font, Theme, Color)
 
 const float CARD_W = 104.0

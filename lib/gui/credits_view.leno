@@ -8,7 +8,7 @@
 //   其它说明行（第一组之前）     归到「运行环境与数据来源」
 import SDL3
 import "./skin.leno" as skin
-import "./skin_controls.leno" as sc
+import "sdl_skin_controls" as sc
 use SDL3.(Renderer, Canvas, Font, Theme, Color)
 
 const float GAP = 10.0
