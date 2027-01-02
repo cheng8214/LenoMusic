@@ -145,7 +145,7 @@ func build(Window win) {
         if i >= 0 { pick(i) }
     })
     body.add(g_board, {grow: 1, shrink: 1, align: 3})
-    g_msg = SDL3.createLabel({text: "", font_size: 12.5, h: 20, truncate: 1})
+    g_msg = SDL3.createLabel({text: "", font_size: 12.5, truncate: 1})
     body.add(g_msg, {grow: 0, shrink: 0, align: 3})
     HBox row = SDL3.createHBox({h: 36, pad_x: 0, pad_y: 0, spacing: 10})
     Button local = SDL3.createButton({w: 120, h: 36, text: "选本地图片…", font_size: 13})
@@ -160,7 +160,7 @@ func build(Window win) {
     for [local, g_ai, g_reset] to b { skin.soften(b) }
     row.add(local, {grow: 0, shrink: 0, align: 1})
     row.add(g_ai, {grow: 0, shrink: 0, align: 1})
-    row.add(SDL3.createLabel({text: "", w: 10, h: 10}), {grow: 1, shrink: 1, align: 1})
+    row.add(SDL3.createLabel({text: ""}), {grow: 1, shrink: 1, align: 1})
     row.add(g_reset, {grow: 0, shrink: 0, align: 1})
     body.add(row, {grow: 0, shrink: 0, align: 3})
     d.set_body(body)

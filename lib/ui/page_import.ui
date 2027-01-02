@@ -5,7 +5,7 @@
         {"type": "VBox", "pad_x": 18, "pad_y": 14, "spacing": 10, "h": 100, "align": 3, "bg_color": "@bg_alt", "bg_radius": 16, "grow": 3, "shrink": 1, "basis": 0, "children": [
           {"type": "HBox", "align": 3, "h": 26, "pad_x": 0, "pad_y": 0, "spacing": 10, "children": [
             {"id": "ic_link_39", "type": "ImageView", "basis": 20, "grow": 0, "shrink": 0, "align": 1, "w": 20, "h": 20},
-            {"type": "Label", "text": "歌单链接", "font_size": 15, "grow": 0, "shrink": 0, "align": 1, "text_align": 0, "h": 22}
+            {"type": "Label", "text": "歌单链接", "font_size": 15, "grow": 0, "shrink": 0, "align": 1, "text_align": 0}
           ]},
           {"type": "HBox", "align": 3, "h": 36, "pad_x": 0, "pad_y": 0, "spacing": 8, "children": [
             {"id": "editImpLink", "type": "Edit", "grow": 1, "shrink": 1, "align": 1, "h": 36, "font_size": 13.5, "radius": 10, "pad_x": 12, "bg_color": "@bg", "placeholder": "粘贴网易云 / QQ 音乐 / 酷狗的歌单链接", "tip": "公开歌单都行，不需要登录；直接粘贴分享文案也可以"},
@@ -15,7 +15,7 @@
         {"type": "VBox", "pad_x": 18, "pad_y": 14, "spacing": 10, "h": 100, "align": 3, "bg_color": "@bg_alt", "bg_radius": 16, "grow": 2, "shrink": 1, "basis": 0, "children": [
           {"type": "HBox", "align": 3, "h": 26, "pad_x": 0, "pad_y": 0, "spacing": 10, "children": [
             {"id": "ic_file_40", "type": "ImageView", "basis": 20, "grow": 0, "shrink": 0, "align": 1, "w": 20, "h": 20},
-            {"type": "Label", "text": "本地清单", "font_size": 15, "grow": 0, "shrink": 0, "align": 1, "text_align": 0, "h": 22}
+            {"type": "Label", "text": "本地清单", "font_size": 15, "grow": 0, "shrink": 0, "align": 1, "text_align": 0}
           ]},
           {"type": "HBox", "align": 3, "h": 36, "pad_x": 0, "pad_y": 0, "spacing": 8, "children": [
             {"id": "btnImpPickFile", "type": "Button", "text": "选择文件", "bg_color": "@bg_hover", "text_color": "@txt", "hover_color": "@sep", "basis": 92, "grow": 0, "shrink": 0, "align": 1, "h": 36, "font_size": 13.5, "tip": "支持 CSV / M3U / M3U8 / TXT，自动识别编码"},
@@ -25,20 +25,20 @@
         ]}
       ]},
       {"type": "HBox", "align": 3, "h": 36, "pad_x": 0, "pad_y": 0, "spacing": 12, "children": [
-        {"type": "Label", "text": "歌单名", "font_size": 14, "grow": 0, "shrink": 0, "align": 1, "text_align": 0, "h": 22},
+        {"type": "Label", "text": "歌单名", "font_size": 14, "grow": 0, "shrink": 0, "align": 1, "text_align": 0},
         {"id": "editImpPlaylist", "type": "Edit", "grow": 0, "shrink": 0, "align": 1, "h": 36, "font_size": 13.5, "radius": 10, "pad_x": 12, "bg_color": "@bg_alt", "basis": 230, "tip": "用于「按歌单」分文件夹；导入时自动填，可以改"},
-        {"id": "lblImpSrc", "type": "Label", "text": "", "font_size": 13.5, "text_color": "@txt_dim", "truncate": 1, "align": 1, "text_align": 0, "grow": 1, "shrink": 1, "h": 20}
+        {"id": "lblImpSrc", "type": "Label", "text": "", "font_size": 13.5, "text_color": "@txt_dim", "truncate": 1, "align": 1, "text_align": 0, "grow": 1, "shrink": 1}
       ]},
       {"type": "HBox", "align": 3, "h": 36, "pad_x": 0, "pad_y": 0, "spacing": 0, "children": [
         {"id": "comboImpFilter", "type": "ComboBox", "items": ["全部", "高置信", "待核对", "低分", "未匹配", "已下载"], "tip": "按匹配情况筛选显示", "selected": 0, "visible": true, "basis": 424, "grow": 0, "shrink": 0, "align": 1, "style": "segmented", "font_size": 13.0, "h": 36},
-        {"type": "Label", "text": "", "grow": 1, "shrink": 1, "h": 10},
+        {"type": "Label", "text": "", "grow": 1, "shrink": 1},
         {"id": "btnImpSortScore", "type": "Button", "text": "按匹配度", "bg_color": "@bg_alt", "text_color": "@txt", "hover_color": "@sep", "basis": 88, "grow": 0, "shrink": 0, "align": 1, "h": 36, "font_size": 13.5, "tip": "匹配得准的排前面"},
-        {"type": "Label", "text": "", "basis": 8, "grow": 0, "shrink": 0, "h": 10},
+        {"type": "Label", "text": "", "basis": 8, "grow": 0, "shrink": 0},
         {"id": "btnImpSortOrig", "type": "Button", "text": "原顺序", "bg_color": "@bg_alt", "text_color": "@txt", "hover_color": "@sep", "basis": 76, "grow": 0, "shrink": 0, "align": 1, "h": 36, "font_size": 13.5, "tip": "恢复清单里原来的顺序；显示「全部」时也可以拖动行来排序"}
       ]},
       {"id": "impTableHost", "type": "Panel", "basis": 0, "grow": 1, "shrink": 1, "align": 3, "bg_color": "@bg", "border": false, "radius": 0, "clip": false},
       {"type": "HBox", "align": 3, "h": 34, "pad_x": 0, "pad_y": 0, "spacing": 8, "children": [
-        {"id": "lblImpStatus", "type": "Label", "text": "", "font_size": 13.5, "text_color": "@txt_dim", "truncate": 1, "align": 1, "text_align": 0, "grow": 1, "shrink": 1, "h": 20},
+        {"id": "lblImpStatus", "type": "Label", "text": "", "font_size": 13.5, "text_color": "@txt_dim", "truncate": 1, "align": 1, "text_align": 0, "grow": 1, "shrink": 1},
         {"id": "btnImpAll", "type": "Button", "text": "全选", "bg_color": "@bg_alt", "text_color": "@txt", "hover_color": "@sep", "basis": 64, "grow": 0, "shrink": 0, "align": 1, "h": 34, "font_size": 13.5},
         {"id": "btnImpNone", "type": "Button", "text": "全不选", "bg_color": "@bg_alt", "text_color": "@txt", "hover_color": "@sep", "basis": 72, "grow": 0, "shrink": 0, "align": 1, "h": 34, "font_size": 13.5},
         {"id": "btnImpExport", "type": "Button", "text": "导出", "bg_color": "@bg_alt", "text_color": "@txt", "hover_color": "@sep", "basis": 64, "grow": 0, "shrink": 0, "align": 1, "h": 34, "font_size": 13.5, "tip": "把当前清单导出为 CSV（也可另存为 M3U8）"}
@@ -48,7 +48,7 @@
         {"id": "btnImpPause", "type": "Button", "text": "暂停匹配", "bg_color": "@bg_alt", "text_color": "@txt", "hover_color": "@sep", "basis": 88, "grow": 0, "shrink": 0, "align": 1, "h": 36, "font_size": 13.5, "tip": "已在跑的搜索会做完，之后不再开新的；再点一次继续"},
         {"id": "btnImpStop", "type": "Button", "text": "停止匹配", "bg_color": "@bg_alt", "text_color": "@txt", "hover_color": "@sep", "basis": 88, "grow": 0, "shrink": 0, "align": 1, "h": 36, "font_size": 13.5, "tip": "已完成的结果保留，剩下的可以稍后再匹配"},
         {"id": "btnImpRematch", "type": "Button", "text": "重试未匹配", "bg_color": "@bg_alt", "text_color": "@txt", "hover_color": "@sep", "basis": 100, "grow": 0, "shrink": 0, "align": 1, "h": 36, "font_size": 13.5, "tip": "只对未匹配 / 低分的重新搜索"},
-        {"type": "Label", "text": "", "grow": 1, "shrink": 1, "h": 10},
+        {"type": "Label", "text": "", "grow": 1, "shrink": 1},
         {"id": "btnImpManual", "type": "Button", "text": "手动匹配", "bg_color": "@bg_alt", "text_color": "@txt", "hover_color": "@sep", "basis": 88, "grow": 0, "shrink": 0, "align": 1, "h": 36, "font_size": 13.5, "tip": "改关键词重新搜索，并从候选里手动选一首"},
         {"id": "btnImpSwap", "type": "Button", "text": "换平台", "bg_color": "@bg_alt", "text_color": "@txt", "hover_color": "@sep", "basis": 76, "grow": 0, "shrink": 0, "align": 1, "h": 36, "font_size": 13.5, "tip": "在已搜到的候选里，换到下一个音乐平台"},
         {"id": "btnImpAdd", "type": "Button", "text": "加入下载", "style": "primary", "basis": 92, "grow": 0, "shrink": 0, "align": 1, "h": 36, "font_size": 13.5, "tip": "把勾选且已匹配的歌曲交给下载页"}
@@ -57,7 +57,7 @@
     {"type": "VBox", "pad_x": 0, "pad_y": 8, "spacing": 10, "children": [
       {"id": "impHistTableHost", "type": "Panel", "basis": 0, "grow": 1, "shrink": 1, "align": 3, "bg_color": "@bg", "border": false, "radius": 0, "clip": false},
       {"type": "HBox", "align": 3, "h": 36, "pad_x": 0, "pad_y": 0, "spacing": 8, "children": [
-        {"id": "lblImpHistStat", "type": "Label", "text": "", "font_size": 13.5, "text_color": "@txt_dim", "truncate": 1, "align": 1, "text_align": 0, "grow": 1, "shrink": 1, "h": 20},
+        {"id": "lblImpHistStat", "type": "Label", "text": "", "font_size": 13.5, "text_color": "@txt_dim", "truncate": 1, "align": 1, "text_align": 0, "grow": 1, "shrink": 1},
         {"id": "btnImpHistClear", "type": "Button", "text": "清空记录", "bg_color": "@bg_alt", "text_color": "@txt", "hover_color": "@sep", "basis": 92, "grow": 0, "shrink": 0, "align": 1, "h": 36, "font_size": 13.5},
         {"id": "btnImpHistBack", "type": "Button", "text": "返回", "bg_color": "@bg_alt", "text_color": "@txt", "hover_color": "@sep", "basis": 80, "grow": 0, "shrink": 0, "align": 1, "h": 36, "font_size": 13.5}
       ]}
@@ -69,7 +69,7 @@
       ]},
       {"id": "manualTableHost", "type": "Panel", "basis": 0, "grow": 1, "shrink": 1, "align": 3, "bg_color": "@bg", "border": false, "radius": 0, "clip": false},
       {"type": "HBox", "align": 3, "h": 36, "pad_x": 0, "pad_y": 0, "spacing": 8, "children": [
-        {"id": "lblManualStat", "type": "Label", "text": "", "font_size": 13.5, "text_color": "@txt_dim", "truncate": 1, "align": 1, "text_align": 0, "grow": 1, "shrink": 1, "h": 20},
+        {"id": "lblManualStat", "type": "Label", "text": "", "font_size": 13.5, "text_color": "@txt_dim", "truncate": 1, "align": 1, "text_align": 0, "grow": 1, "shrink": 1},
         {"id": "btnManualBack", "type": "Button", "text": "返回", "bg_color": "@bg_alt", "text_color": "@txt", "hover_color": "@sep", "basis": 80, "grow": 0, "shrink": 0, "align": 1, "h": 36, "font_size": 13.5},
         {"id": "btnManualUse", "type": "Button", "text": "使用所选", "style": "primary", "basis": 100, "grow": 0, "shrink": 0, "align": 1, "h": 36, "font_size": 13.5}
       ]}

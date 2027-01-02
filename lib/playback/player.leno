@@ -1198,6 +1198,30 @@ export struct Player {
     pri func lyric_file(string base): string {
         string side = base + ".lrcx"
         if files.exists(side) { return side }
+        // ★ 2027-01-02（用户实测）：试听缓存里同一个 [hash] 的逐字旁车与音频可能**尾部歌名不同** ——
+        //   preview_base 的哈希只取 id/src/ext/bytes，不含 artist；两次下载的 artist 字段一个写「姜」、
+        //   一个写「姜姜」⇒ 实际落盘 `[204f…] … - 姜.lrcx` 与 `[204f…] … - 姜姜.flac`。
+        //   原来只认严格同名 ⇒ 找不到逐字文件、退回干净 .lrc ⇒ 歌词变线性、跟歌声对不上 ✗
+        //   ⇒ 同目录按 [hash] 前缀找 .lrcx（同 key 就是同一首歌的逐字数据 ✓）
+        string stem = dirs.basename(base)
+        if stem.starts_with("[") {
+            int e = strings.find(stem, "]")
+            if e > 1 {
+                string prefix = stem.take(0, e + 1)
+                string dir = dirs.dirname(base)
+                try {
+                    for dirs.listdir(dir) to nm {
+                        string s = _str(nm)
+                        if s.starts_with(prefix) and s.ends_with(".lrcx") {
+                            string cand = dirs.join(dir, s)
+                            if files.exists(cand) { return cand }
+                        }
+                    }
+                } catch e2 {
+                    print("[lyric] 按 [hash] 找逐字旁车失败：" + dir + "\n")
+                }
+            }
+        }
         return base + ".lrc"
     }
 

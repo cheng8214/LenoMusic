@@ -161,6 +161,10 @@ var dlShot = ""
 int dlShotAt = 2
 int dlAuto = 0
 int dlFrames = 0
+// ★ 2027-01-02（参考 Aria lib/player_tick.leno:3434 的修复）：**绝不在渲染回调里 `_exit()`** ——
+//   此刻 GPU 命令还没提交、直接强杀会让进程卡死/异常退出；也不许带着 miniaudio 回调线程 `_exit()`。
+//   ⇒ 叠加层只置这个倒数，交回 120ms onTick 落地（先 shutdownAudio 再 _exit ✓）
+int gShotExitAt = 0
 
 const APP_TITLE = "Leno 音乐下载器"      // 标题栏显示的名称
 
@@ -531,6 +535,15 @@ struct MusicDlApp {
                         SDL3.markFrameRedraw()
                     }
                 }
+            }
+        }
+        // ★ 2027-01-02（Aria 同款修复）：自检退出的唯一落点 —— 不在渲染回调里 _exit，
+        //   先掐掉 miniaudio（否则音频回调线程还在跑 ⇒ fast-fail/卡死 ✗）再退出 ✓
+        if gShotExitAt > 0 {
+            gShotExitAt = gShotExitAt - 1
+            if gShotExitAt == 0 {
+                shutdownAudio()
+                _exit(0)
             }
         }
     }
@@ -1611,11 +1624,13 @@ struct MusicDlApp {
                     bool ok = false
                     if s != null { ok = SDL3.saveImagePNG(s, dlShot) }
                     print("[musicdl] 截图 " + dlShot + " ok=" + _str(ok) + " 帧=" + _str(dlFrames) + "\n")
-                    _exit(0)
+                    dlShot = ""                         // 只截一次（让主循环再走几拍把 present 落地 ✓）
+                    gShotExitAt = 6
                 }
                 if dlAuto > 0 and dlFrames >= dlAuto {
                     print("[musicdl] DAUTO=" + _str(dlAuto) + " 帧跑完 -> 退出\n")
-                    _exit(0)
+                    dlAuto = 0
+                    gShotExitAt = 6
                 }
             })
         }
@@ -1669,6 +1684,7 @@ struct MusicDlApp {
                 if dlShot != "" {
                     dlShotAt = dlFrames + 3
                 } eif not gDlOpenStay {
+                    shutdownAudio()
                     _exit(0)
                 }
             }
@@ -1742,7 +1758,10 @@ struct MusicDlApp {
                 print("[ddl] " + (if ok then "通过" else "**不通过**") + "：历史 " + _str(n) + " 条　最新="
                       + first + " | " + sz + " | " + st + "\n")
                 gAutoDl = ""
-                if dlShot == "" { _exit(0) } else { dlShotAt = dlFrames + 2 }
+                if dlShot == "" {
+                    shutdownAudio()
+                    _exit(0)
+                } else { dlShotAt = dlFrames + 2 }
             }
         }
     }

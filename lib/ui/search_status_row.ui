@@ -7,7 +7,7 @@
   "pad_y": 0,
   "spacing": 14,
   "children": [
-    {"id": "lblSearchState", "type": "Label", "text": "就绪", "font_size": 12.5, "text_color": "@txt_dim", "truncate": 1, "grow": 1, "shrink": 1, "align": 1, "text_align": 0, "h": 18},
-    {"id": "lblSearchCount", "type": "Label", "text": "", "font_size": 12.5, "text_color": "@txt_dim", "truncate": 1, "basis": 300, "grow": 0, "shrink": 1, "align": 1, "text_align": 2, "h": 18, "tip": "单击勾选，双击播放（没下过的边下边播），右键更多"}
+    {"id": "lblSearchState", "type": "Label", "text": "就绪", "font_size": 12.5, "text_color": "@txt_dim", "truncate": 1, "grow": 1, "shrink": 1, "align": 1, "text_align": 0},
+    {"id": "lblSearchCount", "type": "Label", "text": "", "font_size": 12.5, "text_color": "@txt_dim", "truncate": 1, "basis": 300, "grow": 0, "shrink": 1, "align": 1, "text_align": 2, "tip": "单击勾选，双击播放（没下过的边下边播），右键更多"}
   ]
 }

@@ -4,24 +4,24 @@
       {"type": "HBox", "align": 3, "h": 100, "pad_x": 20, "pad_y": 0, "spacing": 16, "bg_color": "@bg_alt", "bg_radius": 18, "id": "aboutHero", "children": [
         {"id": "imgAbout", "type": "ImageView", "basis": 64, "grow": 0, "shrink": 0, "align": 1, "w": 64, "h": 64},
         {"type": "VBox", "pad_x": 0, "pad_y": 0, "spacing": 4, "grow": 1, "shrink": 1, "align": 3, "h": 100, "justify": 1, "children": [
-          {"id": "lblAboutTitle", "type": "Label", "text": "Leno 音乐下载器", "font_size": 21, "text_color": "@txt", "align": 3, "text_align": 0, "h": 30},
-          {"id": "lblAboutVer", "type": "Label", "text": "", "font_size": 13.5, "text_color": "@txt_dim", "align": 3, "text_align": 0, "h": 20}
+          {"id": "lblAboutTitle", "type": "Label", "text": "Leno 音乐下载器", "font_size": 21, "text_color": "@txt", "align": 3, "text_align": 0},
+          {"id": "lblAboutVer", "type": "Label", "text": "", "font_size": 13.5, "text_color": "@txt_dim", "align": 3, "text_align": 0}
         ]}
       ]},
-      {"type": "Label", "text": "", "h": 10, "align": 3},
-      {"id": "lblCreditsTitle", "type": "Label", "text": "致谢", "h": 1, "visible": false, "basis": 0, "grow": 0, "shrink": 0, "align": 3},
+      {"type": "Label", "text": "", "align": 3},
+      {"id": "lblCreditsTitle", "type": "Label", "text": "致谢", "visible": false, "basis": 0, "grow": 0, "shrink": 0, "align": 3},
       {"id": "creditsBox", "type": "VBox", "pad_x": 0, "pad_y": 0, "spacing": 0, "align": 3, "children": []},
       {"type": "HBox", "align": 3, "h": 34, "pad_x": 0, "pad_y": 0, "spacing": 10, "children": [
         {"id": "ic_shield_41", "type": "ImageView", "basis": 20, "grow": 0, "shrink": 0, "align": 1, "w": 20, "h": 20},
-        {"id": "lblDiscTitle", "type": "Label", "text": "免责声明", "font_size": 15.5, "text_color": "@txt", "grow": 1, "shrink": 1, "align": 1, "text_align": 0, "h": 22}
+        {"id": "lblDiscTitle", "type": "Label", "text": "免责声明", "font_size": 15.5, "text_color": "@txt", "grow": 1, "shrink": 1, "align": 1, "text_align": 0}
       ]},
       {"type": "VBox", "pad_x": 18, "pad_y": 16, "spacing": 12, "id": "cardDisc", "align": 3, "h": 40, "bg_color": "@bg_alt", "bg_radius": 16, "children": [
         {"id": "lblDisclaimer", "type": "Label", "text": "", "font_size": 13.5, "text_color": "@txt_dim", "wrap": true, "align": 3}
       ]},
-      {"type": "Label", "text": "", "h": 10, "align": 3},
+      {"type": "Label", "text": "", "align": 3},
       {"type": "HBox", "align": 3, "h": 34, "pad_x": 0, "pad_y": 0, "spacing": 10, "children": [
         {"id": "ic_code_42", "type": "ImageView", "basis": 20, "grow": 0, "shrink": 0, "align": 1, "w": 20, "h": 20},
-        {"id": "lblLangTitle", "type": "Label", "text": "LenoLang", "font_size": 15.5, "text_color": "@txt", "grow": 1, "shrink": 1, "align": 1, "text_align": 0, "h": 22}
+        {"id": "lblLangTitle", "type": "Label", "text": "LenoLang", "font_size": 15.5, "text_color": "@txt", "grow": 1, "shrink": 1, "align": 1, "text_align": 0}
       ]},
       {"type": "VBox", "pad_x": 18, "pad_y": 16, "spacing": 12, "id": "cardLang", "align": 3, "h": 40, "bg_color": "@bg_alt", "bg_radius": 16, "children": [
         {"id": "lblLangNotes", "type": "Label", "text": "", "font_size": 13.5, "text_color": "@txt_dim", "wrap": true, "align": 3},
@@ -30,10 +30,10 @@
           {"id": "lnkZip", "type": "Button", "text": "Windows 版", "bg_color": "@bg_hover", "text_color": "@txt", "hover_color": "@sep", "basis": 100, "grow": 0, "shrink": 0, "align": 1, "h": 36, "font_size": 13.5, "tip": "在浏览器中打开", "on": {"click": "on_link_zip"}},
           {"id": "lnkGitee", "type": "Button", "text": "Gitee", "bg_color": "@bg_hover", "text_color": "@txt", "hover_color": "@sep", "basis": 76, "grow": 0, "shrink": 0, "align": 1, "h": 36, "font_size": 13.5, "tip": "在浏览器中打开", "on": {"click": "on_link_gitee"}},
           {"id": "lnkGithub", "type": "Button", "text": "GitHub", "bg_color": "@bg_hover", "text_color": "@txt", "hover_color": "@sep", "basis": 84, "grow": 0, "shrink": 0, "align": 1, "h": 36, "font_size": 13.5, "tip": "在浏览器中打开", "on": {"click": "on_link_github"}},
-          {"type": "Label", "text": "", "grow": 1, "shrink": 1, "h": 10}
+          {"type": "Label", "text": "", "grow": 1, "shrink": 1}
         ]}
       ]},
-      {"type": "Label", "text": "", "h": 8, "align": 3}
+      {"type": "Label", "text": "", "align": 3}
     ]}
   ]}
 ]}

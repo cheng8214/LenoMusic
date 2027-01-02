@@ -8,7 +8,7 @@
   "spacing": 8,
   "children": [
     {"id": "srcCkHost", "type": "HBox", "h": 32, "pad_x": 0, "pad_y": 0, "spacing": 8, "grow": 0, "shrink": 0, "align": 1},
-    {"type": "Label", "text": "", "grow": 1, "shrink": 1, "h": 10, "w": 10},
+    {"type": "Label", "text": "", "grow": 1, "shrink": 1},
     {"id": "btnView", "type": "Button", "text": "表格", "bg_color": "@bg_alt", "text_color": "@txt", "hover_color": "@bg_hover", "basis": 64, "grow": 0, "shrink": 0, "align": 3, "h": 32, "font_size": 13, "tip": "在封面墙和表格之间切换（会记住）"}
   ]
 }

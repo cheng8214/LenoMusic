@@ -8,13 +8,13 @@
   "spacing": 10,
   "children": [
     {"id": "comboSearchFmt", "type": "ComboBox", "basis": 146, "grow": 0, "shrink": 0, "align": 3, "h": 30, "font_size": 13, "item_h": 26, "items": ["自动（优先无损）"], "selected": 0, "tip": "音质档位：自动优先无损（没有自动降级）；仅 FLAC；MP3 高频（≥256K，不降级）"},
-    {"type": "Label", "text": "每个平台", "font_size": 13, "grow": 0, "shrink": 0, "align": 1, "text_align": 0, "h": 20},
+    {"type": "Label", "text": "每个平台", "font_size": 13, "grow": 0, "shrink": 0, "align": 1, "text_align": 0},
     {"id": "spinSearchLimit", "type": "SpinBox", "basis": 78, "grow": 0, "shrink": 0, "align": 3, "h": 30, "min": 5, "max": 50, "step": 5, "int_mode": true, "font_size": 13, "tip": "每个音源最多取多少条（改了会记住）"},
     {"id": "lyricHost", "type": "HBox", "h": 28, "pad_x": 0, "pad_y": 0, "spacing": 0, "grow": 0, "shrink": 0, "align": 1},
     {"id": "ckShowHidden", "type": "CheckBox", "text": "显示没直链的", "font_size": 13, "grow": 0, "shrink": 0, "align": 1, "tip": "把没拿到完整直链 / 只有试听片段的歌也列出来（下载多半会失败，仅供参考）"},
     {"id": "btnRetryHidden", "type": "Button", "text": "重试", "bg_color": "@bg_hover", "text_color": "@txt", "hover_color": "@sep", "basis": 52, "grow": 0, "shrink": 0, "align": 3, "h": 28, "font_size": 12, "tip": "把没直链 / 只有试听片段的歌再取一次直链"},
-    {"type": "Label", "text": "", "grow": 1, "shrink": 1, "h": 10, "w": 4},
-    {"id": "lblSearchDir", "type": "Label", "text": "", "font_size": 12, "text_color": "@txt_dim", "truncate": 1, "max_w": 220, "grow": 0, "shrink": 1, "align": 1, "text_align": 2, "h": 18},
+    {"type": "Label", "text": "", "grow": 1, "shrink": 1},
+    {"id": "lblSearchDir", "type": "Label", "text": "", "font_size": 12, "text_color": "@txt_dim", "truncate": 1, "max_w": 220, "grow": 0, "shrink": 1, "align": 1, "text_align": 2},
     {"id": "btnSearchDir", "type": "Button", "text": "保存位置", "bg_color": "@bg_hover", "text_color": "@txt", "hover_color": "@sep", "basis": 76, "grow": 0, "shrink": 0, "align": 3, "h": 28, "font_size": 12}
   ]
 }
