@@ -125,11 +125,9 @@ export func swatch(string id, bool dark): Array[int] {
     return [t.bgAlt, t.accent, if id == "classic" then #3C82DCFF else palette(id, dark).pop]
 }
 
-// 标题用的字重：苹方有真正的中等字重；其它平台是仿粗，反而糊 ⇒ 用常规
-//   0x10 = macOS 打包补丁（macos/scripts/prepare.py）里的 STYLE_MEDIUM。官方 LenoSDL3 没有这个常量，
-//   按名字引用在别的平台编译不过 ⇒ 写数值；没打补丁的框架不认这一位，按常规字重显示
-const int MAC_MEDIUM = 0x10
-export func medium(): int { return if _os() == "macos" then MAC_MEDIUM else 0 }
+// 标题用的字重：非 macOS 用常规（其它平台仿粗反而糊）；macOS 用粗体
+//   （官方 LenoSDL3 没有 STYLE_MEDIUM 常量，这里不依赖它）
+export func medium(): int { return if _os() == "macos" then fnt.STYLE_BOLD else 0 }
 export func strong_font(float size): Font { return fnt.acquireFontAuto(size, medium()) }
 
 // 按钮统一手感：去掉框架默认的投影和描边，靠底色深浅分主次
