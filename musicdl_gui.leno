@@ -162,6 +162,8 @@ int dlShotAt = 2
 int dlAuto = 0
 int dlFrames = 0
 
+const APP_TITLE = "Leno 音乐下载器"      // 标题栏显示的名称
+
 // ==================== 主结构 ====================
 struct MusicDlApp {
     // ===== 主窗口控件（**只剩宿主自己那一份** —— 搜索页的控件都在 search_page.leno ✓）=====
@@ -503,7 +505,7 @@ struct MusicDlApp {
                 if info.len() == 3 {
                     updateVer = _str(info[0])
                     updateUrl = _str(info[1])
-                    titleBar.set_title("Leno 音乐下载器  v" + ver.APP_VERSION + "  ·  新版本 v" + updateVer)
+                    titleBar.set_title(APP_TITLE + "  ·  新版本 v" + updateVer)
                     stateLbl.set_text("发现新版本 v" + updateVer + "（当前 v" + ver.APP_VERSION + "）")
                     SDL3.msgBoxIn(win, "发现新版本", [
                         "当前版本：v" + ver.APP_VERSION,
@@ -1182,21 +1184,23 @@ struct MusicDlApp {
         win = ui0.win
         var tb0 = ui0.titleBar
         if tb0 is TitleBar => tbv0 { titleBar = tbv0 }
-        // macOS：左上角是系统自带的红黄绿按钮 ⇒ 图标和名称让到它们右边，也不再另画一套窗口按钮
+        // macOS：左上角是系统自带的红黄绿按钮 ⇒ 名称让到它们右边，也不再另画一套窗口按钮；
+        //   按系统习惯标题栏不放图标（程序坞里有）✓
         if _os() == "macos" {
-            titleBar.set({h: 32, title: "", title_pad: 82, title_icon_size: 18, icon_size: 16, resizable: true,
+            titleBar.set({h: 32, title: "", title_pad: 88, font_size: 14, icon_size: 16, resizable: true,
                           show_minimize: false, show_maximize: false, show_close: false, show_separator: false,
                           actions: [{id: "skin", icon: "sun", tint: true, size: 17, tip: "换一套配色"}, {id: "theme", icon: "sun", tint: true, size: 17}]})
         }
-        titleBar.set_title("Leno 音乐下载器  v" + ver.APP_VERSION)
-        titleBar.set_title_icon(iconApp)
+        // 版本号在「关于」里，标题栏只在有新版本时才提示（想常驻就在这里接上 "  v" + ver.APP_VERSION）
+        titleBar.set_title(APP_TITLE)
+        if _os() != "macos" { titleBar.set_title_icon(dirs.join(imgDir, "app_large.png")) }   // 大图缩小显示，高分屏上才清楚 ✓
         titleBar.set_action_icon("skin", dirs.join(imgDir, "tb_palette.png"))
         titleBar.on_action(func(string id) {
             if id == "theme" { onToggleTheme() }
             if id == "skin" { onNextSkin() }
         })
         restyle_titlebar()
-        // ★ 2027-01-02：左侧导航换成悬浮圆角条（自绘，见 gui/nav_island.leno）；版本号在标题栏和「关于」里 ✓
+        // ★ 2027-01-02：左侧导航换成悬浮圆角条（自绘，见 gui/nav_island.leno）；版本号在「关于」里 ✓
         NavIsland nv0 = navi.create(imgDir)
         nav = nv0
         var navHost = ui0.panel("navHost")
