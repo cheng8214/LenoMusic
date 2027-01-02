@@ -192,10 +192,11 @@ export struct ImportWindow {
                 aligns: [1, 0, 1, 0, 1, 1, 2, 1],
                 header_aligns: [1, 0, 1, 0, 1, 1, 2, 1],
                 check_col: 0,
-                zebra: true, item_h: 26, header_h: 28, font_size: 13,
+                zebra: false, border: false, row_radius: 8.0, item_h: 34, header_h: 34, font_size: 13,
                 sortable: false, col_reorder: false, resizable: true,
                 empty_text: "还没有清单 —— 在上面粘贴歌单链接，或选择 CSV / M3U / TXT 文件"
             })
+            skin.track_table(table)
             table.on_check(func(int col, Array[int] checkedRows) { sync_checked() })
             table.set_row_reorder(true)
             table.on_row_reorder(func(int a, int b) { on_row_reorder(a, b) })
@@ -815,10 +816,11 @@ export struct ImportWindow {
             headers: ["导入时间", "歌单名", "来源", "首数"],
             col_widths: [150.0, 300.0, 120.0, 70.0],
             aligns: [1, 0, 1, 1], header_aligns: [1, 0, 1, 1],
-            zebra: true, item_h: 26, header_h: 28, font_size: 13,
+            zebra: false, border: false, row_radius: 8.0, item_h: 34, header_h: 34, font_size: 13,
             sortable: false, col_reorder: false, resizable: true,
             empty_text: "还没有导入记录 —— 导入一次歌单（链接或文件）就会记在这儿"
         })
+        skin.track_table(histTable)
         var hh = f.find("impHistTableHost")
         if hh is Panel => hp { hp.setLayoutPadded(histTable, 0.0) }
         histStat = need_label(f, "lblImpHistStat")
@@ -846,10 +848,11 @@ export struct ImportWindow {
             headers: ["匹配度", "歌名", "歌手", "平台", "格式", "大小"],
             col_widths: [100.0, 220.0, 140.0, 90.0, 60.0, 100.0],
             aligns: [1, 0, 0, 1, 1, 2], header_aligns: [1, 0, 0, 1, 1, 2],
-            zebra: true, item_h: 26, header_h: 28, font_size: 13,
+            zebra: false, border: false, row_radius: 8.0, item_h: 34, header_h: 34, font_size: 13,
             sortable: false, col_reorder: false, resizable: true,
             empty_text: "点「搜索」列出候选（不默认选第一条）"
         })
+        skin.track_table(manualTable)
         var mh = f.find("manualTableHost")
         if mh is Panel => mp { mp.setLayoutPadded(manualTable, 0.0) }
         manualStat = need_label(f, "lblManualStat")

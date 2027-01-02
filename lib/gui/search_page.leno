@@ -1087,7 +1087,9 @@ export struct SearchPage {
         if coverView or coverBeat % 5 != 0 { return }
         for table.row_count() to i {
             string p = covers.want(row(i))
-            if p != "" and table.get_row_image(i) != p { table.set_row_image(i, p) }
+            // 还没取到封面也给占位图：框架截断歌名时只认逐行图标，不给就会压到「歌手」列 ✗
+            string icon = if p != "" then p else rowIcon
+            if table.get_row_image(i) != icon { table.set_row_image(i, icon) }
         }
     }
 
@@ -1482,11 +1484,12 @@ export struct SearchPage {
             image_path: rowIcon,
             // ★ 2026-10-20：排序**保留** —— 表格已提供 `source_row(显示行) → 数据行` 映射，
             //   播放/右键/勾选/下载全走这层，不会再"点 A 放 B" ✓（见 search_page 各访问器 ✓）
-            sortable: true, zebra: false, item_h: 42, header_h: 34, font_size: 14,
+            sortable: true, zebra: false, border: false, row_radius: 8.0, item_h: 42, header_h: 34, font_size: 14,
             multi_select: true,
             empty_text: if instantEnabled then "还没有结果 —— 在上面输入歌名 / 歌手，打字即搜"
                                          else "还没有结果 —— 输入歌名 / 歌手后按回车或点「搜索」"
         })
+        skin.track_table(table)
         table.on_check(func(int col, Array[int] checked) { update_count() })
         // ★ 双击 = **播放**（2026-10-09 二次改 ✓ 边下边播）：从该行起播**整张表** ——
         //   已下载的直接播、没下过的**边下边播**（见宿主的 playFrom ✓）；回车（RETURN）也走这条回调 ✓

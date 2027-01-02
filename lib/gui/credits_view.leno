@@ -1,0 +1,249 @@
+// credits_view.leno — 「关于」页的致谢名单：贡献者卡片 / 名字标签 / 赞助卡片
+//
+// 数据仍是 dl_about_win 里的 CREDITS，写法不变，加一行就多一张卡：
+//   "· 某某："                 以冒号结尾的说明行 = 新的一组
+//   "!· 名字 —— 做了什么"       一张人物卡
+//   "!· 甲、乙、丙 —— 说明"     名字用顿号隔开 = 一片标签
+//   "!· 名字 —— ¥金额 …「留言」" 一张赞助卡
+//   其它说明行（第一组之前）     归到「运行环境与数据来源」
+import SDL3
+import "./skin.leno" as skin
+use SDL3.(Renderer, Canvas, Font, Theme, Color)
+
+const float GAP = 10.0
+const float PAD = 14.0
+
+export struct Person { string name = ""; string note = ""; Array[string] lines = []; float x = 0.0; float y = 0.0; float w = 0.0; float h = 0.0 }
+// kind：0 说明行 / 1 人物卡 / 2 名字标签 / 3 赞助卡
+export struct Block { int kind = 0; string title = ""; string sub = ""; Array[Person] items = []; float y = 0.0 }
+
+func starts(string s, string p): bool { return s.len() >= p.len() and s.slice(0, p.len() - 1) == p }
+func cut_at(string s, string mark): int {
+    int n = mark.len()
+    int i = 0
+    while i + n <= s.len() { if s.slice(i, i + n - 1) == mark { return i }; i = i + 1 }
+    return -1
+}
+func head(string s, int n): string { return if n <= 0 then "" else s.slice(0, n - 1) }
+func tail(string s, int from): string { return if from >= s.len() then "" else s.slice(from, s.len() - 1) }
+
+func parse(Array[string] src): Array[Block] {
+    Array[Block] out = []
+    Block cur = new Block(title = "运行环境与数据来源")
+    for src to raw {
+        bool who = starts(raw, "!")
+        string s = if who then tail(raw, 1) else raw
+        if starts(s, "· ") { s = tail(s, 2) }
+        if not who and s.len() > 1 and tail(s, s.len() - 1) == "：" {
+            if cur.items.len() > 0 { out.add(cur) }
+            string t = head(s, s.len() - 1)
+            int b = cut_at(t, "（")
+            cur = new Block(title = if b > 0 then head(t, b) else t, sub = if b > 0 then t.slice(b + 1, t.len() - 2) else "")
+            continue
+        }
+        int d = cut_at(s, " —— ")
+        Person p = new Person(name = if d > 0 then head(s, d) else s, note = if d > 0 then tail(s, d + 4) else "")
+        int kind = 0
+        if who { kind = if starts(p.note, "¥") then 3 else if cut_at(p.name, "、") > 0 then 2 else 1 }
+        if kind == 2 {
+            Block names = new Block(kind = 2, title = p.note)
+            string rest = p.name
+            while rest != "" {
+                int k = cut_at(rest, "、")
+                names.items.add(new Person(name = if k < 0 then rest else head(rest, k)))
+                rest = if k < 0 then "" else tail(rest, k + 1)
+            }
+            if cur.items.len() > 0 { out.add(cur); cur = new Block() }
+            out.add(names)
+            continue
+        }
+        cur.kind = kind
+        cur.items.add(p)
+    }
+    if cur.items.len() > 0 { out.add(cur) }
+    return out
+}
+
+export struct CreditsView {
+    Canvas view
+    Array[Block] blocks = []
+    float total = 0.0
+    Font big
+    Font name
+    Font text
+    Font small
+
+    pri func tw(Font f, string s): float { var[float, float](w, _h) = f.measureString(s); return w }
+
+    // 折行：英文单词不拆开，收尾标点不顶到行首
+    pri func wrap(Font f, string s, float w): Array[string] {
+        Array[string] out = []
+        string line = ""
+        string word = ""
+        float used = 0.0
+        for 0 : s.len() to i {
+            string c = if i < s.len() then s.slice(i, i) else " "
+            bool latin = i < s.len() and c != " " and tw(f, c) < 10.5 and not (c == "「" or c == "」")
+            if latin { word = word + c; continue }
+            bool opening = c == "（" or c == "「"           // 开头的括号跟着后面的字走
+            string piece = word
+            word = if opening then c else ""
+            for [piece, if i < s.len() and not opening then c else ""] to part {
+                if part == "" { continue }
+                float pw = tw(f, part)
+                bool closing = part == "、" or part == "，" or part == "。" or part == "）" or part == "」" or part == "？" or part == "！" or part == "；"
+                if used + pw > w and line != "" and not closing { out.add(line); line = ""; used = 0.0 }
+                line = line + part
+                used = used + pw
+            }
+        }
+        if line != "" { out.add(line) }
+        return out
+    }
+
+    func layout(float width) {
+        float y = 0.0
+        for blocks to b {
+            b.y = y
+            if b.title != "" { y = y + 32.0 }
+            if b.kind == 0 {
+                float h = 0.0
+                for b.items to p {
+                    p.lines = wrap(text, if p.note == "" then p.name else p.name + " —— " + p.note, width - PAD * 2.0)
+                    p.x = PAD
+                    p.y = y + PAD + h
+                    h = h + 20.0 * _float(p.lines.len()) + 4.0
+                }
+                y = y + h - 4.0 + PAD * 2.0 + GAP * 2.0
+                continue
+            }
+            if b.kind == 2 {
+                float x = 0.0
+                for b.items to p {
+                    p.w = tw(text, p.name) + 24.0
+                    p.h = 30.0
+                    if x + p.w > width and x > 0.0 { x = 0.0; y = y + 38.0 }
+                    p.x = x
+                    p.y = y
+                    x = x + p.w + 8.0
+                }
+                y = y + 30.0 + GAP * 2.0
+                continue
+            }
+            // 卡片：人物 1–2 列、赞助 2–4 列；同一行取最高的那张
+            int cols = _int(width / (if b.kind == 3 then 210.0 else 380.0))
+            if cols < 1 { cols = 1 }
+            if b.kind == 3 and cols > 4 { cols = 4 }
+            if b.kind == 1 and cols > 2 { cols = 2 }
+            float cw = (width - GAP * _float(cols - 1)) / _float(cols)
+            int i = 0
+            while i < b.items.len() {
+                float rowH = 0.0
+                for 0 : cols - 1 to c {
+                    if i + c >= b.items.len() { continue }
+                    Person p = b.items[i + c]
+                    p.x = _float(c) * (cw + GAP)
+                    p.y = y
+                    p.w = cw
+                    if b.kind == 1 {
+                        p.lines = wrap(small, p.note, cw - PAD * 2.0 - 48.0)
+                        p.h = PAD * 2.0 + 22.0 + 18.0 * _float(p.lines.len())
+                    } else {
+                        p.lines = wrap(small, words(p), cw - PAD * 2.0 - 14.0)   // 收尾标点会多占一两格
+                        p.h = PAD * 2.0 + 46.0 + 18.0 * _float(p.lines.len())
+                    }
+                    if p.h < 64.0 { p.h = 64.0 }
+                    if p.h > rowH { rowH = p.h }
+                }
+                for 0 : cols - 1 to c { if i + c < b.items.len() { b.items[i + c].h = rowH } }
+                y = y + rowH + GAP
+                i = i + cols
+            }
+            y = y + GAP
+        }
+        total = y
+        view.set_size(width, total)
+    }
+
+    // 赞助说明拆成「金额」和「留言 / 时长」
+    pri func amount(Person p): string {
+        int i = 1
+        while i < p.note.len() {
+            string c = p.note.slice(i, i)
+            if not (c == "." or (c >= "0" and c <= "9")) { break }
+            i = i + 1
+        }
+        return head(p.note, i)
+    }
+    pri func words(Person p): string {
+        string s = tail(p.note, amount(p).len()).trim()
+        if starts(s, "/ ") { s = tail(s, 2) }
+        if starts(s, "：") { s = tail(s, 1) }
+        return s
+    }
+
+    // 头像底色：低饱和，深浅底都压得住白字；按顺序轮着用，相邻的不撞色
+    pri func hue(int i): Color {
+        Array[Color] cs = [#5B7C99FF, #A3745EFF, #5E8C7BFF, #7A6C9DFF, #97804FFF, #4F7F8CFF, #8C6A7DFF, #6B7F5CFF]
+        return cs[i % cs.len()]
+    }
+
+    pri func draw(Renderer r, float ox, float oy, float cw) {
+        Theme t = SDL3.getTheme()
+        for blocks to b {
+            if b.title != "" {
+                r.drawText(name, b.title, ox + 2.0, oy + b.y + 4.0, t.txt)
+                if b.sub != "" { r.drawText(small, b.sub, ox + 12.0 + tw(name, b.title), oy + b.y + 7.0, t.txtDim) }
+            }
+            if b.kind == 0 {
+                Person last = b.items[b.items.len() - 1]
+                float top = b.y + 32.0
+                r.setColor(t.bgAlt)
+                r.fillRoundedRect(ox, oy + top, cw, last.y + 20.0 * _float(last.lines.len()) + PAD - top, 14.0)
+            }
+            for b.items.len() to n {
+                Person p = b.items[n]
+                float x = ox + p.x
+                float y = oy + p.y
+                if b.kind == 0 {
+                    for p.lines.len() to i { r.drawText(text, p.lines[i], x, y + 20.0 * _float(i), t.txtDim) }
+                    continue
+                }
+                r.setColor(t.bgAlt)
+                r.fillRoundedRect(x, y, p.w, p.h, if b.kind == 2 then 15.0 else 14.0)
+                if b.kind == 2 {
+                    r.drawText(text, p.name, x + 12.0, y + 6.0, t.txt)
+                    continue
+                }
+                if b.kind == 1 {
+                    r.setColor(hue(n))
+                    r.fillRoundedRect(x + PAD, y + PAD, 36.0, 36.0, 18.0)
+                    r.drawTextCentered(name, p.name.slice(0, 0).to_upper(), x + PAD, 36.0, y + PAD + 8.0, #FFFFFFFF)
+                    r.drawText(name, p.name, x + PAD + 48.0, y + PAD - 1.0, t.txt)
+                    for p.lines.len() to i { r.drawText(small, p.lines[i], x + PAD + 48.0, y + PAD + 21.0 + 18.0 * _float(i), t.txtDim) }
+                    continue
+                }
+                r.drawText(big, amount(p), x + PAD, y + PAD - 3.0, t.txt)
+                r.drawText(small, p.name, x + PAD, y + PAD + 24.0, t.txtDim)
+                for p.lines.len() to i { r.drawText(small, p.lines[i], x + PAD, y + PAD + 44.0 + 18.0 * _float(i), t.txt) }
+            }
+        }
+    }
+
+    func build(Array[string] src) {
+        big = skin.strong_font(19.0)
+        name = skin.strong_font(14.0)
+        text = SDL3.acquireFontAuto(13.0)
+        small = SDL3.acquireFontAuto(12.0)
+        blocks = parse(src)
+        view = SDL3.createCanvas({w: 600, h: 100, pad: 0, border: false, border_w: 0, focus_border: false, clip: false, cursor: -1})
+        view.set_bg_color(#00000000)
+        view.on_draw(func(Renderer r, float ox, float oy, float cw, float ch) { draw(r, ox, oy, cw) })
+    }
+}
+
+export func create(Array[string] src): CreditsView {
+    CreditsView v = new CreditsView()
+    v.build(src)
+    return v
+}

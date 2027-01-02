@@ -314,6 +314,7 @@ struct MusicDlApp {
             }
         }
         picker.tick()
+        skin.tick()
         // ★ 边下边播（2026-09 起）：播放器要歌 ⇒ 起**单任务**下载 + 排空回信通道（编排搬去 dl_flow.leno ✓）
         if flow is DlFlow => f { f.tick_playback() }
         if impWin is ImportWindow => iw0 { iw0.tick() }
@@ -1123,7 +1124,7 @@ struct MusicDlApp {
             var pa = u.panel("pageAbout")
             if pa != null {
                 var wsz = win.getSize()
-                float ww = _float(wsz.w) - 276.0
+                float ww = _float(wsz.w) - 144.0
                 if dlabout.ensure_about_page(pa, ww, func() { show_page("search") }) { show_page("about") }
             }
         }
@@ -1367,7 +1368,7 @@ struct MusicDlApp {
             winH = sz0.h
             mark_dirty()
             // ★ 2026-12-31：关于页按新宽度重新折行（片段文本是动态填的 ⇒ 要重算行高 ✓）
-            if curPage == "about" { dlabout.set_about_width(_float(sz0.w) - 276.0) }
+            if curPage == "about" { dlabout.set_about_width(_float(sz0.w) - 144.0) }
         }
         // ★ 播放条的浮层先看事件：它开着时，点别处 / 按 ESC 由它收起（= 失去焦点即收 ✓）
         //   ⚠ 必须排在下面"ESC 关窗口"**之前**：否则开着歌单按 ESC 会直接退程序 ✗

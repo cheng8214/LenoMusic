@@ -135,10 +135,11 @@ export struct LibraryWindow {
                 aligns: [1, 0, 0, 1, 2, 0],
                 header_aligns: [1, 0, 0, 1, 2, 0],
                 check_col: 0,
-                zebra: true, item_h: 26, header_h: 28, font_size: 13,
+                zebra: false, border: false, row_radius: 8.0, item_h: 34, header_h: 34, font_size: 13,
                 sortable: false, col_reorder: false, resizable: true,
                 empty_text: "点「扫描」开始（只读，不会改动文件）"
             })
+            skin.track_table(table)
         var host = f.find("libTableHost")
         if host is Panel => hp { hp.setLayoutPadded(table, 0.0) }
         // ★ 2026-12-31：列表筛选控件（关键词 + 音质档）
@@ -653,10 +654,11 @@ export struct LibraryWindow {
             headers: ["曲目", "级别", "问题", "说明", "文件"],
             col_widths: [180.0, 50.0, 120.0, 240.0, 200.0],
             aligns: [0, 1, 0, 0, 0], header_aligns: [0, 1, 0, 0, 0],
-            zebra: true, item_h: 26, header_h: 28, font_size: 12,
+            zebra: false, border: false, row_radius: 8.0, item_h: 34, header_h: 34, font_size: 13,
             sortable: false, col_reorder: false, resizable: true,
             empty_text: "没有发现问题 —— 音乐库很健康"
         })
+        skin.track_table(healthTable)
         var hh = f.find("libHealthTableHost")
         if hh is Panel => hp { hp.setLayoutPadded(healthTable, 0.0) }
         healthStat = need_label(f, "lblLibHealthStat")

@@ -1,0 +1,235 @@
+// skin_controls.leno — 给官方控件换外观：开关行 / 标签片 / 分段按钮 / 加减器 / 下拉箭头
+//
+// 约定：.ui 里官方控件照旧（id、类型、选项都不变，业务代码 need_check / need_combo / need_spin 取到的还是它），
+//   旁边放一块画布，id = 官方 id + 后缀，由 wire() 接上：
+//     ckXxx_sw     CheckBox → 一整行开关（标题 = 它的文字，说明 = 它的提示）
+//     ckXxx_chip   CheckBox → 可勾选的标签片
+//     comboXxx_seg ComboBox → 分段按钮（选项少时一眼看全，点一下就选）
+//     spinXxx_step SpinBox  → 「− 数值 +」（按住连续加减，滚轮也行）
+//     comboXxx_arr ComboBox → 右侧箭头（盖住框架的实心三角）
+//   状态只存在官方控件里，画布每次都现读 ⇒ 代码里 set_checked / set_selected / 恢复默认都会自动反映 ✓
+import SDL3
+import times
+use SDL3.(UiWindow, Canvas, CheckBox, ComboBox, SpinBox, Renderer, Theme, Font, Color)
+
+const float SW_W = 42.0
+const float SW_H = 24.0
+
+Font? g_f13 = null
+Font? g_f12 = null
+Font? g_f11 = null
+func f13(): Font { if g_f13 == null { g_f13 = SDL3.acquireFontAuto(13.5) }; return g_f13 ?? SDL3.acquireFontAuto(13.5) }
+func f12(): Font { if g_f12 == null { g_f12 = SDL3.acquireFontAuto(12.5) }; return g_f12 ?? SDL3.acquireFontAuto(12.5) }
+func f11(): Font { if g_f11 == null { g_f11 = SDL3.acquireFontAuto(11.5) }; return g_f11 ?? SDL3.acquireFontAuto(11.5) }
+
+func text_w(Font f, string s): float {
+    var[float, float](w, _h) = f.measureString(s)
+    return w
+}
+func text_h(Font f): float {
+    var[float, float](_w, h) = f.measureString("汉")
+    return h
+}
+// 放不下就截断加省略号
+export func fit(Font f, string s, float w): string {
+    if text_w(f, s) <= w { return s }
+    int n = s.len()
+    while n > 1 {
+        n = n - 1
+        string t = s.slice(0, n - 1) + "…"
+        if text_w(f, t) <= w { return t }
+    }
+    return "…"
+}
+func is_dark(Theme t): bool { return t.name == "dark" }
+// 比底色深 / 浅一点的填充（跟着主题明暗走）
+func tint(Theme t, int a): Color { return SDL3.withAlpha(t.txt, a) }
+
+func clear_bg(Canvas c) { c.set_bg_color(#00000000) }
+
+// ---- 开关行 ----
+struct SwitchAnim { float pos = -1.0 }
+
+func wire_switch(Canvas c, CheckBox ck) {
+    clear_bg(c)
+    SwitchAnim an = new SwitchAnim()
+    c.on_draw(func(Renderer r, float ox, float oy, float cw, float ch) {
+        Theme t = SDL3.getTheme()
+        bool on = ck.is_checked()
+        float goal = if on then 1.0 else 0.0
+        if an.pos < 0.0 { an.pos = goal }
+        float gap = goal - an.pos
+        if gap > 0.02 or gap < -0.02 { an.pos = an.pos + gap * 0.35; SDL3.markFrameRedraw() } else { an.pos = goal }
+        float sx = ox + cw - SW_W
+        float sy = oy + (ch - SW_H) * 0.5
+        if c.is_hover() { r.setColor(tint(t, 10)); r.fillRoundedRect(ox - 10.0, oy + 2.0, cw + 20.0, ch - 4.0, 10.0) }
+        float tw = cw - SW_W - 24.0
+        float h1 = text_h(f13())
+        string tip = ck._tip
+        if tip == "" {
+            r.drawText(f13(), fit(f13(), ck.text, tw), ox, oy + (ch - h1) * 0.5, t.txt)
+        } else {
+            float h2 = text_h(f11())
+            float ty = oy + (ch - h1 - h2 - 2.0) * 0.5
+            r.drawText(f13(), fit(f13(), ck.text, tw), ox, ty, t.txt)
+            r.drawText(f11(), fit(f11(), tip, tw), ox, ty + h1 + 2.0, t.txtDim)
+        }
+        r.setColor(if on then t.accent else tint(t, 48))
+        r.fillRoundedRect(sx, sy, SW_W, SW_H, SW_H * 0.5)
+        float d = SW_H - 6.0
+        r.setColor(if on then t.txtOnAccent else if is_dark(t) then t.txtDim else #FFFFFFFF)
+        r.fillRoundedRect(sx + 3.0 + an.pos * (SW_W - SW_H), sy + 3.0, d, d, d * 0.5)
+    })
+    c.on_mouse_enter(func(float lx, float ly) { SDL3.markFrameRedraw() })
+    c.on_mouse_leave(func() { SDL3.markFrameRedraw() })
+    c.on_mouse_down(func(float lx, float ly, int btn) { if btn == 1 { ck.activate(); SDL3.markFrameRedraw() } })
+}
+
+// ---- 标签片 ----
+func wire_chip(Canvas c, CheckBox ck) {
+    clear_bg(c)
+    c.on_draw(func(Renderer r, float ox, float oy, float cw, float ch) {
+        Theme t = SDL3.getTheme()
+        bool on = ck.is_checked()
+        r.setColor(if on then t.accent else if c.is_hover() then tint(t, 34) else tint(t, 20))
+        r.fillRoundedRect(ox, oy, cw, ch, ch * 0.5)
+        r.drawTextCentered(f12(), ck.text, ox, cw, oy + (ch - text_h(f12())) * 0.5, if on then t.txtOnAccent else t.txtDim)
+    })
+    c.on_mouse_enter(func(float lx, float ly) { SDL3.markFrameRedraw() })
+    c.on_mouse_leave(func() { SDL3.markFrameRedraw() })
+    c.on_mouse_down(func(float lx, float ly, int btn) { if btn == 1 { ck.activate(); SDL3.markFrameRedraw() } })
+}
+
+// ---- 分段按钮 ----
+struct SegState { Array[float] xs = []; Array[float] ws = []; int hover = -1 }
+
+func wire_seg(Canvas c, ComboBox box) {
+    clear_bg(c)
+    SegState st = new SegState()
+    func hit(float lx): int {
+        for st.xs.len() to i { if lx >= st.xs[i] and lx < st.xs[i] + st.ws[i] { return i } }
+        return -1
+    }
+    c.on_draw(func(Renderer r, float ox, float oy, float cw, float ch) {
+        Theme t = SDL3.getTheme()
+        int n = box.items.len()
+        if n == 0 { return }
+        // 文字宽 + 等额留白，正好铺满画布
+        float sum = 0.0
+        Array[float] tws = []
+        for n to i { float w = text_w(f12(), box.items[i]); tws.add(w); sum = sum + w }
+        float pad = (cw - 6.0 - sum) / _float(n)
+        if pad < 6.0 { pad = 6.0 }
+        st.xs = []
+        st.ws = []
+        r.setColor(tint(t, 18))
+        r.fillRoundedRect(ox, oy, cw, ch, 10.0)
+        float x = 3.0
+        int sel = box.get_selected()
+        for n to i {
+            float w = tws[i] + pad
+            st.xs.add(x)
+            st.ws.add(w)
+            if i == sel {
+                r.setColor(if is_dark(t) then tint(t, 46) else #FFFFFFFF)
+                r.fillRoundedRect(ox + x, oy + 3.0, w, ch - 6.0, 8.0)
+            } eif i == st.hover {
+                r.setColor(tint(t, 14))
+                r.fillRoundedRect(ox + x, oy + 3.0, w, ch - 6.0, 8.0)
+            }
+            r.drawTextCentered(f12(), box.items[i], ox + x, w, oy + (ch - text_h(f12())) * 0.5, if i == sel then t.txt else t.txtDim)
+            x = x + w
+        }
+    })
+    c.on_mouse_move(func(float lx, float ly) { int h = hit(lx); if h != st.hover { st.hover = h; SDL3.markFrameRedraw() } })
+    c.on_mouse_leave(func() { st.hover = -1; SDL3.markFrameRedraw() })
+    c.on_mouse_down(func(float lx, float ly, int btn) {
+        int h = hit(lx)
+        if btn == 1 and h >= 0 and h != box.get_selected() { box.set_selected(h); SDL3.markFrameRedraw() }
+    })
+}
+
+// ---- 加减器 ----
+struct StepState { int dir = 0; int next = 0; int hover = 0 }
+
+func wire_step(Canvas c, SpinBox sp) {
+    clear_bg(c)
+    StepState st = new StepState()
+    func nudge(int d) { sp.set_value(sp.get_value() + _float(d) * sp.step); SDL3.markFrameRedraw() }
+    c.on_draw(func(Renderer r, float ox, float oy, float cw, float ch) {
+        if st.dir != 0 {                         // 按住不放：先停 0.4 秒再连续走
+            int now = _int(times.ms())
+            if now >= st.next { nudge(st.dir); st.next = now + 60 }
+            SDL3.markFrameRedraw()
+        }
+        Theme t = SDL3.getTheme()
+        r.setColor(tint(t, 18))
+        r.fillRoundedRect(ox, oy, cw, ch, 10.0)
+        if st.hover != 0 {
+            r.setColor(tint(t, 20))
+            r.fillRoundedRect(if st.hover < 0 then ox + 3.0 else ox + cw - ch + 3.0, oy + 3.0, ch - 6.0, ch - 6.0, 8.0)
+        }
+        float cy = oy + ch * 0.5
+        float lx = ox + ch * 0.5
+        float rx = ox + cw - ch * 0.5
+        r.setColor(if sp.get_value() <= sp.minV then tint(t, 70) else t.txt)
+        r.fillRoundedRect(lx - 5.0, cy - 0.8, 10.0, 1.6, 0.8)
+        r.setColor(if sp.get_value() >= sp.maxV then tint(t, 70) else t.txt)
+        r.fillRoundedRect(rx - 5.0, cy - 0.8, 10.0, 1.6, 0.8)
+        r.fillRoundedRect(rx - 0.8, cy - 5.0, 1.6, 10.0, 0.8)
+        r.drawTextCentered(f13(), sp.get_text(), ox + ch, cw - ch * 2.0, cy - text_h(f13()) * 0.5, t.txt)
+    })
+    func side(float lx): int { return if lx < c.get_h() then -1 else if lx > c.get_w() - c.get_h() then 1 else 0 }
+    c.on_mouse_move(func(float lx, float ly) { int h = side(lx); if h != st.hover { st.hover = h; SDL3.markFrameRedraw() } })
+    c.on_mouse_leave(func() { st.hover = 0; st.dir = 0; SDL3.markFrameRedraw() })
+    c.on_mouse_up(func(float lx, float ly, int btn) { st.dir = 0 })
+    c.on_mouse_down(func(float lx, float ly, int btn) {
+        int d = side(lx)
+        if btn != 1 or d == 0 { return }
+        nudge(d)
+        st.dir = d
+        st.next = _int(times.ms()) + 400
+    })
+    c.on_wheel(func(float lx, float ly, float dx, float dy) { if dy > 0.0 { nudge(1) } eif dy < 0.0 { nudge(-1) } })
+}
+
+// ---- 下拉箭头 ----
+func wire_arrow(Canvas c, ComboBox box) {
+    clear_bg(c)
+    c.on_draw(func(Renderer r, float ox, float oy, float cw, float ch) {
+        Theme t = SDL3.getTheme()
+        r.setColor(t.bgHover)
+        r.fillRoundedRect(ox, oy + 2.0, cw - 2.0, ch - 4.0, 8.0)
+        float cx = ox + cw * 0.5 - 2.0
+        float cy = oy + ch * 0.5
+        r.setColor(t.txtDim)
+        for 0 : 3 to k {                         // 线宽 1 像素太细 ⇒ 错开描几遍
+            float d = _float(k) * 0.4
+            r.drawLine(cx - 4.0, cy - 2.0 + d, cx, cy + 2.0 + d)
+            r.drawLine(cx, cy + 2.0 + d, cx + 4.0, cy - 2.0 + d)
+        }
+    })
+    c.on_mouse_down(func(float lx, float ly, int btn) { if btn == 1 { box.activate() } })
+}
+
+export func wire(UiWindow f) {
+    for f.byId.keys() to kk {
+        string k = _str(kk)
+        int cut = k.len() - 1
+        while cut > 0 and k.slice(cut, cut) != "_" { cut = cut - 1 }
+        if cut <= 0 { continue }
+        var w = f.byId.get(k, null)
+        if not (w is Canvas) { continue }
+        Canvas c = w as Canvas
+        string base = k.slice(0, cut - 1)
+        string kind = k.slice(cut + 1, k.len() - 1)
+        var ck = f.checkbox(base)
+        var box = f.combo(base)
+        var sp = f.byId.get(base, null)
+        if kind == "sw" and ck is CheckBox => x { wire_switch(c, x) }
+        if kind == "chip" and ck is CheckBox => x { wire_chip(c, x) }
+        if kind == "seg" and box is ComboBox => x { wire_seg(c, x) }
+        if kind == "arr" and box is ComboBox => x { wire_arrow(c, x) }
+        if kind == "step" and sp is SpinBox => x { wire_step(c, x) }
+    }
+}

@@ -6,7 +6,8 @@
 //   · .ui 片段（load_ui_fragment）没有自己的窗口，换主题时要各自重刷 ⇒ 用 track() 登记 ✓
 import SDL3
 import "sdl_font" as fnt
-use SDL3.(Theme, Color, UiWindow, Button, TabControl, Font)
+import "./skin_controls.leno" as sc
+use SDL3.(Theme, Color, UiWindow, Button, TabControl, Edit, Table, Font)
 
 export const string DEFAULT_ID = "ink"
 
@@ -158,8 +159,44 @@ func soften_tabs(TabControl t, Theme th) {
     Array[string] names = []
     Array[string] marks = []
     for t.tab_count() to i { names.add(t.get_title(i)); marks.add(t.get_badge(i)) }
-    t.set({x: t.get_x(), y: t.get_y(), w: t.get_w(), h: t.get_h(), tabs: names, badges: marks, border: false, underline: false, tab_radius: 10.0,
+    t.set({x: t.get_x(), y: t.get_y(), w: t.get_w(), h: t.get_h(), tabs: names, badges: marks, border: false, border_color: #00000000, underline: false, tab_radius: 10.0,
            bg_color: th.bg, tab_color: #00000000, active_color: th.bgHover, text_color: th.txtDim, active_text_color: th.txt})
+}
+
+// 输入框平时不描边（靠底色区分），只有正在输入的那个亮一圈。框架没有"失焦时不画边"的选项 ⇒ 由 tick 切换
+const Color NO_LINE = #00000001
+Edit? g_focus = null
+export func tick() {
+    Edit? now = null
+    for g_frags.keys() to k {
+        UiWindow f = g_frags[_str(k)]
+        for f.byId.keys() to id {
+            var w = f.byId.get(_str(id), null)
+            if w is Edit => e { if e.is_focused() { now = e } }
+        }
+    }
+    if now == g_focus { return }
+    if g_focus is Edit => old { old.set_border_color(NO_LINE) }
+    if now is Edit => cur { cur.set_border_color(SDL3.withAlpha(SDL3.getTheme().accent, 150)) }
+    g_focus = now
+    SDL3.markFrameRedraw()
+}
+
+// 表格去掉网格线：分隔线、表头底色都取页面底色。控件没有改线色的接口，但换主题时会整套重取
+//   ⇒ 给它一份改过的主题即可；换主题后要再来一次，所以登记下来 ✓
+Array[Table] g_tables = []
+func soften_table(Table tb, Theme th) {
+    Theme t = build(g_id, th.name == "dark")
+    t.sep = t.bg
+    t.bgHeader = t.bg
+    t.bgZebra = t.bg
+    t.txtHeader = t.txtDim
+    t.bgHover = t.bgAlt
+    tb.applyTheme(t)
+}
+export func track_table(Table tb) {
+    g_tables.add(tb)
+    soften_table(tb, SDL3.getTheme())
 }
 
 func dress(UiWindow f, Theme t) {
@@ -167,12 +204,14 @@ func dress(UiWindow f, Theme t) {
         var w = f.byId.get(_str(k), null)
         if w is Button => b { soften(b); if not b.is_enabled() { fade(b) } }
         if w is TabControl => tc { soften_tabs(tc, t) }
+        if w is Edit => e { e.set_border_color(NO_LINE) }
     }
 }
 
 // 登记 .ui 片段；换主题时统一重刷它的 @token。同名的只留最新一份（设置页每次打开都重新载入）
 export func track(string name, UiWindow f) {
     g_frags[name] = f
+    sc.wire(f)
     dress(f, SDL3.getTheme())
 }
 export func refresh(Theme t) {
@@ -181,4 +220,5 @@ export func refresh(Theme t) {
         f.applyTheme(t)
         dress(f, t)
     }
+    for g_tables to tb { soften_table(tb, t) }
 }

@@ -5,7 +5,7 @@
 //
 // ★ 2026-12-31：设置从「窗口内浮层」→「主窗口内容页」（pageSettings）→ 布局迁到 `lib/ui/page_settings.ui`：
 //   · 页签「下载 / 界面 / 缓存 / 目录 / 导入 / 封面」全部在 .ui（TabControl children = 每页 VBox）；
-//   · 「音源」页有动态版本列表 / 异步检查 / 定时器轮询，仍由 build_source_page 代码建后挂到最后一个页签 ✓
+//   · 「音源」页有动态版本列表 / 异步检查 / 定时器轮询，接线在 bind_source_page ✓
 //   · 本文件按 id 取回控件、套当前配置、绑事件、保存落盘；每次打开重新载入片段 ✓
 import "SDL3" as SDL3
 import strings
@@ -172,13 +172,8 @@ func need_spin(UiWindow f, string id): SpinBox {
     return SDL3.createSpinBox({min: 0, max: 10, value: 0})
 }
 
-// ★ 2026-12-31：设置「音源」页（动态版本列表 + 异步检查；其余五个页签都在 lib/ui/page_settings.ui）
-func build_source_page(int dw, float wrapW, Window parent, Label note): VBox {
-    var pageSrc = SDL3.createVBox({pad_x: 0, pad_y: 8, spacing: 0})
-    ScrollView svSrc = SDL3.createScrollView({w: dw - 32, h: 292, border: false, bar_w: 8.0,
-                                              fit_w: true, fit_h: true, bg_color: #00000000})
-    var rootSrc = SDL3.createVBox({x: 0, y: 0, w: dw - 52, h: 1, pad_x: 4, pad_y: 0, spacing: 8})
-
+// ★ 2026-12-31：设置「音源」页（动态版本列表 + 异步检查；控件在 lib/ui/page_settings.ui 最后一个页签）
+func bind_source_page(UiWindow f, Window parent, Label note) {
     string curPref = cfg.load().sourceVersion
     string initLocal = plug.local_version()
     Array[string] initVals = [""]
@@ -200,41 +195,15 @@ func build_source_page(int dw, float wrapW, Window parent, Label note): VBox {
         initK = initK + 1
     }
 
-    Label srcCur = SDL3.dialogLabel("", 13)
-    rootSrc.add(srcCur, {grow: 0, shrink: 0, align: 0})
-    rootSrc.add(SDL3.createLabel({text: "音源模块包独立于主程序更新：选「跟随最新」时启动会自动检查并下载新版；选固定版本后不再自动更新，可随时在这里切回。切换后的版本在下次启动生效。也可以导入别人提供的外部 sources.bin（同一密钥/ABI），导入后立即生效且暂停自动更新。", font_size: 11, wrap: true, wrap_w: wrapW}),
-                {grow: 0, shrink: 0, align: 0})
-
-    var rowSrc0 = SDL3.createHBox({h: 34, pad_x: 0, pad_y: 0, spacing: 10})
-    rowSrc0.add(SDL3.createLabel({text: "音源版本", font_size: 13}), {grow: 0, shrink: 0, align: 1})
-    ComboBox srcVerBox = SDL3.createComboBox({w: 260, h: 30, font_size: 13, item_h: 26,
-        items: gSrcOpts, selected: initSel,
-        tip: "跟随最新（自动更新）= 启动时自动升级；指定版本 = 固定使用该版本"})
-    rowSrc0.add(srcVerBox, {grow: 0, shrink: 0, basis: 260, align: 3})
-    Button srcApplyBtn = SDL3.createButton({w: 110, h: 30, text: "切换版本", type: "dark", font_size: 12})
-    srcApplyBtn.set_tip("下载并切换到上面选的音源版本（下次启动生效）")
-    rowSrc0.add(srcApplyBtn, {grow: 0, shrink: 0, basis: 110, align: 3})
-    rootSrc.add(rowSrc0, {grow: 0, shrink: 0, align: 3})
-
-    var rowSrc1 = SDL3.createHBox({h: 34, pad_x: 0, pad_y: 0, spacing: 10})
-    Button srcCheckBtn = SDL3.createButton({w: 110, h: 30, text: "检查更新", type: "dark", font_size: 12})
-    srcCheckBtn.set_tip("拉取远程版本列表；当前是「跟随最新」时，发现新版会立即下载")
-    rowSrc1.add(srcCheckBtn, {grow: 0, shrink: 0, basis: 110, align: 3})
-    Label srcNote = SDL3.dialogLabel("可先点「检查更新」获取可用版本列表", 11)
-    rowSrc1.add(srcNote, {grow: 1, shrink: 1, align: 1})
-    rootSrc.add(rowSrc1, {grow: 0, shrink: 0, align: 3})
-    var rowSrc2 = SDL3.createHBox({h: 34, pad_x: 0, pad_y: 0, spacing: 10})
-    Button srcImportBtn = SDL3.createButton({w: 130, h: 30, text: "导入外部 bin", type: "dark", font_size: 12})
-    srcImportBtn.set_tip("选择别人提供的 sources.bin 音源包；校验通过后立即启用")
-    rowSrc2.add(srcImportBtn, {grow: 0, shrink: 0, basis: 130, align: 3})
-    Button srcResetBtn = SDL3.createButton({w: 110, h: 30, text: "恢复内置", type: "dark", font_size: 12})
-    srcResetBtn.set_tip("删除导入的外部音源包，恢复随程序内嵌的官方音源并重新启用自动更新")
-    rowSrc2.add(srcResetBtn, {grow: 0, shrink: 0, basis: 110, align: 3})
-    rootSrc.add(rowSrc2, {grow: 0, shrink: 0, align: 3})
-    rootSrc.add(SDL3.createLabel({text: "提示：音源更新/切换会下载约 300 KB 模块包到用户数据目录，不修改主程序；导入外部 bin 仅本机生效，点「恢复内置」可随时回到官方音源。", font_size: 11, wrap: true, wrap_w: wrapW}),
-                {grow: 0, shrink: 0, align: 0})
-    svSrc.set_content(rootSrc)
-    pageSrc.add(svSrc, {grow: 1, shrink: 1, align: 3})
+    Label srcCur = need_label(f, "lblSrcCur")
+    Label srcNote = need_label(f, "lblSrcNote")
+    ComboBox srcVerBox = need_combo(f, "comboSrcVer")
+    srcVerBox.set_items(gSrcOpts)
+    srcVerBox.set_selected(initSel)
+    Button srcApplyBtn = need_button(f, "btnSrcApply")
+    Button srcCheckBtn = need_button(f, "btnSrcCheck")
+    Button srcImportBtn = need_button(f, "btnSrcImport")
+    Button srcResetBtn = need_button(f, "btnSrcReset")
 
     // 当前音源标签 / 版本列表刷新（本页控件在函数内部，回调闭包直接引用 ✓）
     func refresh_src_label() {
@@ -421,7 +390,6 @@ func build_source_page(int dw, float wrapW, Window parent, Label note): VBox {
         }
         SDL3.markFrameRedraw()
     })
-    return pageSrc
 }
 
 // ==================== 设置页接线（控件在 lib/ui/page_settings.ui，按 id 取回 + 套值 + 绑事件） ====================
@@ -435,7 +403,6 @@ func build_body(UiWindow f, VBox body, Window parent, string defaultCache,
     // 提示行（全局可见 —— 保存失败/批量改名结果别藏进某个页里看不到 ✗）
     Label note = need_label(f, "lblSettingsNote")
     note.set_text("改完点「保存」生效；线程数从下一次下载开始用")
-    var tabs = f.tab("settingsTabs")
 
     // ==================== 页 0：下载 ====================
     SpinBox spin = need_spin(f, "spinWorkers")
@@ -470,7 +437,7 @@ func build_body(UiWindow f, VBox body, Window parent, string defaultCache,
     if cur.fontscale <= 95 { fsel = 0 } eif cur.fontscale >= 108 { fsel = 2 }
     fontBox.set_selected(fsel)
     int sysPct = _int(SDL3.getUIScale() * SDL3.getSystemFontScale() * 100.0 + 0.5)
-    need_label(f, "lblSysScale").set_text("系统缩放：" + _str(sysPct) + "%（自动跟随；上面选的是相对系统的倍数）")
+    need_label(f, "lblSysScale").set_text("系统缩放：" + _str(sysPct) + "%（自动跟随；这里选的是相对系统的倍数）")
     CheckBox ckTray = need_check(f, "ckTray")
     ckTray.set_checked(cur.trayEnabled)
     CheckBox ckCloseTray = need_check(f, "ckCloseTray")
@@ -567,9 +534,8 @@ func build_body(UiWindow f, VBox body, Window parent, string defaultCache,
     CoverPage coverPage = new CoverPage()
     if not coverPage.bind(f, parent, cur) { print("[musicdl] 设置页「封面」缺少控件\n") }
 
-    // ==================== 页 6：音源（动态版本管理 → 代码建页挂到页签 6） ====================
-    VBox pageSrc = build_source_page(600, wrapW - 40.0, parent, note)
-    if tabs != null { tabs.setPageLayout(6, pageSrc) }
+    // ==================== 页 6：音源（版本列表 / 检查 / 导入，控件同样在 .ui 里） ====================
+    bind_source_page(f, parent, note)
 
     // ---- 目录 / 文件名模板：预设下拉 → 填模板；实时预览 ✓ ----
     func updPreview() {

@@ -7,8 +7,12 @@
 // 内容三块：这是什么 / 致谢 / 免责声明 —— 后两块的口径与 README 第八、九节**同一套**（改一处看另一处 ✓）
 import "SDL3" as SDL3
 import "Sys" as Sys          // 发行页链接点一下用系统浏览器打开
+import dirs
+import "./credits_view.leno" as credits
+import "./skin.leno" as skin
 import "../core/dl_version.leno" as ver  // ★ 2026-12-28：版本号唯一事实来源（CLI/标题栏/关于同源 ✓）
-use SDL3.(Panel, UiWindow, Theme, VBox, Label, Color)
+use SDL3.(Panel, UiWindow, Theme, VBox, ImageView)
+use credits.CreditsView
 
 const APP_VERSION = ver.APP_VERSION
 
@@ -27,11 +31,8 @@ const LANG_URL_ZIP = "https://s4.v100.vip:19416/dlc/LenoLang-v0.5.6-win64.zip"
 const LANG_URL_GITEE = "https://gitee.com/cheng8214/LenoLang/releases/tag/v0.5.6"
 const LANG_URL_GITHUB = "https://github.com/cheng8214/LenoLang/releases/tag/v0.5.6"
 
-// ★ 2027-01-01（用户要求）：所有贡献者 / 赞助者名字**显目加粗** ✓
-//   行首 `!` = 强调人名行；纯正红太刺眼 ⇒ 改用温润的**琥珀橙 #D35400**（深浅底都清楚 ✓）
-//   其余为普通说明行（顺序即显示顺序 ✓）
-const Color CREDIT_RED = #D35400FF
-
+// ★ 2027-01-01（用户要求）：所有贡献者 / 赞助者名字**显目** ✓
+//   行首 `!` = 人名行，其余为说明行（顺序即显示顺序 ✓）；排成卡片 / 标签由 credits_view 负责 ✓
 const Array[string] CREDITS = [
     "· LenoLang / LenoSDL3 —— 语言运行时与 GUI 框架（cheng8214，Apache-2.0 许可）",
     "· 相关榜单和数据接口来源于网络",
@@ -81,34 +82,29 @@ func joinlines(Array[string] ls): string {
     return s
 }
 
-// 致谢逐行建 Label：人名行琥珀橙加粗，说明行次要灰 ✓
-//   ⚠ 嵌套 VBox 必须显式 set_size 到子项高度之和，否则 h=0 ⇒ relayout 把所有行压扁重叠 ✗
-//     （About 页实测踩到：免责声明/开发环境压在致谢尾行上）
-func build_credits(UiWindow f, float wrapW) {
+CreditsView? gCredits = null
+
+// 致谢名单：一块画布，按可用宽度重排
+func lay_credits(UiWindow f, float w) {
     var box = f.find("creditsBox")
-    if box is VBox => vb {
-        vb.reset()   // 每次重建先 dispose 旧 Label，避免纹理/字体泄漏 ✓
-        Color dim = #5F6B7AFF
-        float total = 0.0
-        int i = 0
-        for CREDITS to raw {
-            bool red = raw.len() > 0 and raw.slice(0, 0) == "!"
-            string txt = if red then raw.slice(1, raw.len() - 1) else raw
-            int style = if red then 1 else 0
-            Label lb = SDL3.createLabel({text: txt, font_size: 13,
-                font_style: style,
-                text_color: if red then CREDIT_RED else dim,
-                wrap: true, wrap_w: wrapW, align: 3})
-            vb.add(lb, {grow: 0, shrink: 0, align: 3})
-            total = total + lb.get_h()
-            if i > 0 { total = total + 4.0 }   // 与 creditsBox spacing 一致 ✓
-            i = i + 1
-        }
-        vb.set_size(wrapW, total)
+    if not (box is VBox) { return }
+    VBox vb = box as VBox
+    if gCredits == null {
+        CreditsView nv = credits.create(CREDITS)
+        vb.add(nv.view, {grow: 0, shrink: 0, align: 3})
+        gCredits = nv
+    }
+    if gCredits is CreditsView => cv {
+        cv.layout(w)
+        vb.set_size(w, cv.total)
         vb.remeasure()
     }
-    var cr0 = f.label("lblCredits")
-    if cr0 != null { cr0.set_text("") }
+}
+
+// 圆角卡片的高度跟着里面折行后的文字走
+func fit_card(UiWindow f, string id) {
+    var v = f.find(id)
+    if v is VBox => c { c.remeasure(); c.set_size(c.get_w(), c.measure_h()) }
 }
 
 // ==================== 页面单例（布局在 lib/ui/page_about.ui；只挂一次）====================
@@ -125,6 +121,7 @@ export func ensure_about_page(Panel panel, float wrapW, func():void onClose): bo
         return true
     }
     UiWindow f = SDL3.load_ui_fragment("lib/ui/page_about.ui")
+    if f.root != null { skin.track("page_about", f) }
     if f.root == null {
         print("[musicdl] 加载 lib/ui/page_about.ui 失败：" + f.loadError + "\n")
         return false
@@ -136,7 +133,8 @@ export func ensure_about_page(Panel panel, float wrapW, func():void onClose): bo
     if v0 != null {
         v0.set_text("v" + APP_VERSION + " · Apache-2.0 许可 · 搜索 / 试听 / 下载 / 播放（GUI 与 CLI 共用同一套引擎）")
     }
-    build_credits(f, wrapW)
+    var im = f.find("imgAbout")
+    if im is ImageView => iv { iv.set_image(dirs.join(dirs.join(dirs.res_dir(), "images"), "app_large.png")) }
     var dc0 = f.label("lblDisclaimer")
     if dc0 != null { dc0.set_text(joinlines(DISCLAIMER)) }
     var lt0 = f.label("lblLangTitle")
@@ -162,11 +160,13 @@ export func set_about_width(float wrapW) {
     if gFrag is UiWindow => f {
         float ww = wrapW
         if ww < 260.0 { ww = 260.0 }
-        for ["lblAboutVer", "lblCredits", "lblDisclaimer", "lblLangNotes"] to id {
+        for ["lblDisclaimer", "lblLangNotes"] to id {
             var l = f.label(id)
-            if l != null { l.set_wrap_w(ww) }
+            if l != null { l.set_wrap_w(ww - 40.0) }
         }
-        build_credits(f, ww)   // 按新宽度重建致谢行（含红色人名 ✓）
+        fit_card(f, "cardDisc")
+        fit_card(f, "cardLang")
+        lay_credits(f, ww)     // 按新宽度重排致谢名单 ✓
         var body = f.find("aboutBody")
         if body is VBox => vb2 { vb2.remeasure() }
         var root = f.find("aboutRoot")

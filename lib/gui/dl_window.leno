@@ -450,13 +450,14 @@ export struct DlWindow {
                 col_widths: [360.0, 64.0, 96.0, 104.0, 200.0],
                 aligns: [0, 1, 2, 1, 1],
                 header_aligns: [0, 1, 2, 1, 1],
-                zebra: true, item_h: 26, header_h: 28, font_size: 13,
+                zebra: false, border: false, row_radius: 8.0, item_h: 34, header_h: 34, font_size: 13,
                 sortable: false, col_reorder: false, resizable: true,
                 empty_text: "还没有任务 —— 去「搜索」页勾几首，再点右下角的下载按钮",
                 cell_types: ["", "", "", "progress", ""],
                 image_col: 0, image_size: 16, image_gap: 6,
                 image_path: dirs.join(dirs.join(dirs.res_dir(), "images"), "music.png")
             })
+            skin.track_table(table)
             table.set_rows(rows)
             table.on_context_will_open(func(int row) { buildMenu(row) })
             table.on_context_select(func(int row, string id) { onMenu(row, id) })
@@ -830,10 +831,11 @@ export struct DlWindow {
             col_widths: [380.0, 64.0, 96.0, 134.0, 150.0],
             aligns: [0, 1, 2, 1, 1],
             header_aligns: [0, 1, 2, 1, 1],
-            zebra: true, item_h: 26, header_h: 28, font_size: 13,
+            zebra: false, border: false, row_radius: 8.0, item_h: 34, header_h: 34, font_size: 13,
             sortable: false, col_reorder: false, resizable: true,
             empty_text: "还没有下载记录 —— 下完一首就会自动记在这儿"
         })
+        skin.track_table(histTable)
         histTable.on_context_will_open(func(int r) { buildHistMenu(r) })
         histTable.on_context_select(func(int r, string id) { onHistMenu(r, id) })
         histTable.get_context_menu().set_image_size(18)
@@ -906,10 +908,11 @@ export struct DlWindow {
             col_widths: [520.0, 110.0, 190.0],
             aligns: [0, 2, 1],
             header_aligns: [0, 2, 1],
-            zebra: true, item_h: 26, header_h: 28, font_size: 13,
+            zebra: false, border: false, row_radius: 8.0, item_h: 34, header_h: 34, font_size: 13,
             sortable: false, col_reorder: false, resizable: true,
             empty_text: "下载目录里还没有音频文件"
         })
+        skin.track_table(filesTable)
         filesTable.on_context_will_open(func(int r) { buildFilesMenu(r) })
         filesTable.on_context_select(func(int r, string id) { onFilesMenu(r, id) })
         var fth = f.find("filesTableHost")
