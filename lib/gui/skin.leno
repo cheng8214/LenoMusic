@@ -147,13 +147,17 @@ export func enable(Button b, bool on, bool primary = false) {
     b.set_enabled(on)
 }
 
-// 页签同理：选中的用浅底深字（框架默认是"强调色底 + 正文色字"，深强调色下看不清）
+// 页签同理：选中的用浅底深字（用框架 setter，显式配色在 applyTheme 下保持）
 func soften_tabs(TabControl t, Theme th) {
-    Array[string] names = []
-    Array[string] marks = []
-    for t.tab_count() to i { names.add(t.get_title(i)); marks.add(t.get_badge(i)) }
-    t.set({x: t.get_x(), y: t.get_y(), w: t.get_w(), h: t.get_h(), tabs: names, badges: marks, border: false, border_color: #00000000, underline: false, tab_radius: 10.0,
-           bg_color: th.bg, tab_color: #00000000, active_color: th.bgHover, text_color: th.txtDim, active_text_color: th.txt})
+    t.set_draw_border(false)
+    t.set_border_color(#00000000)
+    t.set_underline(false)
+    t.set_tab_radius(10.0)
+    t.set_bg_color(th.bg)
+    t.set_tab_color(#00000000)
+    t.set_active_color(th.bgHover)
+    t.set_text_color(th.txtDim)
+    t.set_active_text_color(th.txt)
 }
 
 // 输入框平时不描边（靠底色区分），只有正在输入的那个亮一圈 ⇒ 用框架的 border_on_focus

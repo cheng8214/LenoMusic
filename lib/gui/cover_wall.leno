@@ -68,18 +68,7 @@ export struct CoverWall {
         return 0
     }
 
-    pri func fit(Font f, string s, float w): string {
-        var[float, float](w0, _h) = f.measureString(s)
-        if w0 <= w { return s }
-        int n = s.len()
-        while n > 1 {
-            n = n - 1
-            string t = s.slice(0, n - 1) + "…"
-            var[float, float](w1, _h1) = f.measureString(t)
-            if w1 <= w { return t }
-        }
-        return s
-    }
+    pri func fit(Font f, string s, float w): string { return SDL3.fitText(f, s, w) }
 
     pri func cell(int i): Card {
         Array[string] row = rowAt(i)
