@@ -36,7 +36,7 @@ const LANG_URL_GITHUB = "https://github.com/cheng8214/LenoLang/releases/tag/v0.5
 const Array[string] CREDITS = [
     "· LenoLang / LenoSDL3 —— 语言运行时与 GUI 框架（cheng8214，Apache-2.0 许可）",
     "· 相关榜单和数据接口来源于网络",
-    "· 酷我 / 网易云 / QQ音乐 / 酷狗 的公开接口，以及公开的第三方聚合接口 —— 数据来源",
+    "· 各音源模块包所实现的公开接口与第三方聚合接口 —— 数据来源（音源可独立更新 / 替换）",
     "· 代码与功能贡献（GitHub PR）：",
     "!· tinystorm —— macOS Intel 原生构建与应用打包（PR #31）",
     "!· zimocode —— 系统托盘（PR #21）、Linux 任务栏应用身份（PR #27）、循环随机专属图标（PR #61）、打包资源漏嵌修复（LenoLang PR #19）、写标签遗漏专辑（Issue #18）",

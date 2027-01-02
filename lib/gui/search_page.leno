@@ -1247,7 +1247,7 @@ export struct SearchPage {
             limitSpin = need_spin(f, "spinSearchLimit")
             limitSpin.set_value(_float(wantLimit))
             limitSpin.on_change(func(float v) { notify_dirty() })
-            lyricBox.set_tip("下载音频时顺带存一份同名 .lrc（酷我官方歌词，含译文行）")
+            lyricBox.set_tip("下载音频时顺带存一份同名 .lrc（来自当前音源，含译文 / 逐字歌词时一并保存）")
             lyricBox.on_change(func(bool v) {
                 stateLbl.set_text(if v then "下载时将同时保存 .lrc 歌词（已记住）" else "下载时不再保存歌词（已记住；右键菜单仍可单独下歌词）")
                 notify_dirty()          // ★ 改了就记（攒批落盘 ✓）

@@ -139,6 +139,16 @@ export func srcname(string id): string {
     return id            // 不认识的 id ⇒ 原样回（表格列宁可显示 id，也别显示空 ✗）
 }
 
+// 默认参与「导入匹配 / 歌词整理 / 音质升级」的音源：当前 Provider 报告可用的全部
+//   ★ 2027-01-02：不再写死 ["kuwo","netease","kugou","qq"] —— 音源已外置，新加/删掉源都要自动跟随
+export func default_sources(): Array[string] {
+    Array[string] out = []
+    for sources() to s {
+        if s.len() >= 3 and s[2] == "1" { out.add(s[0]) }
+    }
+    return out
+}
+
 // 并行探测（第三方直链 / 补格式大小）一次开多少条线程
 //   ★ 2026-10-11：搜索页的阶段 B 与"逐首补"本来就是同一个口径 ⇒ 一处定义、两处引 ✓
 //   实测（4 源 × 10 条，40 行 / 约 23 行真去问接口）：串行 ~26 s → 5 路 ~9.0 s → **8 路 ~5.6 s**

@@ -7,6 +7,7 @@ import jsons
 import threads
 import "sdl_filedialog" as fdlg
 import "../core/dl_settings.leno" as cfg
+import "../core/dl_engine.leno" as eng
 import "../gui/skin.leno" as skin
 import "./library.leno" as lib
 import "./lyric_fill.leno" as lrcfill
@@ -156,7 +157,7 @@ export struct LibraryWindow {
             skin.track("page_library", f)
             var s = cfg.load()
             srcs = s.importSrcs
-            if srcs.len() == 0 { srcs = ["kuwo", "netease", "kugou", "qq"] }
+            if srcs.len() == 0 { srcs = eng.default_sources() }
             limit = s.importLimit
 
             editDirInit(f)
@@ -687,8 +688,11 @@ export struct LibraryWindow {
     }
 
     func org_prev() {
+        string pname = "平台"
+        Array[Array[string]] psv = eng.sources()
+        if psv.len() > 0 { pname = _str(psv[0][1]) }
         Dict[string, string] pctx = {"title": orgT0, "artist": orgA0, "artists": orgA0, "album": orgAl0,
-                                     "year": "", "platform": "网易云", "quality": "FLAC",
+                                     "year": "", "platform": pname, "quality": "FLAC",
                                      "playlist": "我的歌单", "track": "3"}
         string pt = orgPathEdit.get_text().trim()
         string nt = orgNameEdit.get_text().trim()

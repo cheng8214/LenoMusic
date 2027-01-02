@@ -28,7 +28,7 @@
               {"type": "Label", "text": "歌词语言", "font_size": 14.5, "grow": 0, "shrink": 0, "align": 1, "text_align": 0, "h": 22},
               {"type": "Label", "text": "", "basis": 12, "grow": 0, "shrink": 0, "h": 10},
               {"type": "Label", "text": "", "grow": 1, "shrink": 1, "h": 10},
-              {"id": "comboLyricMode", "type": "ComboBox", "items": ["双语", "原文", "译文"], "tip": "网易云、酷我有译文；其它平台没有译文时保存原文", "visible": true, "basis": 216, "grow": 0, "shrink": 0, "align": 1, "style": "segmented", "font_size": 13.0, "h": 36}
+              {"id": "comboLyricMode", "type": "ComboBox", "items": ["双语", "原文", "译文"], "tip": "有译文的音源会一并保存译文；没有译文时保存原文", "visible": true, "basis": 216, "grow": 0, "shrink": 0, "align": 1, "style": "segmented", "font_size": 13.0, "h": 36}
             ]},
             {"type": "HBox", "align": 3, "h": 52, "pad_x": 0, "pad_y": 0, "spacing": 0, "children": [
               {"id": "ic_image_5", "type": "ImageView", "basis": 20, "grow": 0, "shrink": 0, "align": 1, "w": 20, "h": 20},
@@ -187,16 +187,8 @@
               {"id": "ic_search_20", "type": "ImageView", "basis": 20, "grow": 0, "shrink": 0, "align": 1, "w": 20, "h": 20},
               {"type": "Label", "text": "", "basis": 14, "grow": 0, "shrink": 0, "h": 10},
               {"type": "Label", "text": "匹配平台", "font_size": 14.5, "grow": 0, "shrink": 0, "align": 1, "text_align": 0, "h": 22},
-              {"type": "Label", "text": "", "grow": 1, "shrink": 1, "h": 10},
-              {"id": "ckSrc0", "type": "CheckBox", "text": "酷我", "visible": true, "basis": 78, "grow": 0, "shrink": 0, "align": 1, "style": "chip", "font_size": 13.0, "h": 34},
               {"type": "Label", "text": "", "basis": 8, "grow": 0, "shrink": 0, "h": 10},
-              {"id": "ckSrc1", "type": "CheckBox", "text": "网易云", "visible": true, "basis": 78, "grow": 0, "shrink": 0, "align": 1, "style": "chip", "font_size": 13.0, "h": 34},
-              {"type": "Label", "text": "", "basis": 8, "grow": 0, "shrink": 0, "h": 10},
-              {"id": "ckSrc2", "type": "CheckBox", "text": "酷狗", "visible": true, "basis": 78, "grow": 0, "shrink": 0, "align": 1, "style": "chip", "font_size": 13.0, "h": 34},
-              {"type": "Label", "text": "", "basis": 8, "grow": 0, "shrink": 0, "h": 10},
-              {"id": "ckSrc3", "type": "CheckBox", "text": "QQ", "visible": true, "basis": 92, "grow": 0, "shrink": 0, "align": 1, "style": "chip", "font_size": 13.0, "h": 34},
-              {"type": "Label", "text": "", "basis": 8, "grow": 0, "shrink": 0, "h": 10},
-              {"id": "ckSrc4", "type": "CheckBox", "text": "音乐库", "visible": true, "basis": 78, "grow": 0, "shrink": 0, "align": 1, "style": "chip", "font_size": 13.0, "h": 34}
+              {"id": "srcCkHost", "type": "HBox", "h": 36, "pad_x": 0, "pad_y": 0, "spacing": 8, "basis": 0, "grow": 1, "shrink": 1, "align": 3}
             ]}
           ]},
           {"type": "VBox", "pad_x": 18, "pad_y": 4, "spacing": 0, "align": 3, "h": 164, "bg_color": "@bg_alt", "bg_radius": 16, "children": [

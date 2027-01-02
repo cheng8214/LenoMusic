@@ -146,7 +146,7 @@ export struct ImportWindow {
             limit = s.importLimit
             maxWorkers = s.importWorkers
             srcs = s.importSrcs
-            if srcs.len() == 0 { srcs = ["kuwo", "netease", "kugou", "qq"] }
+            if srcs.len() == 0 { srcs = eng.default_sources() }
 
             // ---- 第一行：歌单链接 ----
             linkEdit = need_edit(f, "editImpLink")

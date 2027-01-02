@@ -10,6 +10,7 @@ import files
 import "CSV" as csv
 import "Web" as web
 import "./import_row.leno" as ir
+import "../core/dl_engine.leno" as eng
 
 // 文本解码：去掉 UTF-8 BOM；不是合法 UTF-8 时按 GB18030 解
 export func decode_text(string raw): string {
@@ -153,9 +154,18 @@ export func duration_text(string raw): string {
     return num
 }
 
-// 平台名归一化：中文名 → 音源 id（认不出保留空串）
+// 平台名归一化：显示名 / id → 音源 id（认不出保留空串）
+//   ★ 2027-01-02：先查当前 Provider 的 sources()（外置音源的名字从模块包来，不写死）；
+//     没加载音源模块时（离线单测 / 旧清单）再用常见中文别名兜底
 export func norm_platform(string raw): string {
     string s = raw.trim().to_lower()
+    if s == "" { return "" }
+    for eng.sources() to row {
+        string id = _str(row[0]).to_lower()
+        string name = _str(row[1]).to_lower()
+        if s == id or s == name or s == name + "音乐" { return _str(row[0]) }
+    }
+    // 兜底别名（离线/未加载 Provider）：兼容用户清单里常见的简写
     if s == "网易云" or s == "网易" or s == "netease" or s == "网易云音乐" { return "netease" }
     if s == "qq" or s == "qq音乐" or s == "qqmusic" or s == "tencent" { return "qq" }
     if s == "酷狗" or s == "kugou" { return "kugou" }

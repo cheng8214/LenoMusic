@@ -512,21 +512,46 @@ func build_body(UiWindow f, VBox body, Window parent, string defaultCache,
     conflictBox.set_selected(csel)
 
     // ==================== 页 4：导入与匹配 ====================
-    Array[string] allSrc = ["kuwo", "netease", "kugou", "qq", "yinyueku"]
+    // ★ 2027-01-02：平台列表来自当前 Provider（eng.sources()），不再写死 id / 名字 / 个数 ✓
+    Array[string] allSrc = []
     Array[string] curSrc = cur.importSrcs
-    if curSrc.len() == 0 { curSrc = ["kuwo", "netease", "kugou", "qq"] }
+    if curSrc.len() == 0 { curSrc = eng.default_sources() }
     Array[CheckBox] srcCks = []
-    Array[string] srcIds = ["ckSrc0", "ckSrc1", "ckSrc2", "ckSrc3", "ckSrc4"]
-    int si0 = 0
-    while si0 < allSrc.len() {
-        string sid = allSrc[si0]
-        bool on = false
-        for curSrc to x { if x == sid { on = true } }
-        CheckBox ck = need_check(f, srcIds[si0])
-        ck.set_text(eng.srcname(sid))
-        ck.set_checked(on)
-        srcCks.add(ck)
-        si0 = si0 + 1
+    Array[bool] srcAvail = []
+    var srcHostV = f.find("srcCkHost")
+    if srcHostV is HBox => srcHost {
+        for eng.sources() to sr {
+            string sid = _str(sr[0])
+            string sname = _str(sr[1])
+            bool savail = sr.len() > 2 and _str(sr[2]) == "1"
+            string snote = if sr.len() > 3 then _str(sr[3]) else ""
+            bool on = false
+            for curSrc to x { if x == sid { on = true } }
+            if not savail { on = false }
+            CheckBox ck = SDL3.createCheckBox({text: sname, style: "chip", font_size: 13.0, tip: snote})
+            ck.set_size(0.0, 34.0)
+            ck.set_checked(on)
+            ck.set_enabled(savail)
+            srcHost.add(ck, {grow: 0, shrink: 0, align: 1})
+            srcCks.add(ck)
+            allSrc.add(sid)
+            srcAvail.add(savail)
+        }
+    } else {
+        // 兜底：.ui 少了宿主控件时仍按 Provider 列出（至少保存不会崩）
+        for eng.sources() to sr {
+            string sid = _str(sr[0])
+            bool savail = sr.len() > 2 and _str(sr[2]) == "1"
+            CheckBox ck = SDL3.createCheckBox({text: _str(sr[1]), style: "chip", font_size: 13.0})
+            ck.set_size(0.0, 34.0)
+            bool on = false
+            for curSrc to x { if x == sid { on = true } }
+            ck.set_checked(savail and on)
+            ck.set_enabled(savail)
+            srcCks.add(ck)
+            allSrc.add(sid)
+            srcAvail.add(savail)
+        }
     }
     SpinBox delaySpin = need_spin(f, "spinImpDelay")
     delaySpin.set_value(_float(cur.importDelay))
@@ -544,8 +569,11 @@ func build_body(UiWindow f, VBox body, Window parent, string defaultCache,
 
     // ---- 目录 / 文件名模板：预设下拉 → 填模板；实时预览 ✓ ----
     func updPreview() {
+        string pname = "平台"
+        Array[Array[string]] psv = eng.sources()
+        if psv.len() > 0 { pname = _str(psv[0][1]) }
         Dict[string, string] pctx = {"title": "晴天", "artist": "周杰伦", "artists": "周杰伦",
-                                     "album": "叶惠美", "year": "2003", "platform": "网易云",
+                                     "album": "叶惠美", "year": "2003", "platform": pname,
                                      "quality": "FLAC", "playlist": "我的歌单", "track": "3"}
         string pt = pathEdit.get_text().trim()
         string nt = nameTplEdit.get_text().trim()
@@ -639,7 +667,9 @@ func build_body(UiWindow f, VBox body, Window parent, string defaultCache,
         wkrSpin.set_value(2.0)
         int rz = 0
         while rz < srcCks.len() {
-            srcCks[rz].set_checked(rz < 4)
+            bool ron = false
+            if rz < srcAvail.len() { ron = srcAvail[rz] }
+            srcCks[rz].set_checked(ron)
             rz = rz + 1
         }
         updPreview()

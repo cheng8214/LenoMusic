@@ -160,7 +160,20 @@ export func init_plugin(): bool {
         g_ready = true
         if _os() == "macos" {
             // macOS: warm the plugin search path on the main thread before worker searches.
-            try { modules.call(g_bundle, "search", ["kuwo", "test", 1, threads.atomic(0), null]) } catch e2 { g_err = "" }
+            // 用 Provider 自己报告的第一个音源（不写死 kuwo）
+            string warmSrc = ""
+            try {
+                var sl = modules.call(g_bundle, "sources", []) as Array
+                if sl != null {
+                    for sl to one {
+                        var ar = one as Array[string]
+                        if ar != null and ar.len() > 0 { warmSrc = ar[0]; break }
+                    }
+                }
+            } catch e2 { warmSrc = "" }
+            if warmSrc != "" {
+                try { modules.call(g_bundle, "search", [warmSrc, "test", 1, threads.atomic(0), null]) } catch e3 { g_err = "" }
+            }
         }
         return true
     } catch e {

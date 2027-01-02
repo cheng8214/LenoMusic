@@ -41,6 +41,7 @@ func printhelp() {
     print("  -y, --lyric     下载音频时同时保存同名 .lrc（默认开）")
     print("      --no-lyric  只下音频，不存歌词")
     print("      --lyric-only 只下歌词，不碰音频")
+    print("      --source <id> 指定音源 id（默认第一个可用音源；列表由音源模块包提供）")
     print("  -h, --help      显示本帮助")
     print("")
     print("示例:")
@@ -64,7 +65,7 @@ func printlist(Array[srow.SongRow] songs) {
 
 // ==================== 下载前 N 首 ====================
 func downloadtop(SourceProvider p, HttpClient client, Array[Array[string]] rawrows,
-                 int top, string outdir, bool wantlyric, bool lyriconly): int {
+                 int top, string outdir, bool wantlyric, bool lyriconly, string defaultSrc): int {
     Array[srow.SongRow] songs = []
     for rawrows to r { songs.add(srow.from_row(r)) }
     int ok = 0
@@ -74,8 +75,9 @@ func downloadtop(SourceProvider p, HttpClient client, Array[Array[string]] rawro
         string ext = if song.ext == "" then "flac" else song.ext
         string out = dirs.join(outdir, util.sanitizefilename(song.name + " - " + song.artist) + "." + ext)
         string lrcout = util.lrcpath(out)
+        string ssrc = if song.src == "" then defaultSrc else song.src
         if lyriconly {
-            int lb = p.saveLyric(song, lrcout, "kuwo")
+            int lb = p.saveLyric(song, lrcout, ssrc)
             if lb > 0 {
                 ok = ok + 1
                 print("  [" + _str(i + 1) + "] " + song.name + " - " + song.artist + "  ->  歌词 " + _str(lb) + " 字节")
@@ -86,7 +88,7 @@ func downloadtop(SourceProvider p, HttpClient client, Array[Array[string]] rawro
             i = i + 1
             continue
         }
-        string link = p.directUrl("kuwo", song.id)
+        string link = p.directUrl(ssrc, song.id)
         if link == "" {
             print("  [" + _str(i + 1) + "] " + song.name + " -> 取直链失败，跳过")
         } else {
@@ -103,7 +105,7 @@ func downloadtop(SourceProvider p, HttpClient client, Array[Array[string]] rawro
             }
         }
         if wantlyric {
-            int lb = p.saveLyric(song, lrcout, "kuwo")
+            int lb = p.saveLyric(song, lrcout, ssrc)
             if lb > 0 {
                 print("        歌词 " + _str(lb) + " 字节 -> " + lrcout)
             } else {
@@ -119,7 +121,7 @@ func downloadtop(SourceProvider p, HttpClient client, Array[Array[string]] rawro
 main() {
     net.globalInit()
 
-    var spec = cli.spec("musicdl", "酷我音乐搜索 + 下载（音频 + 歌词）",
+    var spec = cli.spec("musicdl", "音乐搜索 + 下载（音频 + 歌词；音源来自模块包）",
                         "leno.exe musicdl.leno [选项] <关键词…>")
     cli.flag(spec, "-s", "--search", "只搜索并列出，不下载")
     cli.flag(spec, "-y", "--lyric", "下载音频时同时保存同名 .lrc（默认开）")
@@ -128,6 +130,7 @@ main() {
     cli.optionInt(spec, "-n", "--top", "下载前 N 首", 1)
     cli.optionInt(spec, "-l", "--limit", "每个关键词搜索多少条", 10)
     cli.option(spec, "-o", "--output", "输出目录（默认 <脚本目录>/downloads）", "")
+    cli.option(spec, "", "--source", "音源 id（默认第一个可用音源）", "")
     cli.positional(spec, "keyword", "搜索关键词（可以给多个词）", true)
 
     Array[string] argv = []
@@ -166,7 +169,27 @@ main() {
         return
     }
 
-    print("musicdl (Leno) v" + VERSION + "  源=酷我（音源模块包）")
+    // ★ 2027-01-02：音源来自 Provider（不写死酷我）；--source 可选，默认第一个可用音源
+    string srcPick = opt.get("source", "") as string
+    Array[string] availIds = []
+    string srcName = ""
+    for p.listSources() to si {
+        if si.avail { availIds.add(si.id) }
+        if si.id == srcPick { srcName = si.name }
+    }
+    if srcPick == "" {
+        if availIds.len() == 0 {
+            print("没有可用音源（音源模块包未提供可用源）")
+            return
+        }
+        srcPick = availIds[0]
+        for p.listSources() to si2 { if si2.id == srcPick { srcName = si2.name } }
+    } else if not availIds.has(srcPick) {
+        print("音源不可用：" + srcPick + "（可用：" + strings.join(availIds, " / ") + "）")
+        return
+    }
+    if srcName == "" { srcName = srcPick }
+    print("musicdl (Leno) v" + VERSION + "  源=" + srcName + "（" + srcPick + "，音源模块包）")
     print("关键词 : " + keyword)
     print("搜索条数: " + _str(limit))
     print("输出目录: " + outdir)
@@ -182,14 +205,14 @@ main() {
     client.setTimeout(30000)
     Array[bool] tlsPair = dlset.ssl_verify_pair(dlset.load().verifyTls)
     client.setSSLVerify(tlsPair[0], tlsPair[1])
-    Array[string] h = p.headersFor("kuwo")
+    Array[string] h = p.headersFor(srcPick)
     if h.len() > 0 {
         client.setUserAgent(h[0])
         if h.len() > 1 { client.replaceHeaders(h[1:h.len() - 1]) }
     }
 
     print("正在搜索...")
-    Array[Array[string]] rawrows = p.search("kuwo", keyword, limit, null, threads.atomic(0))
+    Array[Array[string]] rawrows = p.search(srcPick, keyword, limit, null, threads.atomic(0))
     if rawrows.len() == 0 {
         print("没搜到结果（接口可能被限流或关键词无匹配）")
         return
@@ -212,7 +235,7 @@ main() {
     } else {
         print("开始下载前 " + _str(want) + " 首:")
     }
-    int ok = downloadtop(p, client, rawrows, want, outdir, wantlyric, lyriconly)
+    int ok = downloadtop(p, client, rawrows, want, outdir, wantlyric, lyriconly, srcPick)
 
     print("")
     if lyriconly {

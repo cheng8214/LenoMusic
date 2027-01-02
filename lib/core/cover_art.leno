@@ -209,7 +209,8 @@ export func scrape(string title, string artist, string album, string dur, int li
     string kw = title
     if artist != "" { kw = title + " " + artist }
     Array[Array[string]] rows = []
-    for ["netease", "qq", "kugou", "kuwo"] to id {
+    for eng.default_sources() to id {
+        if id == "yinyueku" { continue }   // 音乐库站点很慢且搜索行无封面链接：不参与刮削（其余源来自 Provider）
         try {
             for eng.search_source(id, kw, limit, null) to r { rows.add(r) }
         } catch e { continue }

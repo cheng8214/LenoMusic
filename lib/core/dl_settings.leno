@@ -99,7 +99,7 @@ export struct DlSettings {
     string pathTpl = ""        // 目录模板（"" = 平铺，老行为）
     string nameTpl = ""        // 文件名模板（"" = 用 nameorder 的老逻辑）
     string conflict = "skip"   // 同名冲突：skip / rename / overwrite
-    Array[string] importSrcs = []   // 导入匹配音源（空 = 默认 kuwo/netease/kugou/qq）
+    Array[string] importSrcs = []   // 导入匹配音源（空 = 当前 Provider 的全部可用音源）
     int importDelay = 1500     // 每次搜索后的间隔（毫秒；风控用）
     int importLimit = 10       // 每源候选数
     int importWorkers = 2      // 同时匹配几行
