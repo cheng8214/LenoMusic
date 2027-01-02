@@ -55,8 +55,7 @@
           {"type": "Label", "text": "", "basis": 14, "grow": 0, "shrink": 0, "h": 10},
           {"type": "Label", "text": "文件夹", "font_size": 14.5, "grow": 0, "shrink": 0, "align": 1, "text_align": 0, "h": 22, "basis": 76},
           {"type": "AnchorBox", "basis": 290, "grow": 0, "shrink": 0, "align": 1, "h": 36, "pad_x": 0, "pad_y": 0, "children": [
-            {"id": "comboOrgPath", "type": "ComboBox", "font_size": 13.5, "item_h": 32, "radius": 10, "border_color": "#00000001", "left": 0, "right": 0, "top": 0, "bottom": 0},
-            {"id": "comboOrgPath_arr", "type": "Canvas", "border": false, "focus_border": false, "border_w": 0, "pad": 0, "clip": false, "cursor": 11, "right": 1, "top": 0, "bottom": 0, "w": 30}
+            {"id": "comboOrgPath", "type": "ComboBox", "font_size": 13.5, "item_h": 32, "radius": 10, "border_color": "#00000001", "left": 0, "right": 0, "top": 0, "bottom": 0, "arrow_style": "round"}
           ]},
           {"type": "Label", "text": "", "basis": 10, "grow": 0, "shrink": 0, "h": 10},
           {"id": "editOrgPath", "type": "Edit", "grow": 1, "shrink": 1, "align": 1, "h": 36, "font_size": 13.5, "radius": 10, "pad_x": 12, "bg_color": "@bg", "placeholder": "自定义，例 {artist}/{album}", "tip": "可用变量：{artist} {album} {platform} {playlist} {quality}；用 / 分隔，最多 6 级"}
@@ -66,8 +65,7 @@
           {"type": "Label", "text": "", "basis": 14, "grow": 0, "shrink": 0, "h": 10},
           {"type": "Label", "text": "文件名", "font_size": 14.5, "grow": 0, "shrink": 0, "align": 1, "text_align": 0, "h": 22, "basis": 76},
           {"type": "AnchorBox", "basis": 290, "grow": 0, "shrink": 0, "align": 1, "h": 36, "pad_x": 0, "pad_y": 0, "children": [
-            {"id": "comboOrgName", "type": "ComboBox", "font_size": 13.5, "item_h": 32, "radius": 10, "border_color": "#00000001", "left": 0, "right": 0, "top": 0, "bottom": 0},
-            {"id": "comboOrgName_arr", "type": "Canvas", "border": false, "focus_border": false, "border_w": 0, "pad": 0, "clip": false, "cursor": 11, "right": 1, "top": 0, "bottom": 0, "w": 30}
+            {"id": "comboOrgName", "type": "ComboBox", "font_size": 13.5, "item_h": 32, "radius": 10, "border_color": "#00000001", "left": 0, "right": 0, "top": 0, "bottom": 0, "arrow_style": "round"}
           ]},
           {"type": "Label", "text": "", "basis": 10, "grow": 0, "shrink": 0, "h": 10},
           {"id": "editOrgName", "type": "Edit", "grow": 1, "shrink": 1, "align": 1, "h": 36, "font_size": 13.5, "radius": 10, "pad_x": 12, "bg_color": "@bg", "placeholder": "自定义，例 {artist} - {title}", "tip": "可用变量：{title} {artist} {artists} {album} {year} {platform} {quality} {playlist} {track:02}"}
