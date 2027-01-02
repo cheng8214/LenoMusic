@@ -1056,7 +1056,7 @@ export struct SearchPage {
                 hid = "；另 " + _str(searchHidden) + " 首已隐藏（无直链 " + _str(hiddenNoLink)
                       + " / 试听片段 " + _str(hiddenTrial) + "）"
             }
-            stateLbl.set_text("搜索完成：" + _str(rows.len()) + " 首（默认不勾选）" + hid)
+            stateLbl.set_text("搜索完成：" + _str(rows.len()) + " 首" + hid)
         }
         // ★ 搜索自检收尾（`DSEARCH` ✓）：打印与"要不要接着跑/退出"都归**宿主**（那些是它的全局量 ✓）
         if searchDone != null { searchDone(rows.len(), searchHidden, _int(times.ms()) - searchT0) }
