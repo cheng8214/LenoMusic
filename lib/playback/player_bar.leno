@@ -59,7 +59,7 @@ use SDL3.(Event, Renderer, Label, Button, Slider, ProgressBar, Canvas, ListBox, 
 
 // 浮层尺寸与行高（✓）
 const float LIST_H = 320.0
-const float LIST_ROW = 32.0
+export const float LIST_ROW = 32.0      // 宿主的歌单自检按它算行中点 ✓
 const float LIST_W = 380.0
 // 歌词浮层（2026-10-08 ✓）：比歌单高一点、宽一点（歌词行比"歌名 - 歌手"长 ✓）
 //   ⚠ 行高也放大到 26：当前句字号大 ⇒ 太挤会互相压 ✗（放大后一屏仍能显示 ~9 句 ✓）

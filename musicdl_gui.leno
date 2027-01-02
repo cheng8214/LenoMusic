@@ -1874,7 +1874,7 @@ struct MusicDlApp {
                     int r2 = pbx.queue_count() - 1
                     if r2 > 6 { r2 = 6 }
                     if r2 < 0 { r2 = 0 }
-                    float cy4 = pbx.lb.y + _float(r2) * 22.0 + 11.0
+                    float cy4 = pbx.lb.y + (_float(r2) + 0.5) * pb.LIST_ROW
                     SDL3.testMoveAt(wid2, cx3, cy4)
                     SDL3.testRightClickAt(wid2, cx3, cy4)
                     print("[dplctx] 第一次右击菜单开着=" + _str(first) + "\n")
@@ -1909,25 +1909,25 @@ struct MusicDlApp {
                     print("[dpclick] 点完按钮：popOpen=" + _str(b.popOpen)
                           + "  歌单矩形=" + _str(_int(b.lb.x)) + "," + _str(_int(b.lb.y))
                           + " " + _str(_int(b.lb.w)) + "x" + _str(_int(b.lb.h)) + "\n")
-                    // 点歌单第 3 行中点（itemH=22 ✓ 见 LIST_ROW）；同样先移动再点 ✓
+                    // 双击歌单第 3 行中点（歌单是双击才播、单击只选中 ✓ 见 player_bar.on_event）；同样先移动再点 ✓
                     float rx = b.lb.x + 40.0
-                    float ry = b.lb.y + 4.0 + 22.0 * 2.0 + 11.0
+                    float ry = b.lb.y + pb.LIST_ROW * 2.5
                     SDL3.testMoveAt(wid, rx, ry)
-                    bool ok = SDL3.testClickAt(wid, rx, ry)
-                    print("[dpclick] 注入点歌单第 3 行 ok=" + _str(ok) + "\n")
+                    bool ok = SDL3.testDblClickAt(wid, rx, ry)
+                    print("[dpclick] 注入双击歌单第 3 行 ok=" + _str(ok) + "\n")
                 } eif st == 8 {
                     gClickRow3 = b.cur_index()
-                    print("[dpclick] 点歌单第 3 行 -> 下标=" + _str(gClickRow3) + "（期望 2）\n")
-                    // 再点**当前正在播的那一行**（第 1 行）：这里最容易"看着没反应" ✗
-                    //   （`ListBox` 单选模式下点已选中行**不回调** ✓ ⇒ 靠 on_event 自己算行号 ✓）
-                    SDL3.testMoveAt(wid, b.lb.x + 40.0, b.lb.y + 4.0 + 11.0)
-                    bool ok = SDL3.testClickAt(wid, b.lb.x + 40.0, b.lb.y + 4.0 + 11.0)
-                    print("[dpclick] 注入点「当前行」ok=" + _str(ok) + "\n")
+                    print("[dpclick] 双击歌单第 3 行 -> 下标=" + _str(gClickRow3) + "（期望 2）\n")
+                    // 再双击第 1 行：能来回切才算真的点到了对应的行 ✓
+                    float ry1 = b.lb.y + pb.LIST_ROW * 0.5
+                    SDL3.testMoveAt(wid, b.lb.x + 40.0, ry1)
+                    bool ok = SDL3.testDblClickAt(wid, b.lb.x + 40.0, ry1)
+                    print("[dpclick] 注入双击第 1 行 ok=" + _str(ok) + "\n")
                 } eif st == 12 {
                     bool pass = gClickRow3 == 2 and b.cur_index() == 0
                     print("[dpclick] " + (if pass then "通过" else "**不通过**")
-                          + "：点第 3 行 -> 下标 " + _str(gClickRow3) + "（期望 2）；"
-                          + "再点当前行 -> 下标 " + _str(b.cur_index()) + "（期望 0）\n")
+                          + "：双击第 3 行 -> 下标 " + _str(gClickRow3) + "（期望 2）；"
+                          + "再双击第 1 行 -> 下标 " + _str(b.cur_index()) + "（期望 0）\n")
                     SDL3.requestExit()
                 }
             }
@@ -2080,11 +2080,12 @@ struct MusicDlApp {
 //   为什么要它：DSHOT/DAUTO 走的都是 `_exit(0)` 强杀 ✗ ⇒ **永远测不出"退出卡住"** ✗（本仓踩过 ✓）
 int gExitTicks = 0
 
-// 歌单点击自检：`DPCLICK=1` ⇒ 用**注入真实点击**走一遍「列表」按钮 → 歌单第 3 行 ✓
+// 歌单点击自检：`DPCLICK=1` ⇒ 用**注入真实点击**走一遍「列表」按钮 → 双击歌单第 3 行 → 双击第 1 行 ✓
+//   ⚠ 下载目录里要有 3 首以上，否则没有第 3 行可点
 //   为什么要它：人手点没法进无人值守的断言 ✗；而**直接调控件回调**又测不出"点没点到" ✗
 //   （本仓有过"用窗口矩形坐标去点 ⇒ 整体偏一个标题栏高 ⇒ 点在按钮外面"的教训 ✓ 见 sdl_window:277）
 int gClickStep = 0
-int gClickRow3 = -1     // 自检记录：点第 3 行后的下标（期望 2 ✓）
+int gClickRow3 = -1     // 自检记录：双击第 3 行后的下标（期望 2 ✓）
 
 // 进度条点击自检（`DSEEK=1`）：往**播放条那条进度线**上注入两次真实点击，断言
 //   `[dseek] 通过/不通过：条外点击 -> 状态栏="…"（期望空 ⇒ 只留涟漪）；条上点击 -> 状态栏="…"（期望非空 ⇒ 真去跳）`
