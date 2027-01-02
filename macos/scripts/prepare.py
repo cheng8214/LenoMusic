@@ -68,6 +68,10 @@ for start, end in [
     ),
 ]:
     change(font, section(font_ref, start, end), section(font_current, start, end))
+# 参考移植没有框架后来新增的文字裁剪与折行，从新版补上。
+tail = "// ★ 2027-01-02 反哺（LenoMusic 新界面）：通用"
+with font.open("a") as out:
+    out.write("\n" + font_current[font_current.index(tail) :])
 # 苹方所在的资产目录名随系统版本变（…_Font7、…_Font8）。写死一个会在新系统上退回到更细的冬青黑体。
 change(
     font,
@@ -222,6 +226,13 @@ change(
         if kept.len() != _headers.len() { replaceHeaders(kept) }
         setResumeFrom(offset)""",
 )
+# 搜索和下载都在子线程里发请求。这几个变量全线程共享时，子线程的写入会被虚拟机拒绝，
+# 收数据的原生函数就用不上，下载得到空文件。与同文件的 g_lib 一样改为每线程一份。
+curl = m / "LenoWeb/lib/web_curl_core.leno"
+for name in ["curlwrap g_wrap", "curlcollect g_collect"]:
+    change(curl, f"\n{name} = null", f"\nthread_local {name} = null")
+    flag = name.split()[1] + "_tried"
+    change(curl, f"\nbool {flag} = false", f"\nthread_local bool {flag} = false")
 core = m / "LenoSDL3/lib/sdl_core.leno"
 prev = (ref / "LenoSDL3/lib/sdl_core.leno").read_text()
 props = prev[
