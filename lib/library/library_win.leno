@@ -309,10 +309,10 @@ export struct LibraryWindow {
     }
 
     func set_busy(bool b) {
-        checkUpBtn.set_enabled(not b)
-        upBtn.set_enabled(not b)
-        recycleBtn.set_enabled(not b)
-        healthBtn.set_enabled(not b)
+        skin.enable(checkUpBtn, not b)
+        skin.enable(upBtn, not b, true)
+        skin.enable(recycleBtn, not b)
+        skin.enable(healthBtn, not b)
     }
 
     func rebuild() {

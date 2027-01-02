@@ -90,7 +90,7 @@ export func build(string id, bool dark): Theme {
     t.btnDanger = if dark then #E58A84FF else #B93A34FF
     t.btnSuccess = p.accent
     t.btnWarning = p.pop
-    t.btnDark = p.hover
+    t.btnDark = p.dim             // 框架的次要按钮（确认框「取消」等）固定配 txtOnAccent ⇒ 底色要够深
     t.tipBg = p.input
     t.tipTxt = p.txt
     t.tipBrd = p.line
@@ -139,6 +139,22 @@ export func soften(Button b) {
     b.set_radius(9.0)
 }
 
+// 停用的样子：框架的做法是把底色减半 ⇒ 浅色主题下反而比可点的更黑更显眼 ✗，这里改成淡底淡字
+func fade(Button b) {
+    Theme t = SDL3.getTheme()
+    b.set_bg_color(SDL3.withAlpha(t.txt, 20))
+    b.set_text_color(t.txtDim)
+}
+
+// .ui 里的按钮统一走这里开 / 关（primary = 主按钮），颜色跟着当前主题还原
+export func enable(Button b, bool on, bool primary = false) {
+    b.set_enabled(on)
+    if not on { fade(b); return }
+    Theme t = SDL3.getTheme()
+    b.set_bg_color(if primary then t.btnPrimary else t.bgHover)
+    b.set_text_color(if primary then t.txtOnAccent else t.txt)
+}
+
 // 页签同理：选中的用浅底深字（框架默认是"强调色底 + 正文色字"，深强调色下看不清）
 func soften_tabs(TabControl t, Theme th) {
     Array[string] names = []
@@ -151,7 +167,7 @@ func soften_tabs(TabControl t, Theme th) {
 func dress(UiWindow f, Theme t) {
     for f.byId.keys() to k {
         var w = f.byId.get(_str(k), null)
-        if w is Button => b { soften(b) }
+        if w is Button => b { soften(b); if not b.is_enabled() { fade(b) } }
         if w is TabControl => tc { soften_tabs(tc, t) }
     }
 }

@@ -717,7 +717,7 @@ export struct SearchPage {
         hiddenNoLink = 0
         hiddenTrial = 0
         retrying = false
-        retryHiddenBtn.set_enabled(false)
+        skin.enable(retryHiddenBtn, false)
         songs = []
         table.set_rows([])
         table.clear_selection()
@@ -937,7 +937,7 @@ export struct SearchPage {
     }
 
     pri func refresh_retry_btn() {
-        retryHiddenBtn.set_enabled(not searching and not retrying and searchHidden > 0)
+        skin.enable(retryHiddenBtn, not searching and not retrying and searchHidden > 0)
     }
 
     // 「重试隐藏」：把没直链 / 试听片段的行再探测一遍（12 路并行，后台跑 ✓）
@@ -1241,7 +1241,7 @@ export struct SearchPage {
             showHiddenBox.on_change(func(bool v) { on_show_hidden(v) })
             retryHiddenBtn = need_button(f, "btnRetryHidden")
             retryHiddenBtn.on_click(func() { start_retry_hidden() })
-            retryHiddenBtn.set_enabled(false)
+            skin.enable(retryHiddenBtn, false)
             limitSpin = need_spin(f, "spinSearchLimit")
             limitSpin.set_value(_float(wantLimit))
             limitSpin.on_change(func(float v) { notify_dirty() })

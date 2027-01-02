@@ -486,10 +486,10 @@ export struct DlWindow {
             openBtn = need_button(f, "btnDlOpen")
             altBtn = need_button(f, "btnDlAlt")
             altBtn.on_click(func() { start_alt_retry(-1) })
-            pauseBtn.set_enabled(false)
-            cancelBtn.set_enabled(false)
-            clearBtn.set_enabled(jobs.len() > 0)
-            if jobs.len() == 0 { startBtn.set_enabled(false) }
+            skin.enable(pauseBtn, false)
+            skin.enable(cancelBtn, false)
+            skin.enable(clearBtn, jobs.len() > 0)
+            if jobs.len() == 0 { skin.enable(startBtn, false, true) }
 
             wireHistoryPage(f)
             wireFilesPage(f)
@@ -658,14 +658,14 @@ export struct DlWindow {
                     string emsg = at.error()
                     if emsg == "" { emsg = "未知错误" }
                     if open { stat.set_text("换平台重试失败：" + emsg) }
-                    if altBtn != null { altBtn.set_enabled(hasFailed()) }
+                    if altBtn != null { skin.enable(altBtn, hasFailed()) }
                 } else {
                     try {
                         var gotAlt = at.join() as Array[Array[string]]
                         if gotAlt != null { apply_alt(gotAlt) }
                     } catch e2 {
                         if open { stat.set_text("换平台重试失败：" + eng.errmsg(e2)) }
-                        if altBtn != null { altBtn.set_enabled(hasFailed()) }
+                        if altBtn != null { skin.enable(altBtn, hasFailed()) }
                     }
                 }
                 SDL3.markFrameRedraw()
@@ -1329,7 +1329,7 @@ export struct DlWindow {
         }
         altBusy = true
         altTargets = idxs
-        if altBtn != null { altBtn.set_enabled(false) }
+        if altBtn != null { skin.enable(altBtn, false) }
         if open { stat.set_text("正在到其它音源查找 " + _str(js.len()) + " 首失败歌曲的同版本…") }
         SDL3.markFrameRedraw()
         altThread = thr.start(alt_worker, js, idxs, srcs)
@@ -1361,7 +1361,7 @@ export struct DlWindow {
         }
         if found.len() == 0 {
             if open { stat.set_text("其它音源也没找到同版本（可右键「重试这一首」，或手动搜索换源）") }
-            if altBtn != null { altBtn.set_enabled(hasFailed()) }
+            if altBtn != null { skin.enable(altBtn, hasFailed()) }
             return
         }
         retryList = found
@@ -1384,11 +1384,11 @@ export struct DlWindow {
 
     // 运行态下的按钮可用性（开始 ⇄ 暂停/取消 ✓）—— 开始、重试、结束都走这一个口径 ✓
     func setRunningUi(bool running) {
-        startBtn.set_enabled(not running and jobs.len() > 0)
-        pauseBtn.set_enabled(running)
-        cancelBtn.set_enabled(running)
-        clearBtn.set_enabled(jobs.len() > 0)     // 有行才可清（空表 ⇒ 灰 ✓ 与"点了没反应"划清界限 ✓）
-        if altBtn != null { altBtn.set_enabled(not running and hasFailed() and not altBusy) }
+        skin.enable(startBtn, not running and jobs.len() > 0, true)
+        skin.enable(pauseBtn, running)
+        skin.enable(cancelBtn, running)
+        skin.enable(clearBtn, jobs.len() > 0)     // 有行才可清（空表 ⇒ 灰 ✓ 与"点了没反应"划清界限 ✓）
+        if altBtn != null { skin.enable(altBtn, not running and hasFailed() and not altBusy) }
         if not running { pauseBtn.set_text("暂停") }
     }
 
