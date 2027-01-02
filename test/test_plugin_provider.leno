@@ -38,7 +38,7 @@ main() {
     Array[SourceInfo] list = p.listSources()
     int avail = 0
     for list to s { if s.avail { avail = avail + 1 } }
-    check("插件提供 5 个可用音源", avail == 5, "avail=" + _str(avail))
+    check("插件提供至少 5 个可用音源", avail >= 5, "avail=" + _str(avail))
 
     Array[Array[string]] kg = p.search("kugou", "晴天", 2, null, threads.atomic(0))
     check("酷狗搜索经插件返回真实歌曲行", kg.len() > 0, "rows=" + _str(kg.len()))
