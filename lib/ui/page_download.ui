@@ -19,8 +19,7 @@
     ]},
     {"type": "VBox", "pad_x": 0, "pad_y": 8, "spacing": 10, "children": [
       {"type": "HBox", "align": 3, "h": 36, "pad_x": 0, "pad_y": 0, "spacing": 0, "children": [
-        {"id": "comboHistFilter", "type": "ComboBox", "items": ["全部", "成功", "失败", "已取消"], "tip": "按下载结果筛选历史", "selected": 0, "visible": false, "basis": 0, "grow": 0, "shrink": 0, "align": 3},
-        {"id": "comboHistFilter_seg", "type": "Canvas", "border": false, "focus_border": false, "border_w": 0, "pad": 0, "clip": false, "cursor": 11, "basis": 268, "grow": 0, "shrink": 0, "align": 1, "h": 36},
+        {"id": "comboHistFilter", "type": "ComboBox", "items": ["全部", "成功", "失败", "已取消"], "tip": "按下载结果筛选历史", "selected": 0, "visible": true, "basis": 268, "grow": 0, "shrink": 0, "align": 1, "style": "segmented", "font_size": 13.0, "h": 36},
         {"type": "Label", "text": "", "grow": 1, "shrink": 1, "h": 10},
         {"id": "btnHistRetry", "type": "Button", "text": "重下失败的", "bg_color": "@bg_alt", "text_color": "@txt", "hover_color": "@sep", "basis": 104, "grow": 0, "shrink": 0, "align": 1, "h": 36, "font_size": 13.5, "tip": "把历史里状态为「失败」的歌曲重新加入下载（右键单条也可重下）"},
         {"type": "Label", "text": "", "basis": 8, "grow": 0, "shrink": 0, "h": 10},

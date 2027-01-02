@@ -13,10 +13,9 @@
         ]}
       ]},
       {"type": "HBox", "align": 3, "h": 36, "pad_x": 0, "pad_y": 0, "spacing": 0, "children": [
-        {"id": "comboLibQual", "type": "ComboBox", "items": ["全部音质", "无损 / Hi-Res", "有损", "重复项"], "selected": 0, "visible": false, "basis": 0, "grow": 0, "shrink": 0, "align": 3},
         {"id": "editLibFilter", "type": "Edit", "grow": 1, "shrink": 1, "align": 1, "h": 36, "font_size": 13.5, "radius": 10, "pad_x": 12, "bg_color": "@bg_alt", "placeholder": "筛选歌名 / 歌手 / 文件名"},
         {"type": "Label", "text": "", "basis": 10, "grow": 0, "shrink": 0, "h": 10},
-        {"id": "comboLibQual_seg", "type": "Canvas", "border": false, "focus_border": false, "border_w": 0, "pad": 0, "clip": false, "cursor": 11, "basis": 352, "grow": 0, "shrink": 0, "align": 1, "h": 36}
+        {"id": "comboLibQual", "type": "ComboBox", "items": ["全部音质", "无损 / Hi-Res", "有损", "重复项"], "selected": 0, "visible": true, "basis": 352, "grow": 0, "shrink": 0, "align": 1, "style": "segmented", "font_size": 13.0, "h": 36}
       ]},
       {"id": "libTableHost", "type": "Panel", "basis": 0, "grow": 1, "shrink": 1, "align": 3, "bg_color": "@bg", "border": false, "radius": 0, "clip": false},
       {"type": "HBox", "align": 3, "h": 34, "pad_x": 0, "pad_y": 0, "spacing": 8, "children": [
