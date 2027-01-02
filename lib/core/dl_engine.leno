@@ -999,6 +999,12 @@ func savelyricsafe(srow.SongRow job, string lrcout, string src): int {
     return p.saveLyric(job, lrcout, src)
 }
 
+// ★ 2027-01-02：本地音乐库「补全歌词」用 —— 已有 SongRow 直接抓歌词写到指定 .lrc；
+//   内部与下载流程同一条路径（savelyricsafe + 当前 Provider + 当前歌词模式）✓
+export func save_lyric_only(srow.SongRow job, string lrcout): int {
+    return savelyricsafe(job, lrcout, job_src(job))
+}
+
 // flags 里有没有某项（纯字符串数组行协议 ⇒ 跨线程安全 ✓）
 func hasflag(Array[string] flags, string name): bool {
     for flags to f {

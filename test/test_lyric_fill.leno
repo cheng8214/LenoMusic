@@ -1,0 +1,83 @@
+// test_lyric_fill.leno — 本地库「补全歌词」的纯逻辑回归（无网络 / 无 GUI ✓）
+// 覆盖：.lrc/.lrcx 路径推导、已有歌词判定（空文件不算）、候选筛选门槛
+//       （版本不一致 / 缺歌手 / 时长差太大不采信）、已有歌词默认跳过、取消标记。
+import dirs
+import files
+import strings
+import threads
+import "../lib/library/lyric_fill.leno" as lf
+import "../lib/library/library.leno" as lib
+
+var fails = 0
+func check(string name, bool ok) {
+    if ok {
+        print($"[通过] {name}")
+    } else {
+        fails = fails + 1
+        print($"[失败] {name}")
+    }
+}
+
+func librow(string path, string title, string artist, string album, string dur): Array[string] {
+    return [path, title, artist, album, "flac", "0", dur, "0", "0", "q", "key", "1"]
+}
+
+func cand(string name, string artist, string album, string dur, string src): Array[string] {
+    return ["88", src, "id1", name, artist, album, dur, "flac", "10 MB", "1000", "", ""]
+}
+
+main() {
+    print("=== 补全歌词：纯逻辑回归 ===")
+    string d = dirs.join(_tmpdir(), "leno_lyric_fill_test")
+    if not dirs.exists(d) { dirs.mkdir_p(d) }
+    string audio = dirs.join(d, "晴天 - 周杰伦.flac")
+    files.write(audio, "x")
+    string lp = lf.lrc_path(audio)
+    string lx = lf.lrcx_path(audio)
+    check("lrc_path 同名换后缀", lp == dirs.join(d, "晴天 - 周杰伦.lrc"))
+    check("lrcx_path 同名换后缀", lx == dirs.join(d, "晴天 - 周杰伦.lrcx"))
+    check("没有歌词文件时 has_lrc=false", not lf.has_lrc(audio))
+
+    files.write(lp, "")
+    check("空 .lrc 不算已有歌词", not lf.has_lrc(audio))
+    files.write(lp, "[00:00.00]晴天")
+    check("非空 .lrc 算已有歌词", lf.has_lrc(audio))
+
+    // 默认不覆盖：直接跳过，不发网络
+    Array[string] skip = lf.fill_one(librow(audio, "晴天", "周杰伦", "叶惠美", "269"), ["kuwo"], 5, false, false)
+    check("已有歌词默认跳过", skip.len() >= 1 and skip[0] == "已有跳过")
+
+    // 候选筛选：正常同曲通过
+    Array[Array[string]] good = [cand("晴天", "周杰伦", "叶惠美", "269", "kuwo")]
+    check("同曲同版本候选被选中", lf.pick_candidate(good, "晴天", "周杰伦", "叶惠美", "269").len() > 0)
+    // 同名 Live 版：版本标记不一致 ⇒ 不采信
+    Array[Array[string]] live = [cand("晴天 (Live)", "周杰伦", "叶惠美", "269", "kuwo")]
+    check("Live 版不混用", lf.pick_candidate(live, "晴天", "周杰伦", "叶惠美", "269").len() == 0)
+    // 缺歌手：打分不到 70 ⇒ 不采信
+    Array[Array[string]] noArtist = [cand("晴天", "周杰伦", "叶惠美", "269", "kuwo")]
+    check("缺歌手不采信", lf.pick_candidate(noArtist, "晴天", "", "", "269").len() == 0)
+    // 时长差太多（>15 秒）⇒ 不采信
+    Array[Array[string]] farDur = [cand("晴天", "周杰伦", "叶惠美", "400", "kuwo")]
+    check("时长差太大不采信", lf.pick_candidate(farDur, "晴天", "周杰伦", "叶惠美", "269").len() == 0)
+    // 错误歌手 ⇒ 不采信
+    Array[Array[string]] otherArtist = [cand("晴天", "林俊杰", "叶惠美", "269", "kuwo")]
+    check("歌手不对不采信", lf.pick_candidate(otherArtist, "晴天", "周杰伦", "叶惠美", "269").len() == 0)
+    // 多候选：第一个不匹配、第二个匹配 ⇒ 取第二个
+    Array[Array[string]] mixed = [cand("晴天 (伴奏)", "周杰伦", "叶惠美", "269", "kuwo"), cand("晴天", "周杰伦", "叶惠美", "269", "netease")]
+    Array[string] picked = lf.pick_candidate(mixed, "晴天", "周杰伦", "叶惠美", "269")
+    check("多个候选取可信的那个", picked.len() > 1 and picked[1] == "netease")
+
+    // 取消标记：后台入口遇到取消立即把每首标成已取消，不发网络
+    Array[Array[string]] rows = [librow(audio, "晴天", "周杰伦", "叶惠美", "269"), librow(audio, "晴天", "周杰伦", "叶惠美", "269")]
+    Array[string] sum = lf.fill_worker(rows, ["kuwo"], 5, false, true, null, threads.atomic(1))
+    check("取消时全部记入 cancelled", sum.len() >= 6 and _int(sum[5]) == 2)
+
+    try { files.delete(lp) } catch e { print("") }
+    try { files.delete(audio) } catch e { print("") }
+    print("")
+    if fails > 0 {
+        print($"共 {fails} 项失败")
+        _exit(1)
+    }
+    print("全部通过（.lrc/.lrcx 路径 + 已有判定 + 匹配门槛 + 跳过 + 取消 ✓）")
+}

@@ -9,13 +9,14 @@ import "sdl_filedialog" as fdlg
 import "../core/dl_settings.leno" as cfg
 import "../gui/skin.leno" as skin
 import "./library.leno" as lib
+import "./lyric_fill.leno" as lrcfill
 import "../import/import_match.leno" as im
 import "../core/match_score.leno" as ms
 import "../core/dl_history.leno" as hist
 import "../import/history_organize.leno" as historg
 import "../core/name_template.leno" as ntpl
 
-use SDL3.(Event, Renderer, Window, TitleBar, Label, Button, Table, VBox, HBox, Scancode, Edit, OverlayDialog, ComboBox, Panel, UiWindow, TabControl)
+use SDL3.(Event, Renderer, Window, TitleBar, Label, Button, Table, VBox, HBox, Scancode, Edit, OverlayDialog, ComboBox, Panel, UiWindow, TabControl, CheckBox)
 
 // ★ 2026-12-31：音乐库从「独立非模态窗口」改成**主窗口内容页**（同 Aria 的单窗口导航）
 Window gHost
@@ -57,6 +58,12 @@ func need_combo(UiWindow f, string id): ComboBox {
     if v != null { return v }
     print("[musicdl] 音乐库页缺少控件：" + id + "\n")
     return SDL3.createComboBox({items: []})
+}
+func need_check(UiWindow f, string id): CheckBox {
+    var v = f.checkbox(id)
+    if v != null { return v }
+    print("[musicdl] 音乐库页缺少控件：" + id + "\n")
+    return SDL3.createCheckBox({text: ""})
 }
 
 export struct LibraryWindow {
@@ -110,6 +117,28 @@ export struct LibraryWindow {
     string orgA0 = "周杰伦"
     string orgAl0 = "叶惠美"
     Array[Array[string]] orgPlan = []
+
+    // ★ 2027-01-02：歌词整理（补全歌词）—— 目录 + 选项 + 结果表 + 后台线程
+    Edit lrcDirEdit
+    CheckBox lrcOverwriteCk
+    CheckBox lrcPreviewCk
+    Label lrcStat
+    Table lrcTable
+    Button lrcRunBtn
+    Channel? lrcCh = null
+    Thread? lrcThread = null
+    Atomic lrcCancel
+    int lrcMode = 0            // 0 空闲 / 1 正在分批扫描歌词目录 / 2 后台匹配下载中
+    int lrcDone = 0
+    int lrcTotal = 0
+    bool lrcStopping = false
+    bool lrcPreviewMode = false
+    string lrcWorkDir = ""
+    Array[Array[string]] lrcWorkRows = []
+    Array[string] lrcScanPaths = []
+    Array[Array[string]] lrcScanRows = []
+    int lrcScanPos = 0
+    string lrcScanDir = ""
 
     // ★ 2026-12-29：主题切换时刷新窗口控件（独立 Window，不随主窗口 applyThemeAll ✓）
     func refresh_theme() { }   // ★ 2026-12-31：控件挂在主窗口内容页 ⇒ 由主窗口 ui.applyTheme 统一重刷
@@ -223,7 +252,12 @@ export struct LibraryWindow {
             SDL3.markFrameRedraw()
             return
         }
+        string prevRoot = root
         root = d
+        if lrcDirEdit != null {
+            string cur = lrcDirEdit.get_text().trim()
+            if cur == "" or norm_dir(cur) == norm_dir(prevRoot) { lrcDirEdit.set_text(d) }
+        }
         // 主线程分批扫描（Music 解码器非线程安全）；每帧读几个文件，界面不卡 ✓
         scanPaths = lib.collect_audio(d)
         cacheSig = scan_cache_sig(scanPaths)
@@ -391,6 +425,8 @@ export struct LibraryWindow {
 
     func poll() {
         if not open { return }
+        // ★ 2027-01-02：音乐库「补全歌词」（目录扫描 / 后台匹配下载）
+        lrc_poll()
         // 升级 / 检查进度（线程通过通道报告）
         if upCh is Channel => cc {
             var m = cc.try_receive()
@@ -722,6 +758,38 @@ export struct LibraryWindow {
         // ★ 2026-12-31：建页就把整理页初值装好（直接点页签也能看到当前模板，不再是“请选择”灰框 ✓）
         org_init_fields(root)
         org_prev()
+
+        // ---- 页签 2 内的「补全歌词」 ----
+        lrcDirEdit = need_edit(f, "editLrcDir")
+        if lrcDirEdit.get_text().trim() == "" { lrcDirEdit.set_text(root) }
+        lrcOverwriteCk = need_check(f, "ckLrcOverwrite")
+        lrcPreviewCk = need_check(f, "ckLrcPreview")
+        lrcStat = need_label(f, "lblLrcStat")
+        lrcRunBtn = need_button(f, "btnLrcRun")
+        lrcRunBtn.on_click(func() { on_lrc_run() })
+        var lrcPickBtn = need_button(f, "btnLrcPick")
+        lrcPickBtn.on_click(func() {
+            fdlg.showOpenFolderDialog(dlg, func(Array[string] paths, int filter) {
+                if paths != null and paths.len() > 0 {
+                    lrcDirEdit.set_text(paths[0])
+                    if lrcStat != null {
+                        lrcStat.set_text("已选择歌词目录：" + paths[0])
+                        SDL3.markFrameRedraw()
+                    }
+                }
+            }, {default_location: lrcDirEdit.get_text()})
+        })
+        lrcTable = SDL3.createTable({
+            headers: ["曲目", "文件", "状态", "匹配 / 说明"],
+            col_widths: [190.0, 170.0, 88.0, 300.0],
+            aligns: [0, 0, 1, 0], header_aligns: [0, 0, 1, 0],
+            zebra: false, border: false, row_radius: 8.0, item_h: 30, header_h: 30, font_size: 12.5,
+            sortable: false, col_reorder: false, resizable: true,
+            empty_text: "选好目录后点「补全歌词」；可先勾「仅预览匹配」看看能匹配到哪些"
+        })
+        skin.track_table(lrcTable)
+        var lrcHost = f.find("lrcTableHost")
+        if lrcHost is Panel => lp { lp.setLayoutPadded(lrcTable, 0.0) }
     }
 
     func run_health() {
@@ -905,6 +973,224 @@ export struct LibraryWindow {
             status.set_text("整理完成：成功 " + _str(r[0]) + " 个，跳过 " + _str(r[1]) + " 个，失败 " + _str(r[2]) + " 个（下载记录已同步）")
             SDL3.markFrameRedraw()
         })
+    }
+
+    // ==================== ★ 2027-01-02：歌词整理（补全歌词）====================
+    //   给一个目录 → 分批读取音频标签（主线程，Music 解码器非线程安全）→ 确认 →
+    //   后台线程逐首匹配并下载同名 .lrc（默认跳过已有；可勾选覆盖 / 仅预览；可停止）
+    func norm_dir(string d): string {
+        string s = d.trim().replace("\\", "/").to_lower()
+        while s.len() > 1 and s.ends_with("/") { s = s.slice(0, s.len() - 2) }
+        return s
+    }
+
+    func on_lrc_run() {
+        if lrcMode == 2 {
+            if not lrcStopping {
+                lrcStopping = true
+                lrcCancel.store(1)
+                lrcStat.set_text("正在停止…")
+                skin.enable(lrcRunBtn, false)
+                SDL3.markFrameRedraw()
+            }
+            return
+        }
+        if lrcMode == 1 {
+            lrcMode = 0
+            lrcScanPaths = []
+            lrcScanRows = []
+            lrcScanPos = 0
+            lrcRunBtn.set_text("补全歌词")
+            skin.enable(lrcRunBtn, true)
+            lrcStat.set_text("已取消扫描")
+            SDL3.markFrameRedraw()
+            return
+        }
+        string d = ""
+        if lrcDirEdit != null { d = lrcDirEdit.get_text().trim() }
+        if d == "" { d = root }
+        if d == "" or not dirs.exists(d) {
+            lrcStat.set_text("目录不存在：" + d)
+            SDL3.markFrameRedraw()
+            return
+        }
+        // 目录就是当前音乐库且已扫描过 ⇒ 直接复用 rows（不用重新解码标签）
+        if norm_dir(d) == norm_dir(root) and rows.len() > 0 {
+            Array[Array[string]] snap = []
+            for rows to r0 { snap.add(r0) }
+            lrc_start_confirm(snap, d)
+            return
+        }
+        lrcScanDir = d
+        lrcScanPaths = lib.collect_audio(d)
+        lrcScanRows = []
+        lrcScanPos = 0
+        if lrcScanPaths.len() == 0 {
+            lrcStat.set_text("目录里没有音频文件：" + d)
+            SDL3.markFrameRedraw()
+            return
+        }
+        lrcMode = 1
+        lrcRunBtn.set_text("停止")
+        skin.enable(lrcRunBtn, true)
+        lrcStat.set_text("正在扫描歌词目录（0/" + _str(lrcScanPaths.len()) + "）…")
+        SDL3.markFrameRedraw()
+    }
+
+    func lrc_start_confirm(Array[Array[string]] lrRows, string dirShown) {
+        if lrRows.len() == 0 {
+            lrcStat.set_text("目录里没有音频文件")
+            SDL3.markFrameRedraw()
+            return
+        }
+        bool ow = lrcOverwriteCk != null and lrcOverwriteCk.is_checked()
+        bool pv = lrcPreviewCk != null and lrcPreviewCk.is_checked()
+        int have = 0
+        for lrRows to r { if lrcfill.has_lrc(lib.lib_path(r)) { have = have + 1 } }
+        int missing = lrRows.len() - have
+        int will = if pv then lrRows.len() else if ow then lrRows.len() else missing
+        if not pv and will == 0 {
+            lrcStat.set_text("目录里的 " + _str(lrRows.len()) + " 首歌都已有歌词（未勾选覆盖）")
+            SDL3.markFrameRedraw()
+            return
+        }
+        Array[string] lines = [
+            "目录：" + dirShown,
+            "共 " + _str(lrRows.len()) + " 个音频文件；已有歌词 " + _str(have) + " 个，" + (if ow then "将覆盖已有歌词。" else "默认跳过已有歌词。")
+        ]
+        if pv {
+            lines.add("已勾选「仅预览匹配」：只搜索并列出可补 / 未匹配，不下载、不写入任何文件。")
+        } else {
+            lines.add("将逐首多源匹配歌名 / 歌手 / 专辑 / 时长（低置信度不下载），并把歌词写成同名 .lrc。")
+            lines.add("歌词语言跟随设置（双语 / 原文 / 译文）；不改动音频文件，可点「停止」中断。")
+        }
+        lines.add("本次计划处理 " + _str(will) + " 个文件。")
+        Array[Array[string]] snap = []
+        for lrRows to r0 { snap.add(r0) }
+        string dirKeep = dirShown
+        SDL3.msgBoxIn(dlg, "补全歌词", lines, "开始", "取消", false, func() {
+            lrc_begin_work(snap, dirKeep, ow, pv)
+        })
+    }
+
+    func lrc_begin_work(Array[Array[string]] snap, string dirShown, bool ow, bool pv) {
+        lrcWorkRows = snap
+        lrcWorkDir = dirShown
+        lrcPreviewMode = pv
+        lrcTotal = snap.len()
+        lrcDone = 0
+        lrcStopping = false
+        Array[Array[string]] tr = []
+        for snap to rr {
+            string nm = lib.lib_title(rr)
+            string ar = lib.lib_artist(rr)
+            if nm == "" { nm = dirs.basename(lib.lib_path(rr)) }
+            if ar != "" { nm = nm + " - " + ar }
+            tr.add([nm, dirs.basename(lib.lib_path(rr)), "等待", ""])
+        }
+        if lrcTable != null { lrcTable.set_rows(tr) }
+        lrcMode = 2
+        lrcCh = threads.channel(256)
+        Channel ch2 = lrcCh
+        lrcCancel = threads.atomic(0)
+        Atomic cancel = lrcCancel
+        Array[string] srcsSnap = []
+        for srcs to s0 { srcsSnap.add(_str(s0)) }
+        int lim = limit
+        Array[Array[string]] snap2 = snap
+        lrcRunBtn.set_text("停止")
+        skin.enable(lrcRunBtn, true)
+        lrcStat.set_text((if pv then "正在预览匹配 0/" else "正在补全歌词 0/") + _str(lrcTotal) + "…")
+        lrcThread = threads.start(func(): Array[string] {
+            return lrcfill.fill_worker(snap2, srcsSnap, lim, ow, pv, ch2, cancel)
+        })
+        SDL3.markFrameRedraw()
+    }
+
+    func lrc_poll() {
+        if lrcMode == 1 {
+            int end = lrcScanPos + 8
+            if end > lrcScanPaths.len() { end = lrcScanPaths.len() }
+            while lrcScanPos < end {
+                lrcScanRows.add(lib.scan_one(lrcScanPaths[lrcScanPos]))
+                lrcScanPos = lrcScanPos + 1
+            }
+            lrcStat.set_text("正在扫描歌词目录（" + _str(lrcScanPos) + "/" + _str(lrcScanPaths.len()) + "）…")
+            SDL3.markFrameRedraw()
+            if lrcScanPos >= lrcScanPaths.len() {
+                Array[Array[string]] got = lrcScanRows
+                string dirKeep = lrcScanDir
+                lrcScanRows = []
+                lrcScanPaths = []
+                lrcMode = 0
+                lrcRunBtn.set_text("补全歌词")
+                skin.enable(lrcRunBtn, true)
+                lrc_start_confirm(got, dirKeep)
+            }
+            return
+        }
+        if lrcCh is Channel => cc {
+            var m = cc.try_receive()
+            int guard = 0
+            bool gotAny = false
+            while m != null and guard < 100000 {
+                if m is Array => mv {
+                    if mv.len() >= 4 and _str(mv[0]) == "r" {
+                        int idx = _int(mv[1])
+                        if idx >= 0 and idx < lrcTotal {
+                            if lrcTable != null {
+                                lrcTable.set_cell(idx, 2, _str(mv[2]))
+                                lrcTable.set_cell(idx, 3, _str(mv[3]))
+                            }
+                            lrcDone = lrcDone + 1
+                            if lrcMode == 2 and not lrcStopping {
+                                string nm = ""
+                                if idx < lrcWorkRows.len() {
+                                    nm = lib.lib_title(lrcWorkRows[idx])
+                                    if nm == "" { nm = dirs.basename(lib.lib_path(lrcWorkRows[idx])) }
+                                }
+                                lrcStat.set_text((if lrcPreviewMode then "正在预览匹配 " else "正在补全歌词 ")
+                                                 + _str(lrcDone) + "/" + _str(lrcTotal) + (if nm != "" then "：" + nm else ""))
+                            }
+                            gotAny = true
+                        }
+                    }
+                }
+                m = cc.try_receive()
+                guard = guard + 1
+            }
+            if gotAny { SDL3.markFrameRedraw() }
+        }
+        if lrcMode == 2 and lrcThread is Thread => lt {
+            if lt.state() != "running" {
+                var sum = lt.join() as Array[string]
+                lrcThread = null
+                lrcCh = null
+                lrcMode = 0
+                lrcStopping = false
+                lrcRunBtn.set_text("补全歌词")
+                skin.enable(lrcRunBtn, true)
+                int aOk = 0; int aSkip = 0; int aNo = 0; int aLy = 0; int aFail = 0; int aCan = 0
+                if sum != null and sum.len() >= 6 {
+                    aOk = _int(sum[0]); aSkip = _int(sum[1]); aNo = _int(sum[2])
+                    aLy = _int(sum[3]); aFail = _int(sum[4]); aCan = _int(sum[5])
+                }
+                string msg = ""
+                if lrcPreviewMode {
+                    msg = "预览完成：可补 " + _str(aOk) + "，已有跳过 " + _str(aSkip) + "，未匹配 " + _str(aNo)
+                    if aFail > 0 { msg = msg + "，失败 " + _str(aFail) }
+                    msg = msg + "（未写入任何文件）"
+                } else {
+                    msg = "歌词整理完成：已下载 " + _str(aOk) + "，已有跳过 " + _str(aSkip)
+                          + "，未匹配 " + _str(aNo) + "，无歌词 " + _str(aLy)
+                    if aFail > 0 { msg = msg + "，失败 " + _str(aFail) }
+                }
+                if aCan > 0 { msg = msg + "，已取消 " + _str(aCan) }
+                lrcStat.set_text(msg)
+                if status != null { status.set_text(msg) }
+                SDL3.markFrameRedraw()
+            }
+        }
     }
 }
 

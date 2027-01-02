@@ -79,9 +79,27 @@
         ]}
       ]},
       {"type": "Label", "text": "只整理从这里下载的歌，歌词和封面会一起搬", "font_size": 13.5, "text_color": "@txt_dim", "align": 3, "text_align": 0, "h": 22, "tip": "手工拷入的文件不动；目标已存在会跳过；完成后自动更新下载记录"},
-      {"type": "Label", "text": "", "grow": 1, "shrink": 1, "h": 10},
+      {"type": "VBox", "pad_x": 18, "pad_y": 4, "spacing": 0, "align": 3, "h": 106, "bg_color": "@bg_alt", "bg_radius": 16, "children": [
+        {"type": "HBox", "align": 3, "h": 52, "pad_x": 0, "pad_y": 8, "spacing": 0, "children": [
+          {"id": "ic_lyric_39", "type": "ImageView", "basis": 20, "grow": 0, "shrink": 0, "align": 1, "w": 20, "h": 20},
+          {"type": "Label", "text": "", "basis": 14, "grow": 0, "shrink": 0, "h": 10},
+          {"type": "Label", "text": "歌词目录", "font_size": 14.5, "grow": 0, "shrink": 0, "align": 1, "text_align": 0, "h": 22, "basis": 76},
+          {"id": "editLrcDir", "type": "Edit", "grow": 1, "shrink": 1, "align": 1, "h": 36, "font_size": 13.5, "radius": 10, "pad_x": 12, "bg_color": "@bg", "placeholder": "要补歌词的音乐目录（含子目录）", "tip": "默认是当前音乐库目录，也可以选任意音乐目录；只读取音频标签，不改音频文件"},
+          {"type": "Label", "text": "", "basis": 10, "grow": 0, "shrink": 0, "h": 10},
+          {"id": "btnLrcPick", "type": "Button", "text": "选择目录", "bg_color": "@bg_hover", "text_color": "@txt", "hover_color": "@sep", "basis": 88, "grow": 0, "shrink": 0, "align": 1, "h": 34, "font_size": 13.5}
+        ]},
+        {"type": "HBox", "align": 3, "h": 46, "pad_x": 0, "pad_y": 0, "spacing": 0, "children": [
+          {"id": "ckLrcOverwrite", "type": "CheckBox", "text": "覆盖已有 .lrc", "font_size": 13, "grow": 0, "shrink": 0, "align": 1, "tip": "默认跳过已有歌词；勾选后重新下载并覆盖同名 .lrc（失败会恢复原文件）"},
+          {"type": "Label", "text": "", "basis": 18, "grow": 0, "shrink": 0, "h": 10},
+          {"id": "ckLrcPreview", "type": "CheckBox", "text": "仅预览匹配", "font_size": 13, "grow": 0, "shrink": 0, "align": 1, "tip": "只搜索并列出能匹配到的歌曲与置信度，不下载、不写入任何文件"},
+          {"type": "Label", "text": "", "grow": 1, "shrink": 1, "h": 10},
+          {"id": "btnLrcRun", "type": "Button", "text": "补全歌词", "style": "primary", "basis": 104, "grow": 0, "shrink": 0, "align": 1, "h": 36, "font_size": 13.5, "tip": "按歌名/歌手/专辑/时长匹配，下载同名 .lrc；低置信度不下载，不改音频文件"}
+        ]}
+      ]},
+      {"type": "Label", "text": "逐首匹配歌名 / 歌手 / 专辑 / 时长后下载同名 .lrc；默认跳过已有，低置信度不下载，不改音频文件", "font_size": 13.5, "text_color": "@txt_dim", "align": 3, "text_align": 0, "h": 22, "tip": "需要先在设置里勾选可用音源；歌词语言跟随设置里的歌词语言（双语 / 原文 / 译文）"},
+      {"id": "lrcTableHost", "type": "Panel", "basis": 130, "grow": 1, "shrink": 1, "align": 3, "bg_color": "@bg", "border": false, "radius": 0, "clip": false},
       {"type": "HBox", "align": 3, "h": 38, "pad_x": 0, "pad_y": 0, "spacing": 8, "children": [
-        {"type": "Label", "text": "", "grow": 1, "shrink": 1, "h": 10},
+        {"id": "lblLrcStat", "type": "Label", "text": "", "font_size": 13.5, "text_color": "@txt_dim", "truncate": 1, "grow": 1, "shrink": 1, "align": 1, "text_align": 0, "h": 20},
         {"id": "btnOrgBack", "type": "Button", "text": "返回", "bg_color": "@bg_alt", "text_color": "@txt", "hover_color": "@sep", "basis": 84, "grow": 0, "shrink": 0, "align": 1, "h": 38, "font_size": 14},
         {"id": "btnOrgRun", "type": "Button", "text": "开始整理", "style": "primary", "basis": 112, "grow": 0, "shrink": 0, "align": 1, "h": 38, "font_size": 14, "tip": "先生成计划给你看，确认后才动文件"}
       ]}

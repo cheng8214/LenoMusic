@@ -1,0 +1,211 @@
+// lyric_fill.leno — 本地音乐库「补全歌词」（纯逻辑 + 网络；不 import SDL3 ✓）
+//
+// 场景：用户给一个目录，给里面的本地音频逐首匹配在线音源并下载同名 .lrc（歌词）。
+//   · 匹配规则与「音质升级」同口径：歌名核心 + 版本标记 + 歌手/专辑/时长打分 ≥ 70 才采信
+//   · 默认只补缺失：已有非空 .lrc 直接跳过（显式 overwrite 才覆盖）
+//   · 预览模式只匹配不写文件；不修改任何音频文件；失败时恢复被覆盖的原歌词
+//   · 歌词语言（双语 / 原文 / 译文）走 source_provider 的全局 lyric_mode，与普通下载一致
+import dirs
+import files
+import strings
+import "../core/match_score.leno" as ms
+import "../import/import_match.leno" as im
+import "../core/songrow.leno" as srow
+import "../core/dl_engine.leno" as eng
+import "./library.leno" as lib
+
+// 音频文件对应的同名歌词路径（保留原扩展名大小写、只换后缀为 .lrc）
+export func lrc_path(string audio): string {
+    string dir = dirs.dirname(audio)
+    string base = dirs.basename(audio)
+    string ext = dirs.extname(base)
+    string stem = base
+    if ext != "" and base.len() >= ext.len() { stem = base.take(0, base.len() - ext.len()) }
+    if dir == "" or dir == "." { return stem + ".lrc" }
+    return dirs.join(dir, stem + ".lrc")
+}
+
+// 同名逐字歌词旁车路径（.lrcx）
+export func lrcx_path(string audio): string {
+    string lp = lrc_path(audio)
+    if lp.ends_with(".lrc") { return lp.take(0, lp.len() - 4) + ".lrcx" }
+    return lp + "x"
+}
+
+// 已有非空 .lrc？（空文件当作没有，允许补全）
+export func has_lrc(string audio): bool {
+    string lp = lrc_path(audio)
+    try {
+        if not files.exists(lp) { return false }
+        return files.size(lp) > 0
+    } catch e {
+        return false
+    }
+}
+
+func same_tag_set(Array[string] a, Array[string] b): bool {
+    if a.len() != b.len() { return false }
+    for a to x {
+        bool hit = false
+        for b to y { if x == y { hit = true } }
+        if not hit { return false }
+    }
+    return true
+}
+
+func artist_compatible(string a, string b): bool {
+    if a == "" or b == "" { return false }
+    Array[string] ka = ms.artist_tokens(a)
+    Array[string] kb = ms.artist_tokens(b)
+    for ka to x {
+        for kb to y { if x == y { return true } }
+    }
+    string na = ms.norm(a)
+    string nb = ms.norm(b)
+    if na == "" or nb == "" { return false }
+    return na.find(nb) >= 0 or nb.find(na) >= 0
+}
+
+// 从搜索候选里挑第一个可信的同曲（比升级更严：阈值 75 + 双方都有歌手时必须歌手相容；
+//   宁可漏补也不给用户配一首错的歌词 ✓）
+export func pick_candidate(Array[Array[string]] cands, string title, string artist, string album, string dur): Array[string] {
+    if title == "" { return [] }
+    Array[string] v1 = ms.version_tags(title)
+    string core1 = ms.core_title(title)
+    for cands to c {
+        string cname = im.mr_name(c)
+        if cname == "" { continue }
+        if ms.core_title(cname) != core1 { continue }
+        if not same_tag_set(v1, ms.version_tags(cname)) { continue }
+        string cartist = im.mr_artist(c)
+        if artist != "" and cartist != "" and not artist_compatible(artist, cartist) { continue }
+        int sc = ms.score(title, artist, album, dur, cname, cartist, im.mr_album(c), im.mr_duration(c))
+        if sc < 75 { continue }
+        int d1 = _int_or(dur, 0)
+        int d2 = _int_or(im.mr_duration(c), 0)
+        if d1 > 0 and d2 > 0 {
+            int diff = d1 - d2
+            if diff < 0 { diff = -diff }
+            if diff > 15 { continue }
+        }
+        return c
+    }
+    return []
+}
+
+// 在线多源搜索并选出最佳匹配（找不到给 []）
+export func find_match(Array[string] librow, Array[string] srcs, int limit): Array[string] {
+    string title = lib.lib_title(librow)
+    string artist = lib.lib_artist(librow)
+    if title == "" { return [] }
+    string kw = title
+    if artist != "" { kw = title + " " + artist }
+    Array[Array[string]] cands = im.search_keyword(kw, title, artist, srcs, limit)
+    if cands.len() == 0 and artist != "" {
+        cands = im.search_keyword(title, title, artist, srcs, limit)
+    }
+    return pick_candidate(cands, title, artist, lib.lib_album(librow), _str(lib.lib_dur(librow)))
+}
+
+func read_or_empty(string p): string {
+    try { return files.read(p) } catch e { return "" }
+}
+
+func restore_file(string p, bool existed, string oldContent) {
+    try {
+        if existed { files.write(p, oldContent) }
+        eif files.exists(p) { files.delete(p) }
+    } catch e {
+        print("[lyric_fill] 恢复文件失败：" + p + "\n")
+    }
+}
+
+// 单首处理 → [状态, 说明]
+//   状态：已下载 / 可补（预览） / 已有跳过 / 未匹配 / 无歌词 / 失败
+export func fill_one(Array[string] librow, Array[string] srcs, int limit, bool overwrite, bool preview): Array[string] {
+    string path = lib.lib_path(librow)
+    if path == "" or not files.exists(path) { return ["失败", "音频文件不存在"] }
+    string title = lib.lib_title(librow)
+    if title == "" { return ["未匹配", "缺少歌名标签"] }
+    bool has = has_lrc(path)
+    if has and not overwrite { return ["已有跳过", "已有同名 .lrc"] }
+    Array[string] cand = find_match(librow, srcs, limit)
+    if cand.len() == 0 { return ["未匹配", "没有找到可信的同曲候选"] }
+    string cname = im.mr_name(cand)
+    string cartist = im.mr_artist(cand)
+    string info = cname
+    if cartist != "" { info = cname + " - " + cartist }
+    int pct = im.mr_pct(cand)
+    string detail = "匹配：" + info + "（" + im.mr_src(cand) + (if pct > 0 then "，" + _str(pct) + " 分" else "") + "）"
+    if preview { return ["可补", detail] }
+
+    string lp = lrc_path(path)
+    string lx = lrcx_path(path)
+    bool hadLrc = has
+    bool hadLx = false
+    string oldLrc = ""
+    string oldLx = ""
+    if hadLrc { oldLrc = read_or_empty(lp) }
+    if files.exists(lx) { hadLx = true; oldLx = read_or_empty(lx) }
+    // 覆盖前清掉旧 .lrcx，避免新歌词没有逐字轨时留下不配套的旧旁车（失败会恢复）
+    if overwrite and hadLx {
+        try { files.delete(lx) } catch e { print("[lyric_fill] 删除旧 .lrcx 失败：" + lx + "\n") }
+    }
+    srow.SongRow job = im.to_songrow(cand, "")
+    int n = 0
+    try { n = eng.save_lyric_only(job, lp) } catch e { n = 0 }
+    if n > 0 and has_lrc(path) { return ["已下载", detail] }
+    // 失败：恢复原文件（没有原文件则清掉可能写出的半截文件）
+    restore_file(lp, hadLrc, oldLrc)
+    restore_file(lx, hadLx, oldLx)
+    return ["无歌词", detail + "，但没取到歌词"]
+}
+
+// 后台线程入口：逐首处理并通过通道回传 ["r", 下标, 状态, 说明]（阻塞 send 不丢消息）
+// 返回汇总：[ok, skip, nomatch, nolyric, fail, cancelled]
+export func fill_worker(Array[Array[string]] rows, Array[string] srcs, int limit,
+                       bool overwrite, bool preview, any ch, Atomic cancel): Array[string] {
+    int nOk = 0
+    int nSkip = 0
+    int nNomatch = 0
+    int nNolyric = 0
+    int nFail = 0
+    int nCancel = 0
+    int i = 0
+    while i < rows.len() {
+        if cancel.load() != 0 {
+            nCancel = nCancel + 1
+            send_row(ch, i, "已取消", "")
+            i = i + 1
+            continue
+        }
+        Array[string] res = ["失败", "处理异常"]
+        try {
+            res = fill_one(rows[i], srcs, limit, overwrite, preview)
+        } catch e {
+            string msg = $"{e}"
+            if msg == "" { msg = "处理异常" }
+            res = ["失败", msg.trim()]
+        }
+        string st = "失败"
+        string detail = ""
+        if res.len() > 0 { st = res[0] }
+        if res.len() > 1 { detail = res[1] }
+        if st == "已下载" or st == "可补" { nOk = nOk + 1 }
+        eif st == "已有跳过" { nSkip = nSkip + 1 }
+        eif st == "未匹配" { nNomatch = nNomatch + 1 }
+        eif st == "无歌词" { nNolyric = nNolyric + 1 }
+        eif st == "失败" { nFail = nFail + 1 }
+        send_row(ch, i, st, detail)
+        i = i + 1
+    }
+    return [_str(nOk), _str(nSkip), _str(nNomatch), _str(nNolyric), _str(nFail), _str(nCancel)]
+}
+
+func send_row(any ch, int idx, string st, string detail) {
+    if ch is Channel => cc {
+        try { cc.send(["r", _str(idx), st, detail]) } catch e {
+            print("[lyric_fill] 发送结果失败\n")
+        }
+    }
+}
