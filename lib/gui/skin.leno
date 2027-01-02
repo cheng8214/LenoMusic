@@ -27,8 +27,6 @@ struct SkinPalette {
     Color popOn = 0
 }
 
-Color g_pop = #E3C94AFF
-Color g_popOn = #1D1D1BFF
 string g_id = DEFAULT_ID
 Dict[string, UiWindow] g_frags = {}
 
@@ -67,7 +65,12 @@ func palette(string id, bool dark): SkinPalette {
 // 经典蓝 = 改版前的配色，一个值都没动（给习惯老样子的用户）
 export func build(string id, bool dark): Theme {
     Theme t = if dark then SDL3.darkTheme() else SDL3.lightTheme()
-    if id == "classic" { return t }
+    if id == "classic" {
+        // 经典蓝：框架 Theme 的 accent2 默认同 accent，这里保留旧版点缀色（蓝）
+        t.accent2 = #3C82DCFF
+        t.txtOnAccent2 = #FFFFFFFF
+        return t
+    }
     SkinPalette p = palette(id, dark)
     t.bg = p.bg
     t.bgAlt = p.alt
@@ -98,32 +101,27 @@ export func build(string id, bool dark): Theme {
     t.toastBg = if dark then p.hover else p.txt
     t.toastTxt = if dark then p.txt else p.bg
     t.toastBrd = p.line
+    t.accent2 = p.pop
+    t.txtOnAccent2 = p.popOn
     return t
 }
 
 // 切到某套主题（只改全局表；控件重刷由宿主的 apply_theme_all 统一做）
 export func activate(string id, bool dark): Theme {
     g_id = valid(id)
-    if g_id == "classic" {
-        g_pop = #3C82DCFF
-        g_popOn = #FFFFFFFF
-    } else {
-        SkinPalette p = palette(g_id, dark)
-        g_pop = p.pop
-        g_popOn = p.popOn
-    }
     Theme t = build(g_id, dark)
     SDL3.setTheme(t)
     return t
 }
 
 export func current(): string { return g_id }
-export func pop(): int { return g_pop }
-export func pop_on(): int { return g_popOn }
+// 点缀色已收进框架 Theme.accent2 / txtOnAccent2（框架 NavIsland 等自动跟随）
+export func pop(): int { return SDL3.getTheme().accent2 }
+export func pop_on(): int { return SDL3.getTheme().txtOnAccent2 }
 // 设置页画色卡用：[底, 强调, 点缀]
 export func swatch(string id, bool dark): Array[int] {
     Theme t = build(id, dark)
-    return [t.bgAlt, t.accent, if id == "classic" then #3C82DCFF else palette(id, dark).pop]
+    return [t.bgAlt, t.accent, t.accent2]
 }
 
 // 标题用的字重：非 macOS 用常规（其它平台仿粗反而糊）；macOS 用粗体

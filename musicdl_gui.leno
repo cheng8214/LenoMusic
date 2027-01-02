@@ -1066,7 +1066,7 @@ struct MusicDlApp {
         // 片段页（ui/page_about.ui 等）没有自己的 Window ⇒ 主窗口换肤后补刷它们的 token 绑定 ✓
         dlabout.refresh_about_theme(t)
         skin.refresh(t)
-        if nav is NavIsland => nv { nv.set_badge_colors(skin.pop(), skin.pop_on()); nv.refresh_theme() }
+        if nav is NavIsland => nv { nv.refresh_theme() }
         if page is SearchPage => spt { spt.refresh_theme() }
         restyle_titlebar()
         if pbar is PlayerBar => b { b.refresh_theme() }
@@ -1243,7 +1243,6 @@ struct MusicDlApp {
                     dirs.join(imgDir, "nav_library.png"), dirs.join(imgDir, "nav_import.png"),
                     dirs.join(imgDir, "nav_settings.png"), dirs.join(imgDir, "nav_about.png")]
         })
-        nv0.set_badge_colors(skin.pop(), skin.pop_on())
         nav = nv0
         var navHost = ui0.panel("navHost")
         if navHost != null { navHost.setLayoutPadded(nv0.view, 0.0) }
