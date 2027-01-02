@@ -148,7 +148,6 @@ export struct PlayerBar {
     float lrcShiftTo = 0.0
     float lrcShiftT = 1.0        // 0..1（1 = 已到位）
     float lrcShiftDur = 0.36
-    int lrcPrevRows = 1          // 上一句折了几行（换句起手位移用 ✓）
     bool lrcFirstPos = true      // 进页面/换歌后第一次定位 ⇒ 直接就位 ✓
     int lrcLastMs = 0            // 上次推进动画的时刻（SDL3.getTicks ✓ 真实 dt）
     float lrcWheel = 0.0         // 用户滚轮翻出来的偏移（行 ✓；换句时慢慢归零 ✓）
@@ -159,11 +158,13 @@ export struct PlayerBar {
     Array[float] lrcSweepX = []
     Array[float] lrcSweepW = []
 
-    // ---- 折行窗口缓存（2026-10-08 ✓ 只在**换句/换歌**时重算 ✗ 不是每帧 ✓）----
-    //   每句按字号折成 1..N 个"文本行" ⇒ 展平成两个平行数组（句号 / 文本）即可 ✓
-    //   为什么不存 `Array[Array[string]]`：那种嵌套数组当**字段**赋值时类型推不出来 ✗（本仓踩过 ✓）
-    int lrcWinCur = -999         // 这份缓存是按哪一句算的
+    // ---- 全曲折行表（2027-01-02 修：换句**不再重建行表** ⇒ 绝不跳下去又弹回来 ✓）----
+    //   整份歌词只折一次、行号永久固定；换句只更新 lrcCurRow 并从当前 lrcShift 起一段
+    //   smoothstep 缓动到新位置（Aria LyricView 同款 ✓）。原来每句按 ±6 窗口 + 当前句字号重折，
+    //   换句瞬间行表重排、起手位移还倒退一句 ⇒ 视觉上「跳下去又瞬间跳上来」✗
+    int lrcWinLines = -1         // 这份行表是按几句折的（换歌 / 歌词补读才重折 ✓）
     string lrcWinTrack = "\x01"  // 以及哪一首
+    bool lrcWinPlain = false     // 以及是否纯文本歌词
     Array[int] lrcRowLine = []   // 第 k 个"文本行"属于第几句 ✓
     Array[string] lrcRowText = []// 第 k 个"文本行"的内容 ✓
     float lrcCurRow = 0.0        // 当前句在这串文本行里的**中心**位置（居中基准 ✓）
@@ -828,18 +829,20 @@ export struct PlayerBar {
             lrcSlide = 0.0                      // ⑫ 换歌：整块从下方滑上来 ✓
             lastLrcLine = -999
         }
-        // ② 当前句 + 换句缓动（Aria LyricView 同款：按真实 dt 走 smoothstep ✓）
+        // ② 当前句 + 换句缓动（Aria LyricView 同款：从**当前位移**平滑到新锚点 ✓）
         int li = q.lyric_index()
         bool changed = (li != lastLrcLine)
         if changed {
-            lrcPrevRows = lrcCurRows             // 记住旧句折了几行（起手位移 ✓）
             lastLrcLine = li
             lrcFade = 0.0                       // 新句从 0 淡进来 ✓
             lrcWheel = lrcWheel * 0.5           // 手动偏移慢慢归零（不永久偏着 ✓）
         }
-        // ③ 折行窗口：换句 / 换歌 / 之前还是空的（歌词刚补读到 ✓）⇒ 重算一次（不是每帧 ✓）
-        if changed or lrcWinCur != li or lrcWinTrack != q.current_name() or (lrcRowText.len() == 0 and q.lyric_count() > 0) {
+        // ③ 行表只在**换歌 / 歌词补读**时重折；换句绝不重排（不连贯的根源 ✓）
+        if lrcWinTrack != q.current_name() or lrcWinLines != q.lyric_count()
+           or lrcWinPlain != q.lyric_untimed() or lrcRowText.len() == 0 {
             rebuild_lrc_window(q)
+        } else if changed {
+            lrc_set_cur(li, lrcUntimed)
         }
         if lrcShiftT >= 1.0 and lrcShift != lrcShiftTo {
             lrcShift = lrcShiftTo               // 窗口尺寸变化等 ⇒ 直接跟上 ✓
@@ -852,8 +855,9 @@ export struct PlayerBar {
                 lrcShiftT = 1.0
                 lrcFirstPos = false
             } else {
-                // 新内容从"上一句的位置"进来，约 0.36s 平滑滚到正中 ✓
-                lrc_start_shift(target - _float(lrcPrevRows) * LRC_ROW, target, 0.36)
+                // ★ 关键：起点必须是**当前 lrcShift**，不是"目标倒退一句" ——
+                //   行表固定后，当前句的下一行本来就在下方，滚动过去正好连贯 ✓
+                lrc_start_shift(lrcShift, target, 0.36)
             }
         }
         if lrcFirstPos and lrcRowText.len() > 0 {
@@ -920,61 +924,35 @@ export struct PlayerBar {
         }
     }
 
-    // ==================== 折行窗口：把"当前句 ±6 句"摊成文本行（2026-10-08 ✓）====================
-    //   为什么摊平：折行后"一句"可能占 1..N 行 ⇒ 后面画/点/居中全按**文本行**算最简单 ✓
-    //   重算时机：换句 / 换歌 / 之前还是空的（歌词刚补读 ✓）—— **不是每帧** ✗
+    // ==================== 全曲折行表（2027-01-02 修：换句不重折、行号永久固定 ✓）====================
+    //   为什么不再按"当前句 ±6"重折：原先换句时窗口滑动 + 当前句字号变大 ⇒ 13 句的行号全变，
+    //   同时动画又从"倒退一句"的位置起手 ⇒ 画面先跳下去、再弹回来 ✗（用户实测）。
+    //   ★ 现在整份歌词只折**一次**（按固定字号上限 LRC_BIG 量宽，与当前句无关），行表稳定；
+    //     换句只调 lrc_set_cur 更新居中锚点，并从当前 lrcShift 平滑滚到新锚点（Aria 同款 ✓）
     // ★★ 2026-10-11（用户口径）：**纯文本歌词**（整份没有时间 ✓ 见 player.lrc_from_text）走同一套
     //   摊平 + 同一套绘制，只把两件事改掉 ⇒ **一行绘制代码都不用另写** ✓：
     //     ① `lrcRowLine[k]` 记 **-1**（"不属于任何一句"）⇒ 画字那段的 `dist = |−1 − 0| = 1`
     //        ⇒ 一律走**中档字号/淡色**那支（不大号、不高亮、不逐字 ✓ 正是"就显示文字" ✓）
-    //     ② 锚点从"当前句"改成**列表顶**（`lrcCurRow` 反推出"第 0 行落在面板上方 10px"✓）
-    //        —— `shift = (lrcCurRow - lrcWheel) * LRC_ROW` ⇒ y(第 0 行) = centerY − lrcCurRow*ROW ✓
-    //   且一次性摊**所有**行（那种歌词没有"当前句"⇒ 窗口化会让"第 7 行以后"永远看不到 ✗）；
-    //   它不随时间变 ⇒ 只算一次，几十行摊平的开销可忽略 ✓
+    //     ② 锚点从"当前句"改成**列表顶**（`lrcCurRow` 反推出"第 0 行落在面板上方 30px"✓）
     func rebuild_lrc_window(Player q) {
-        int cur = lastLrcLine
-        if cur < 0 { cur = 0 }
         bool plain = q.lyric_untimed()
         lrcUntimed = plain
-        // ⚠ 存**原值**（纯文本时 lastLrcLine 是 -1）：tick_lrc 的"要不要重算"是拿 `lrcWinCur != li`
-        //   比的 ⇒ 存成 clamp 后的 0 就会**每拍都重算** ✗（本文件的纪律：不是每帧都重算 ✓）
-        lrcWinCur = lastLrcLine
+        lrcWinLines = q.lyric_count()
         lrcWinTrack = q.current_name()
+        lrcWinPlain = plain
         lrcRowLine = []
         lrcRowText = []
         lrcCurRow = 0.0
         lrcCurRows = 1
         int n = q.lyric_count()
         if n <= 0 { return }
-        int lo = cur - 6
-        int hi = cur + 6
-        if plain { lo = 0; hi = n - 1 }
-        if lo < 0 { lo = 0 }
-        if hi > n - 1 { hi = n - 1 }
-        int i = lo
-        while i <= hi {
-            int dist = i - cur
-            if dist < 0 { dist = -dist }
-            float fsz = LRC_SMALL
-            if dist == 0 { fsz = LRC_BIG } eif dist == 1 { fsz = LRC_MID }
-            if plain { fsz = LRC_MID }          // 纯文本：一律中档（与下面"记 -1"那支对得上 ✓）
-            // 可用宽度 ÷ 半个字号 = 允许多少"半角单元"（留 34px 给左右留白 + 竖条 ✓）
-            int units = _int((lrc_text_w() - 34.0) / (fsz * 0.5))
+        // 固定按当前句的大字号量宽 ⇒ 不管哪一句在唱，折行结果都不变（行号稳定 ✓）
+        float fsz = if plain then LRC_MID else LRC_BIG
+        int units = _int((lrc_text_w() - 34.0) / (fsz * 0.5))
+        int i = 0
+        while i < n {
             Array[string] ps = pl.wrap_units(q.lyric_text_at(i), units)
             if ps.len() == 0 { ps = [""] }
-            if i == cur {
-                if plain {
-                    lrcCurRows = 1
-                    // 让"第 0 行"落在面板上方 **30px**：y(0) = centerY − lrcCurRow*ROW = oy + 30
-                    //   ⚠ 面板高就是常量 LRC_H（浮层按它挂的 ✓）⇒ 这个反推是稳的 ✓
-                    //   ⚠ 别贴太顶（10px 试过 ✗）：顶部有 ⑤ 那条**渐隐带**（oy+1 起 5 层 25px ✓）
-                    //     ⇒ 第一行会被压暗（截图里一眼就能看出来 ✓）⇒ 让出一整条带子 ✓
-                    lrcCurRow = (lrcH / 2.0 - 60.0) / LRC_ROW
-                } else {
-                    lrcCurRows = ps.len()
-                    lrcCurRow = _float(lrcRowLine.len()) + (_float(ps.len()) - 1.0) * 0.5
-                }
-            }
             int k = 0
             while k < ps.len() {
                 lrcRowLine.add(if plain then -1 else i)   // -1 = "不是时间轴上的某一句"（见函数头 ① ✓）
@@ -983,6 +961,31 @@ export struct PlayerBar {
             }
             i = i + 1
         }
+        lrc_set_cur(lastLrcLine, plain)
+    }
+
+    // 只更新"当前句落在行表哪一格" ⇒ 不动 lrcRowLine / lrcRowText（换句零重排 ✓）
+    func lrc_set_cur(int cur, bool plain) {
+        if plain {
+            lrcCurRows = 1
+            // 让"第 0 行"落在面板上方 **30px**：y(0) = centerY − lrcCurRow*ROW = oy + 30
+            //   ⚠ 别贴太顶（10px 试过 ✗）：顶部有 ⑤ 渐隐带 ⇒ 让出一整条带子 ✓
+            lrcCurRow = (lrcH / 2.0 - 60.0) / LRC_ROW
+            return
+        }
+        int first = -1
+        int last = -1
+        int k = 0
+        while k < lrcRowLine.len() {
+            if lrcRowLine[k] == cur {
+                if first < 0 { first = k }
+                last = k
+            }
+            k = k + 1
+        }
+        if first < 0 { first = 0; last = 0 }
+        lrcCurRows = last - first + 1
+        lrcCurRow = _float(first + last) * 0.5
     }
 
     // ==================== 自绘：歌词浮层（2026-10-08 ✓ 从 ListBox 换成画布）====================
