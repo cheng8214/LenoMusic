@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LenoMusic：一款开源的桌面音乐工具</title>
+<meta name="description" content="找歌、听歌、看歌词、整理音乐库，都在一个窗口里。免费开源，支持 Windows、macOS 和 Linux。">
+<meta property="og:title" content="LenoMusic"><meta property="og:description" content="一款开源的桌面音乐工具"><meta property="og:image" content="https://cheng8214.github.io/LenoMusic/assets/poster.jpg">
+<link rel="icon" href="assets/icon.png">
+<style>
+:root{--bg:#F3F3F1;--card:#fff;--txt:#1D1D1B;--dim:#5F5F57;--acc:#1F1F1D;--on:#fff;--soft:#E7E6DF;--pop:#D9B92F}
+[data-t=mist]{--bg:#EFF3F7;--txt:#1A2430;--dim:#556475;--acc:#33597F;--soft:#DEE7F0}
+[data-t=pine]{--bg:#EFF3F0;--txt:#18231D;--dim:#526258;--acc:#2C6350;--soft:#DCE8E0}
+[data-t=rose]{--bg:#F7F1F2;--txt:#2A1C20;--dim:#6B565E;--acc:#8E3F55;--soft:#F0DFE3}
+[data-t=plum]{--bg:#F3F1F8;--txt:#1F1B2B;--dim:#5E5770;--acc:#574590;--soft:#E4DFF2}
+[data-t=classic]{--bg:#F1F4F9;--txt:#1B2330;--dim:#566273;--acc:#2F6FC4;--soft:#DCE7F6}
+[data-t=dink]{--bg:#141412;--card:#20201D;--txt:#F2EFE2;--dim:#AAA798;--acc:#F2EFE2;--on:#141412;--soft:#2A2A26;--pop:#E8CD4A}
+[data-t=dplum]{--bg:#15111E;--card:#201A2D;--txt:#ECE8F6;--dim:#ABA3BF;--acc:#B9A5F0;--on:#15111E;--soft:#2B243B;--pop:#B9A5F0}
+*{box-sizing:border-box;margin:0}
+html{scroll-behavior:smooth;-webkit-text-size-adjust:100%}
+body{background:var(--bg);color:var(--txt);font:500 18px/1.75 "PingFang SC","HarmonyOS Sans SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif;transition:background .6s,color .6s;overflow-x:hidden}
+a{color:inherit}img,video{display:block;width:100%;height:auto}
+.w{width:min(1200px,100% - 48px);margin-inline:auto}
+h1,h2,h3{font-weight:600;line-height:1.22;letter-spacing:-.01em;text-wrap:balance}
+h2{font-size:clamp(34px,4.6vw,60px)}h3{font-size:clamp(27px,3vw,40px)}
+p{text-wrap:pretty}
+.dim{color:var(--dim)}
+:focus-visible{outline:3px solid var(--pop);outline-offset:4px;border-radius:10px}
+header{position:sticky;top:0;z-index:9;background:color-mix(in srgb,var(--bg) 95%,transparent);backdrop-filter:blur(16px);transition:background .6s}
+header .w{display:flex;align-items:center;gap:30px;height:66px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:600;font-size:20px;text-decoration:none;margin-right:auto}.brand img{width:32px}
+header nav{display:flex;gap:28px}header nav a{text-decoration:none;font-size:17px;padding:8px 0}header nav a:hover{color:var(--dim)}
+.hero{padding:72px 0 30px}
+.hero h1{font:700 clamp(64px,13.2vw,190px)/.95 "Helvetica Neue",Arial,"PingFang SC",sans-serif;letter-spacing:-.05em;margin-left:-.04em}
+.hero .row{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:26px 48px;margin-top:30px}
+.hero .lead{font-size:clamp(21px,2.1vw,28px);line-height:1.5;max-width:22em}
+.btns{display:flex;flex-wrap:wrap;gap:12px}
+.btn{display:inline-flex;align-items:center;min-height:54px;padding:0 28px;border-radius:16px;background:var(--acc);color:var(--on);text-decoration:none;font-size:18px;font-weight:600;transition:transform .2s,background .6s}
+.btn.s{background:var(--soft);color:var(--txt)}.btn:hover{transform:translateY(-2px)}
+.stage{position:relative;margin-top:60px;padding-right:13%}
+.disc{position:absolute;right:0;top:6%;width:min(43%,500px);aspect-ratio:1;border-radius:50%;animation:sp 9s linear infinite;
+background:radial-gradient(circle,#0000 0 2.2%,#1a1a18 2.4% 3%,#0000 3.1%),radial-gradient(circle,var(--pop) 0 16.6%,#111 16.9% 17.4%,#0000 17.6%),conic-gradient(from 20deg,#fff0 0 8%,#fff3 13%,#fff0 19% 50%,#fff3 62%,#fff0 70%),repeating-radial-gradient(circle,#191917 0 1.5px,#0c0c0b 1.5px 3.4px)}
+.disc::after{content:"";position:absolute;left:54%;top:49%;width:6%;height:2%;background:#1a1a18}
+@keyframes sp{to{transform:rotate(1turn)}}
+.win{position:relative;border-radius:22px;overflow:hidden;box-shadow:0 40px 90px -30px #0006,0 8px 24px -12px #0004;aspect-ratio:2120/1360;background:var(--card)}
+.win img{position:absolute;inset:0;opacity:0;transition:opacity .6s}.win img.on{opacity:1}
+.pick{display:flex;flex-wrap:wrap;align-items:center;gap:8px 20px;margin-top:30px}
+.sw{display:flex;flex-wrap:wrap;gap:2px}
+.sw button{width:46px;height:46px;border:0;background:none;border-radius:50%;padding:7px;cursor:pointer;color:inherit}
+.sw i{display:block;width:100%;height:100%;border-radius:50%;background:linear-gradient(135deg,var(--a) 50%,var(--b) 50%);box-shadow:0 0 0 1px #0002;transition:transform .25s}
+.sw button:hover i{transform:scale(1.12)}.sw [aria-pressed=true] i{box-shadow:0 0 0 3px var(--bg),0 0 0 6px var(--txt)}
+section{padding:clamp(76px,10vw,140px) 0;scroll-margin-top:20px}#does{scroll-margin-top:110px}
+.film{border-radius:26px;overflow:hidden;background:#0d0d0c;aspect-ratio:16/9;margin-top:40px}
+.film video{height:100%}
+.feat{display:grid;grid-template-columns:5fr 8fr;gap:clamp(28px,5vw,76px);align-items:center;margin-top:clamp(64px,8vw,110px)}
+.feat:nth-of-type(even){grid-template-columns:8fr 5fr}.feat:nth-of-type(even) .tx{order:2}
+.feat .tx p{margin-top:18px;font-size:20px;color:var(--dim);max-width:19em}
+.shot{border-radius:20px;overflow:hidden;box-shadow:0 30px 70px -34px #0007;aspect-ratio:2120/1360;background:var(--card)}
+.shot img,.shot video{width:100%;height:100%;object-fit:cover}
+.sys{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-top:clamp(64px,8vw,110px)}
+.sys b{display:block;font:700 clamp(28px,3.2vw,42px)/1.2 "Helvetica Neue",Arial,sans-serif;letter-spacing:-.02em}.sys span{display:block;margin-top:8px;color:var(--dim)}
+.also{list-style:none;padding:0;display:grid;grid-template-columns:repeat(3,1fr);gap:44px 48px;margin-top:clamp(72px,9vw,120px)}.also li{color:var(--dim)}.also b{display:block;font-size:23px;font-weight:600;color:var(--txt);margin-bottom:6px}
+.sys{margin-top:44px}.sys div{display:flex;flex-direction:column;background:var(--card);border-radius:24px;padding:34px 32px 32px;transition:background .6s}.sys p{display:flex;flex-wrap:wrap;gap:10px;margin-top:auto;padding-top:30px}.sys a{display:inline-flex;align-items:center;min-height:48px;padding:0 22px;border-radius:14px;background:var(--acc);color:var(--on);font-weight:600;text-decoration:none;transition:transform .2s,background .6s}.sys a:hover{transform:translateY(-2px)}
+.tip{margin-top:24px;color:var(--dim)}
+.why{background:#121210;color:#F2EFE2}.why .w{display:grid;grid-template-columns:4fr 7fr;gap:clamp(36px,7vw,110px);align-items:center}.why .disc{position:relative;right:auto;top:auto;width:100%;--pop:#E8CD4A;animation-duration:7s}.why p{margin-top:22px;font-size:clamp(19px,1.7vw,22px);color:#CFCBBD;max-width:30em}.why a,.tip a,.more a,footer a{text-underline-offset:5px;text-decoration-thickness:2px;text-decoration-color:var(--pop)}
+.say .head{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:16px 40px}
+.say .head p{max-width:24em;color:var(--dim)}
+.rules{list-style:none;padding:0;margin-top:44px;background:var(--card);border-radius:28px;padding:18px clamp(24px,4vw,56px);transition:background .6s}
+.rules li{padding:26px 0;font-size:clamp(20px,2vw,25px);line-height:1.6;display:grid;grid-template-columns:22px 1fr;gap:20px}
+.rules li::before{content:"";width:12px;height:12px;border-radius:50%;background:var(--pop);margin-top:.62em}
+.more{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-top:16px}
+.more div{background:var(--soft);border-radius:24px;padding:30px 32px;transition:background .6s}.more h3{font-size:24px}.more p{margin-top:10px;color:var(--dim);font-size:18px}
+footer{padding:10px 0 80px;color:var(--dim);font-size:17px}footer p+p{margin-top:8px}
+@media(max-width:860px){
+ header nav{display:none}.hero{padding-top:44px}.stage{padding-right:0;padding-top:25%;margin-top:26px}.disc{top:0;right:4%;width:52%}.win{border-radius:14px}
+ .feat,.feat:nth-of-type(even){grid-template-columns:1fr}.feat:nth-of-type(even) .tx{order:0}.feat .tx p{max-width:none}
+ .sys,.more,.also,.why .w{grid-template-columns:1fr}.also{gap:28px}.why .disc{width:62%}.shot,.film{border-radius:14px}.sw button{width:42px;height:42px;padding:6px}.sw{gap:0}
+}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}html{scroll-behavior:auto}}
+</style>
+</head>
+<body data-t="ink">
+<header><div class="w"><a class="brand" href="#top"><img src="assets/icon.png" alt="">LenoMusic</a>
+<nav aria-label="页内导航"><a href="#does">能做什么</a><a href="#get">下载</a><a href="#why">关于</a><a href="#say">使用声明</a><a href="https://github.com/cheng8214/LenoMusic">GitHub</a></nav></div></header>
+
+<main id="top">
+<div class="hero w">
+  <h1>LenoMusic</h1>
+  <div class="row">
+    <p class="lead">一款开源的桌面音乐工具。找歌、听歌、看歌词、整理音乐库，都在一个窗口里。</p>
+    <div class="btns"><a class="btn" href="#get">免费下载</a><a class="btn s" href="https://github.com/cheng8214/LenoMusic">GitHub</a></div>
+  </div>
+  <div class="stage">
+    <div class="disc" aria-hidden="true"></div>
+    <div class="win" id="win"><img class="on" src="assets/l_ink.webp" alt="LenoMusic 搜索页：专辑封面铺成一面墙，底部是播放条"></div>
+  </div>
+  <div class="pick"><span>六套配色，点一下试试</span><div class="sw" id="sw" role="group" aria-label="切换配色"></div><span class="dim" id="nm" aria-live="polite">墨色</span></div>
+</div>
+
+<section id="film"><div class="w">
+  <h2>一分半，认识 LenoMusic</h2>
+  <div class="film"><video controls preload="none" playsinline poster="assets/poster.jpg" src="assets/film.mp4"></video></div>
+</div></section>
+
+<section id="does" style="padding-top:0"><div class="w">
+  <h2>它能做什么</h2>
+  <div class="feat"><div class="tx"><h3>搜一次，几处同时找</h3><p>结果铺成一面封面墙，认封面比认字快。想看细一点，也能换成表格。</p></div><div class="shot"><video class="auto" muted loop playsinline preload="metadata" src="assets/wall.mp4" aria-label="封面墙滚动画面"></video></div></div>
+  <div class="feat"><div class="tx"><h3>双击，就开始播</h3><p>一边加载一边听，不用等整首下完。播放条一直在最下面，随手就能切歌。</p></div><div class="shot"><img loading="lazy" src="assets/play_end.webp" alt="双击歌曲后，底部播放条开始播放"></div></div>
+  <div class="feat"><div class="tx"><h3>歌词，逐字跟着走</h3><p>唱到哪个字，哪个字就亮。外文歌可以只看原文、只看译文，或者两行一起看。</p></div><div class="shot"><video class="auto" muted loop playsinline preload="metadata" src="assets/lyric.mp4" aria-label="歌词页逐字高亮画面"></video></div></div>
+  <div class="feat"><div class="tx"><h3>歌再多，也整整齐齐</h3><p>扫一遍自己的音乐文件夹，找出重复的歌，批量改名，按歌手和专辑归类。</p></div><div class="shot"><img loading="lazy" src="assets/lib.webp" alt="音乐库页面，列出文件夹里的歌曲"></div></div>
+  <ul class="also">
+    <li><b>歌单一次导入</b>贴上公开歌单链接，或选一个清单文件，整张歌单一起找。</li>
+    <li><b>封面自己换</b>没有封面会自动去找，也能换成自己的图片。</li>
+    <li><b>断了接着下</b>可以暂停、继续，几首歌同时进行。</li>
+    <li><b>关掉窗口也在放</b>收进系统托盘，音乐不停。</li>
+    <li><b>字号三档</b>小、标准、大，看着舒服就行。</li>
+    <li><b>歌词一起存</b>歌词和封面可以写进歌曲文件里。</li>
+  </ul>
+</div></section>
+
+<section id="get"><div class="w">
+  <h2>下载</h2>
+  <div class="sys">
+    <div><b>Windows</b><span>单个文件，双击就能打开，不用安装</span><p><a href="https://github.com/cheng8214/LenoMusic/releases/latest">下载最新版</a></p></div>
+    <div><b>macOS</b><span>Apple 芯片选 ARM，Intel 芯片选 Intel</span><p><a href="https://github.com/cheng8214/LenoMusic/releases/latest">下载最新版</a></p></div>
+    <div><b>Linux</b><span>单个文件，给它运行权限后打开</span><p><a href="https://github.com/cheng8214/LenoMusic/releases/latest">下载最新版</a></p></div>
+  </div>
+  <p class="tip">程序没有商业签名，个别杀毒软件可能误报。不放心的话，可以<a href="https://github.com/cheng8214/LenoMusic#从源码运行">自己从源码运行</a>。</p>
+</div></section>
+
+<section id="why" class="why"><div class="w">
+  <div class="disc" aria-hidden="true"></div>
+  <div><h2>为什么有它</h2>
+  <p>LenoMusic 是用 <a href="https://github.com/cheng8214/LenoLang">Leno</a> 写的，这是作者自己做的一门编程语言。当初写它，就是想看看这门语言能不能做出真正好用的软件。</p>
+  <p>后来用的人越来越多，大家提建议、修问题、加功能，才有了今天的样子。<a href="https://github.com/cheng8214/LenoMusic#致谢">看看都有谁帮过忙</a></p>
+  <p>它一直是业余时间维护的开源项目。觉得好用，可以<a href="https://afdian.com/a/lenolang">支持作者</a>，也欢迎<a href="https://github.com/cheng8214/LenoMusic/issues">来提意见</a>。</p></div>
+</div></section>
+
+<section id="say" class="say"><div class="w">
+  <div class="head"><h2>用之前，请先看这几句</h2><p>LenoMusic 是开源项目，仅供学习与技术交流。</p></div>
+  <ul class="rules">
+    <li>本工具只做一件事：按你的要求，从各音乐平台的网页端 / 移动端接口取直链，保存到你自己的磁盘。</li>
+    <li>不提供任何内容分发，软件本身不含任何音频；下载内容的版权归各平台与权利人所有。</li>
+    <li>请仅用于个人学习、试听与已购内容的备份，并在 24 小时内删除。</li>
+    <li>请遵守各平台的服务条款、勿用于商业用途；因使用本工具产生的后果由使用者自行承担。</li>
+    <li>若权利人认为本工具不妥，请联系作者删除。</li>
+  </ul>
+  <div class="more">
+    <div><h3>开源的是代码</h3><p>Apache-2.0 许可让你可以看、改、分发这个软件的代码。它不包含任何歌曲的授权。</p></div>
+    <div><h3>喜欢就支持正版</h3><p>常听的歌，请到正规平台购买或订阅，让做音乐的人有收入。</p></div>
+    <div><h3>权利人联系</h3><p>有版权方面的问题，请在 <a href="https://github.com/cheng8214/LenoMusic/issues">GitHub</a> 联系作者处理。</p></div>
+  </div>
+</div></section>
+</main>
+<footer><div class="w"><p>© LenoMusic，以 <a href="https://github.com/cheng8214/LenoMusic/blob/main/LICENSE">Apache-2.0</a> 许可开源。</p><p>页面和影片里的歌曲、歌词、专辑封面与配乐，都是原创示例。</p></div></footer>
+<script>
+const P=[["ink","l_ink","墨色","#F3F3F1","#1F1F1D"],["mist","l_mist","雾蓝","#DCE7F2","#33597F"],["pine","l_pine","松烟","#DCE8E0","#2C6350"],["rose","l_rose","暮粉","#F3DDE2","#8E3F55"],["plum","l_plum","黛紫","#E3DDF4","#574590"],["classic","l_classic","经典蓝","#DCE7F6","#2F6FC4"],["dink","d_ink","墨色 · 夜","#3A3A35","#141412"],["dplum","d_plum","黛紫 · 夜","#B9A5F0","#15111E"]];
+const win=document.getElementById("win"),sw=document.getElementById("sw"),nm=document.getElementById("nm"),im={ink:win.firstElementChild};
+P.forEach(([t,f,n,a,b],i)=>{const e=document.createElement("button");e.type="button";e.title=n;e.setAttribute("aria-label",n);e.setAttribute("aria-pressed",!i);e.innerHTML=`<i style="--a:${a};--b:${b}"></i>`;
+ e.onclick=()=>{let g=im[t];if(!g){g=im[t]=new Image;g.alt="LenoMusic，"+n+"配色";g.src=`assets/${f}.webp`;win.append(g)}
+  g.decode().catch(()=>{}).then(()=>{document.body.dataset.t=t;Object.values(im).forEach(x=>x.classList.toggle("on",x===g));nm.textContent=n;[...sw.children].forEach(x=>x.setAttribute("aria-pressed",x===e))})};sw.append(e)});
+const calm=matchMedia("(prefers-reduced-motion:reduce)").matches;
+const io=new IntersectionObserver(es=>es.forEach(e=>e.isIntersecting&&!calm?e.target.play().catch(()=>{}):e.target.pause()),{threshold:.35});
+document.querySelectorAll("video.auto").forEach(v=>{if(calm)v.controls=true;io.observe(v)});
+</script>
+</body>
+</html>
