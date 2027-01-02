@@ -344,8 +344,6 @@ struct MusicDlApp {
                     winShown = true
                 }
                 SDL3.markFrameRedraw()
-            } else if tray.takeDl() {
-                if flow is DlFlow => fl5 { fl5.open_dl_window() }   // 已开置前 / 未开开空窗 ✓ 不误下 ✗
             }
         }
         // ===== 无头自检钩子：全部收口到下面四个方法（2026-10-11 ✓ 一个都不开 ⇒ 每拍 4 次判断零成本）=====
@@ -577,6 +575,23 @@ struct MusicDlApp {
         int srcRow = row                         // ★ 双击/右键给的是**显示行**（可能已排序）
         if page is SearchPage => sp { srcRow = sp.source_row(row) }
         if flow is DlFlow => f { f.play_table(rows, srcRow) }
+    }
+
+    // ★ 2027-01-02（issue #75）：音乐库双击曲目 ⇒ 本地文件整表入队并从该行起播
+    func play_local_rows(Array[string] locals, Array[string] names, int idx) {
+        if idx < 0 or idx >= locals.len() { return }
+        if pbar is PlayerBar => b {
+            Array[string] tags = []
+            for locals to p { tags.add(pl.strip_ext(dirs.basename(p))) }
+            b.queueRows = []
+            bool ok = b.set_queue(names, locals, tags, outdir, idx)
+            if ok {
+                stateLbl.set_text("播放：" + names[idx] + "（音乐库）")
+            } else {
+                stateLbl.set_text("打不开这首音频（文件坏了？或本机没有可用的音频设备）")
+            }
+        }
+        SDL3.markFrameRedraw()
     }
 
     // ★ 2026-10-20：删除**播放列表里已下载的全部文件**（确认框之后的实际动作）
@@ -1093,6 +1108,26 @@ struct MusicDlApp {
         SDL3.markFrameRedraw()
     }
 
+    // ★ 2027-01-02：托盘设置保存后**立即生效**（issue #70）
+    //   原来只在启动时建一次：取消勾选不销毁（退出后通知区留幽灵图标），重新勾上也不再建。
+    func apply_tray_setting() {
+        if cfg.trayEnabled {
+            if not trayOk {
+                string trayIcon = dirs.join(dirs.res_dir(), "images", "index.png")
+                if _os() == "macos" {
+                    string tmpl = dirs.join(dirs.res_dir(), "LenoMusicTemplate@2x.png")
+                    if files.exists(tmpl) { trayIcon = tmpl }
+                }
+                trayOk = tray.init(trayIcon, "LenoMusic")
+                if not trayOk { print("[musicdl] 系统托盘创建失败 ⇒ 退回仅窗口模式（点 ✕ = 退出）") }
+            }
+        } else if trayOk {
+            tray.hideMenu()
+            tray.destroy()
+            trayOk = false
+        }
+    }
+
     // ★ 2026-12-31：设置从「窗口内浮层」改为**主窗口内容页**（pageSettings，行为与 Aria 的页面一致）
     //   · 每次点开都按当前配置重建设置页（挂进 pageSettings，由 dl_settings_win 负责）；
     //   · 保存/取消后回搜索页（onClose 回调）
@@ -1109,6 +1144,7 @@ struct MusicDlApp {
         lyricBox.set_checked(cfg.lyric)
         if page is SearchPage => sp { sp.set_instant_search(cfg.instantSearch) }
         apply_theme_all()                      // ★ 2026-12-29：主题切换立即生效 ✓
+        apply_tray_setting()                   // ★ 2027-01-02：托盘开关保存后立即生效（issue #70）✓
         string extra = if cfg.lyric then "，默认带歌词" else ""
         if cfg.dark { extra = extra + "，黑夜模式" }
         stateLbl.set_text("设置已保存：并行 " + _str(cfg.workers) + " 线程" + extra
@@ -1215,6 +1251,7 @@ struct MusicDlApp {
         var pnlLib = ui0.panel("pageLibrary")
         if pnlLib != null {
             lw.set_page_host(win, pnlLib, func() { show_page("library") }, func() { show_page("search") })
+            lw.set_on_play(func(Array[string] locals, Array[string] names, int idx) { play_local_rows(locals, names, idx) })
         }
         var pnlImp = ui0.panel("pageImport")
         if pnlImp != null {
@@ -1415,12 +1452,14 @@ struct MusicDlApp {
         if ev.isQuit() or ev.isWindowClose() {
             flush_settings()                         // ★ 攒批的改动先落盘（此刻控件还在 ✓）
             shutdownAudio()                          // ★ 先停声（见 shutdownAudio 的注释 ✓）
+            tray.destroy()                           // ★ 2027-01-02：退出前统一移除托盘图标（防幽灵图标 ✓）
             return false
         }
         if titleBar.is_close_requested() {
             titleBar.clear_close_request()
             flush_settings()                         // ★ 同上：退出前把攒着的那一拍落下去 ✓
             shutdownAudio()                          // ★ 点 ✕ = 退出程序：立刻停声 + 把剩下的窗口一起收掉 ✓
+            tray.destroy()                           // ★ 同上（见上 ✓）
             SDL3.requestExit()
             return false
         }
@@ -1434,6 +1473,7 @@ struct MusicDlApp {
         if ev.isKeyDown() and ev.scancode() == Scancode.ESCAPE {
             flush_settings()                         // ★ ESC 同口径（见上 ✓）
             shutdownAudio()
+            tray.destroy()                           // ★ 同上（exit 前移除托盘图标 ✓）
             SDL3.requestExit()
             return false
         }
@@ -1486,15 +1526,8 @@ struct MusicDlApp {
 
         // ★ 2026-12-26：系统托盘（图标与任务栏图标同一张 ✓；设置里可关 ✓ cfg.trayEnabled）
         //   创建失败（无托盘宿主等）⇒ trayOk=false ⇒ 关闭到托盘自动失效 ✓（不拦关闭 ✗）
-        if cfg.trayEnabled {
-            string trayIcon = dirs.join(dirs.res_dir(), "images", "index.png")
-            if _os() == "macos" {
-                string tmpl = dirs.join(dirs.res_dir(), "LenoMusicTemplate@2x.png")
-                if files.exists(tmpl) { trayIcon = tmpl }
-            }
-            trayOk = tray.init(trayIcon, "LenoMusic")
-            if not trayOk { print("[musicdl] 系统托盘创建失败 ⇒ 退回仅窗口模式（点 ✕ = 退出）") }
-        }
+        //   ★ 2027-01-02：统一走 apply_tray_setting（设置页保存后也调它 ⇒ 立即生效 ✓ issue #70）
+        apply_tray_setting()
 
         // 输出目录：★ 2026-10-11 起**记住上次选的**（用户实测：每次开机都要重选一遍 ✗）
         //   没存过 / 存的是空串 ⇒ 出厂默认 = 脚本目录/downloads（与 CLI 版一致，两边的下载文件放一处）

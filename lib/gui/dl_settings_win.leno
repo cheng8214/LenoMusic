@@ -449,7 +449,7 @@ func build_body(UiWindow f, VBox body, Window parent, string defaultCache,
     ckCloseTray.set_checked(cur.closeToTray)
     if _os() == "macos" {
         ckTray.set_text("菜单栏图标")
-        ckTray.set_tip("点开可以显示主窗口、打开下载、退出；重启后生效")
+        ckTray.set_tip("点开可以显示主窗口、退出；保存后立即生效")
         ckCloseTray.set_text("关闭后留在程序坞")
         ckCloseTray.set_tip("点红色按钮只收起窗口，不退出；需要先打开菜单栏图标")
     }

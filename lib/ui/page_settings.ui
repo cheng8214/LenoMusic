@@ -92,7 +92,7 @@
           ]},
           {"type": "VBox", "pad_x": 18, "pad_y": 4, "spacing": 0, "align": 3, "h": 112, "bg_color": "@bg_alt", "bg_radius": 16, "children": [
             {"type": "HBox", "align": 3, "h": 52, "pad_x": 0, "pad_y": 0, "spacing": 0, "children": [
-              {"id": "ckTray", "type": "CheckBox", "text": "系统托盘图标", "tip": "右键可以显示主窗口、打开下载、退出；重启后生效", "visible": false, "basis": 0, "grow": 0, "shrink": 0, "align": 3},
+              {"id": "ckTray", "type": "CheckBox", "text": "系统托盘图标", "tip": "右键可以显示主窗口、退出；保存后立即生效", "visible": false, "basis": 0, "grow": 0, "shrink": 0, "align": 3},
               {"id": "ic_tray_11", "type": "ImageView", "basis": 20, "grow": 0, "shrink": 0, "align": 1, "w": 20, "h": 20},
               {"id": "ckTray_sw", "type": "Canvas", "border": false, "focus_border": false, "border_w": 0, "pad": 0, "clip": false, "cursor": 11, "grow": 1, "shrink": 1, "align": 3, "h": 52}
             ]},

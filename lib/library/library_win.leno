@@ -22,12 +22,16 @@ Window gHost
 Panel? gPanel = null
 func():void gOnShow = null
 func():void gOnClose = null
+// ★ 2027-01-02（issue #75）：双击曲目 ⇒ 交给宿主播放本地文件队列
+//   参数：(本地路径数组, 显示名数组, 起始下标)
+func(Array[string], Array[string], int):void gOnPlay = null
 export func set_page_host(Window host, Panel panel, func():void onShow, func():void onClose) {
     gHost = host
     gPanel = panel
     gOnShow = onShow
     gOnClose = onClose
 }
+export func set_on_play(func(Array[string], Array[string], int):void cb) { gOnPlay = cb }
 
 // 按 id 取控件（.ui 片段缺控件时给占位，调用方不用判空）
 func need_label(UiWindow f, string id): Label {
@@ -140,6 +144,8 @@ export struct LibraryWindow {
                 empty_text: "点「扫描」开始"
             })
             skin.track_table(table)
+            // ★ 2027-01-02（issue #75）：双击曲目播放（按当前筛选顺序整表入队，从该行起播）
+            table.on_dbl_click(func(int row, int col) { play_row(row) })
         var host = f.find("libTableHost")
         if host is Panel => hp { hp.setLayoutPadded(table, 0.0) }
         // ★ 2026-12-31：列表筛选控件（关键词 + 音质档）
@@ -364,6 +370,23 @@ export struct LibraryWindow {
         }
         table.set_rows(tr)
         SDL3.markFrameRedraw()
+    }
+
+    // ★ 2027-01-02（issue #75）：双击曲目 ⇒ 按当前筛选顺序整表入队，从点中的一行起播
+    //   显示行 → 实际行走 viewIdx（与勾选/升级同一映射 ✓）
+    func play_row(int disp) {
+        if gOnPlay == null { return }
+        if disp < 0 or disp >= viewIdx.len() { return }
+        Array[string] locals = []
+        Array[string] names = []
+        for viewIdx to ai {
+            if ai < 0 or ai >= rows.len() { continue }
+            Array[string] r = rows[ai]
+            locals.add(lib.lib_path(r))
+            string nm = lib.lib_title(r) + " - " + lib.lib_artist(r)
+            names.add(nm)
+        }
+        if locals.len() > 0 { gOnPlay(locals, names, disp) }
     }
 
     func poll() {

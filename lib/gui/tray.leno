@@ -12,7 +12,7 @@
 // 用法（musicdl_gui.leno）：
 //   bool ok = tray.init(iconPath, "LenoMusic")   // false = 创建失败 ⇒ 关闭到托盘自动失效 ✓
 //   主循环每拍：tray.poll()
-//   意图：tray.takeShow()/takeToggle()/takeDl()/takeExit()（取了即清 ✓）
+//   意图：tray.takeShow()/takeToggle()/takeExit()（取了即清 ✓）
 //   退出：tray.destroy()（Windows 会先恢复原 WndProc 再销毁 ✓ 顺序已保证）
 import "SDL3" as SDL3
 import "../../macos/native/desktop.leno" as macdesk
@@ -27,7 +27,6 @@ bool     _hooked = false       // Windows 图标点击拦截是否生效 ✓
 // 意图标志（回调只置标志 ⇒ 主循环消费 ✓）
 bool _wantShow   = false       // 显示 / 恢复主窗口
 bool _wantToggle = false       // 切换显示/隐藏（托盘图标左键 ✓）
-bool _wantDl     = false       // 打开下载窗口
 bool _wantExit   = false       // 退出程序
 // 原生菜单条目指针（Linux 无头自测钩子用 ✓）
 Array[Ptr[u8]] _entries = []
@@ -54,7 +53,6 @@ export func init(string iconPath, string tooltip): bool {
         PopMenu pm = SDL3.createPopMenu({font_size: 15.0})
         if pm.made {
             pm.addItem("显示主窗口", "", func() { _wantShow = true })
-            pm.addItem("打开下载窗口", "", func() { _wantDl = true })
             pm.addSeparator()
             pm.addItem("退出", "", func() { _wantExit = true })
             _pm = pm
@@ -64,25 +62,20 @@ export func init(string iconPath, string tooltip): bool {
         // macOS：原生菜单 + 原生回调队列（ARM64 上 ffi.callback 跳板被 W^X 禁止）
         TrayMenu m = t.getMenu()
         Ptr[u8] e1 = m.addButton("显示主窗口", null)
-        Ptr[u8] e2 = m.addButton("打开下载窗口", null)
         m.addSeparator()
-        Ptr[u8] e3 = m.addButton("退出", null)
+        Ptr[u8] e2 = m.addButton("退出", null)
         macdesk.tray_bind(e1, 0)
         macdesk.tray_bind(e2, 1)
-        macdesk.tray_bind(e3, 2)
         _entries.add(e1)
         _entries.add(e2)
-        _entries.add(e3)
     } else {
         // Linux：原生菜单（非模态 ✓）
         TrayMenu m = t.getMenu()
         Ptr[u8] e1 = m.addButton("显示主窗口", func() { _wantShow = true })
-        Ptr[u8] e2 = m.addButton("打开下载窗口", func() { _wantDl = true })
         m.addSeparator()
-        Ptr[u8] e3 = m.addButton("退出", func() { _wantExit = true })
+        Ptr[u8] e2 = m.addButton("退出", func() { _wantExit = true })
         _entries.add(e1)
         _entries.add(e2)
-        _entries.add(e3)
     }
     return true
 }
@@ -96,8 +89,7 @@ export func poll() {
         int idx = macdesk.tray_take()
         while idx >= 0 {
             if idx == 0 { _wantShow = true }
-            else if idx == 1 { _wantDl = true }
-            else if idx == 2 { _wantExit = true }
+            else if idx == 1 { _wantExit = true }
             idx = macdesk.tray_take()
         }
     }
@@ -119,7 +111,6 @@ export func poll() {
 export func alive(): bool      { return _tray != null }
 export func takeShow(): bool   { bool v = _wantShow;   _wantShow = false;   return v }
 export func takeToggle(): bool { bool v = _wantToggle; _wantToggle = false; return v }
-export func takeDl(): bool     { bool v = _wantDl;     _wantDl = false;     return v }
 export func takeExit(): bool   { bool v = _wantExit;   _wantExit = false;   return v }
 
 export func setTooltip(string t) { if _tray != null { _tray.setTooltip(t) } }
@@ -136,12 +127,11 @@ export func destroy() {
     _hooked = false
     _wantShow = false
     _wantToggle = false
-    _wantDl = false
     _wantExit = false
     _entries = []
 }
 
-// 无头自测：模拟点原生菜单第 idx 项（0=显示 1=打开下载 2=退出 ✓；Linux 原生菜单路径 ✓）
+// 无头自测：模拟点原生菜单第 idx 项（0=显示 1=退出 ✓；Linux 原生菜单路径 ✓）
 // ⚠ 只触发"回调被调"（置意图标志），勾选态不涉及 ⇒ 主循环 take*() 消费才算完整链路 ✓
 export func testClickEntry(int idx): bool {
     if idx < 0 or idx >= _entries.len() { return false }
