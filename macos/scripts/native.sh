@@ -9,7 +9,10 @@ build_lib() {
     shift
     clang -arch "$LENO_MAC_ARCH" -dynamiclib -O2 -install_name "@rpath/$lib.dylib" -o "$out/$lib.dylib" "$@"
 }
-build_lib sdl3_native -fvisibility=hidden "$ref/LenoSDL3/src/sdl3_native.c"
+build_lib sdl3_native "$ref/LenoSDL3/src/sdl3_native.c" \
+    src/LenoLang/build/leno_module/LenoSDL3/native/macos/hidpi_titlebar.c \
+    src/LenoLang/build/leno_module/LenoSDL3/native/macos/callback_wx_workarounds.c \
+    src/LenoLang/build/leno_module/LenoWeb/native/macos/curl_variadic_wrappers.c
 build_lib crypto_native -fvisibility=hidden "$ref/LenoCrypto/src/crypto_native.c"
 build_lib image_native -fvisibility=hidden "$ref/LenoImage/src/image_native.c"
 build_lib zlib_native native/zlib_native.c -lz

@@ -66,6 +66,85 @@ for start, end in [
     ),
 ]:
     change(font, section(font_ref, start, end), section(font_current, start, end))
+# macOS 苹方不含韩文字形，补充 AppleSDGothicNeo / AppleGothic 及 emoji / 符号回退链，
+# 并在 Retina 2x 临时缩放测宽/渲染时同步更新回退字体字号，避免韩文缩成半高。
+change(
+    font,
+    """            case "macos" {
+                if primary.ends_with("SFNS.ttf") {
+                    // ★ 2026-12-26：西文主字体（San Francisco）——中文回退由 createFontAuto
+                    //   手动挂「苹方 SC」（带 face index 3/11），这里只挂 emoji 兜底；
+                    //   ⚠ 不能挂 Hiragino / Arial Unicode（它们也含 CJK，会抢在苹方 SC 前 ✗）
+                    cands = ["/System/Library/Fonts/Apple Color Emoji.ttc"]
+                } else {
+                    cands = ["/System/Library/Fonts/Hiragino Sans GB.ttc",
+                             "/System/Library/Fonts/STHeiti Medium.ttc",
+                             "/System/Library/Fonts/PingFang.ttc",
+                             "/System/Library/Fonts/Supplemental/Arial Unicode.ttf"]
+                }
+            }""",
+    """            case "macos" {
+                if primary.ends_with("SFNS.ttf") {
+                    // ★ 2026-12-26：西文主字体（San Francisco）——中文回退由 createFontAuto
+                    //   手动挂「苹方 SC」（带 face index 3/11），这里只挂韩文与 emoji/符号兜底；
+                    //   ⚠ 不能挂 Hiragino / Arial Unicode（它们也含 CJK，会抢在苹方 SC 前 ✗）
+                    cands = ["/System/Library/Fonts/AppleSDGothicNeo.ttc",
+                             "/System/Library/Fonts/Supplemental/AppleGothic.ttf",
+                             "/System/Library/Fonts/Apple Color Emoji.ttc",
+                             "/System/Library/Fonts/Apple Symbols.ttf"]
+                } else {
+                    cands = ["/System/Library/Fonts/Hiragino Sans GB.ttc",
+                             "/System/Library/Fonts/STHeiti Medium.ttc",
+                             "/System/Library/Fonts/PingFang.ttc",
+                             "/System/Library/Fonts/Supplemental/Arial Unicode.ttf",
+                             "/System/Library/Fonts/AppleSDGothicNeo.ttc",
+                             "/System/Library/Fonts/Supplemental/AppleGothic.ttf",
+                             "/System/Library/Fonts/Apple Color Emoji.ttc",
+                             "/System/Library/Fonts/Apple Symbols.ttf"]
+                }
+            }""",
+)
+change(
+    font,
+    """    func attach_fallback_face(string path, int faceIdx): bool {""",
+    """    pri func _setAllFontSize(float ptsize) {
+        ttfLib().TTF_SetFontSize(handle, ptsize)
+        for fbFonts.len() to i {
+            if fbFonts[i] != null { ttfLib().TTF_SetFontSize(fbFonts[i], ptsize) }
+        }
+    }
+
+    func attach_fallback_face(string path, int faceIdx): bool {""",
+)
+change(
+    font,
+    """            ttfLib().TTF_SetFontSize(handle, origPt * eff)
+            SDL_Point pt = SDL_Point.malloc()
+            ttfLib().TTF_GetStringSize(handle, text, 0, &pt.x, &pt.y)
+            ttfLib().TTF_SetFontSize(handle, origPt)""",
+    """            _setAllFontSize(origPt * eff)
+            SDL_Point pt = SDL_Point.malloc()
+            ttfLib().TTF_GetStringSize(handle, text, 0, &pt.x, &pt.y)
+            _setAllFontSize(origPt)""",
+)
+change(
+    font,
+    """        if resized { ttfLib().TTF_SetFontSize(handle, usePt) }
+        Ptr[u8] surface = ttfLib().TTF_RenderText_Blended(handle, text, 0, packColor(r, g, b))
+        if resized { ttfLib().TTF_SetFontSize(handle, _pt) }""",
+    """        if resized { _setAllFontSize(usePt) }
+        Ptr[u8] surface = ttfLib().TTF_RenderText_Blended(handle, text, 0, packColor(r, g, b))
+        if resized { _setAllFontSize(_pt) }""",
+)
+change(
+    font,
+    """    func setFontSize(float ptsize) {
+        if ok {
+            ttfLib().TTF_SetFontSize(handle, ptsize)""",
+    """    func setFontSize(float ptsize) {
+        if ok {
+            _setAllFontSize(ptsize)""",
+)
 # 清理直链探测留下的 Range 头；保留新版下载超时和变参 FFI 修复。
 net = m / "LenoWeb/lib/web_net.leno"
 change(
@@ -176,7 +255,7 @@ change(
 )
 # 与原有 DSEARCH 一起使用。仅查目录信息，避免测试时访问媒体端点。
 change(
-    app / "lib/ui/search_page.leno",
+    app / "lib/gui/search_page.leno",
     "        int total = searchRowsA.len()",
     r"""        if _env("DSEARCH") != null and _env("DSEARCH_METADATA_ONLY") != null {
             print("[metadata] 仅测试目录搜索，跳过媒体探测\n")
@@ -207,15 +286,17 @@ edit.write_text(
     .replace(ctrl, ctrl + " or (mod & 0x0C00) != 0")
     .replace('shortcut: "Ctrl+', 'shortcut: "⌘')
 )
-copy2(ROOT / "native/desktop.leno", app / "desktop.leno")
-for file, rel in [("lib/ui/dl_window.leno", "../desktop.leno"), ("musicdl_gui.leno", "./desktop.leno")]:
-    change(
-        app / file, "import dirs\n", 'import dirs\nimport "' + rel + '" as macui\n'
-    )
-window_actions = app / "lib/ui/dl_window.leno"
+(app / "macos/native").mkdir(parents=True, exist_ok=True)
+copy2(ROOT / "native/desktop.leno", app / "macos/native/desktop.leno")
+change(
+    app / "lib/gui/dl_window.leno",
+    "import dirs\n",
+    'import dirs\nimport "../../macos/native/desktop.leno" as macui\n',
+)
+window_actions = app / "lib/gui/dl_window.leno"
 txt = window_actions.read_text()
 a = txt.index("export func reveal(")
-b = txt.index("// ==================== 下载窗口", a)
+b = txt.index("// ==================== ★ 换平台重试", a)
 window_actions.write_text(
     txt[:a]
     + """export func reveal(string path): bool { return macui.finder(path, true) }
@@ -223,30 +304,6 @@ export func openfolder(string path): bool { return macui.finder(path, false) }
 
 """
     + txt[b:]
-)
-gui = app / "musicdl_gui.leno"
-change(
-    gui,
-    "        win.setMinSize(780, 460)",
-    """        win.setMinSize(780, 460)
-        macui.listen()""",
-)
-change(
-    gui,
-    "    func onTick() {",
-    r"""    func onTick() {
-        if macui.reopened() {
-            win.show()
-            win.raise()
-            winShown = true
-            SDL3.markFrameRedraw()
-            if _env("DEXIT") != null { print("[mac] 已处理 Dock 重新打开请求\n") }
-        }""",
-)
-change(
-    gui,
-    "            } else if tray.takeShow() {\n                win.show()",
-    "            } else if tray.takeShow() {\n                win.show()\n                win.raise()",
 )
 # 保持系统 TLS 证书和主机名校验。
 for path in app.rglob("*.leno"):
